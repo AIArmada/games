@@ -1,0 +1,5 @@
+# Treasure Island / Pulau Harta Karun
+
+G-04 production candidate following the measured Bevy/Three.js comparison. Original stylized island geometry, six treasures, four obstacles, keyboard and touch exploration, 60 seconds active play. Three.js 0.187.0 matches the verified probe; @types/three 0.187.0 is dev-only. No global engine imports. Rust/WASM owns movement, normalized speed, obstacle collision, boundary, timer, collection, finish and reset. The game is solo and local, not competitive or certified on physical devices. Initial concept and time limit are design choices pending human playtest. Original procedural geometry and SVG art, no third-party assets.
+
+Current implementation branch is stacked on PR #7 while that exact head completes CI. Resolve npm dependency graph with actual npm-generated lockfile and remove temporary resolution workflow before merge. Complete rendering/controls and native/WASM/browser evidence; update handover and roadmap after integrating main. No legacy shims or speculative abstractions.
