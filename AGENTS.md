@@ -6,16 +6,20 @@ Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md]
 
 This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
 
+## Official framework references
+
+Read the [Laravel Rust overview](https://laravel.com/rust), [installation guide](https://laravel.com/rust/docs/installation), and [development guide](https://laravel.com/rust/docs/development). Follow the [framework reference policy](docs/engineering/laravel-rust.md) before changing framework APIs. Online guides describe current upstream capabilities; the installed Cargo.lock version's bundled docs and source determine usable APIs. Record the version and guides actually consulted with verification evidence. Never guess a signature if version-matched evidence is unavailable.
+
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/routes/` — Web, API and broadcasting channel routes.
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/events/` & `src/listeners/` — Application events and listeners.
-- `database/migrations/` — SQL migrations.
+- Add domain events, listeners and seeders only when an actual feature requires them; no scaffold examples.
+- `database/migrations/` — Canonical forward-only PostgreSQL migrations. Use native UUIDv7 model identifiers, matching foreign keys and JSONB for flexible JSON data. While greenfield, edit the original migrations directly; no alteration migrations, backfill, compatibility aliases or legacy paths for pre-release schema changes.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
@@ -56,7 +60,7 @@ Read .agents/rules/platform.md and .agents/rules/games.md before game or platfor
 
 - Own state within a feature; private implementation is not a cross-feature API. Shared pure Rust rules may be compiled for native and WASM targets.
 - Prefer build-time discovery and typed contracts; no manually maintained game registry. Introduce abstractions only when real consumers need them.
-- No legacy paths, compatibility shims, narrative comments, dead code, fake integrations or unnecessary dependencies. Greenfield schema changes belong in canonical migrations.
+- No legacy paths, compatibility shims, backfills, obsolete scaffold demo implementations, narrative comments, dead code, fake integrations or unnecessary project-specific dependencies. Keep framework-provided skills and tools synchronized with upstream. Retain framework-native configuration, supported deployment capabilities, and extension points aligned with the roadmap even before their first consumer. A removal requires evidence of obsolescence, duplication, incompatibility, or a deliberate architectural decision; lack of current usage alone is insufficient. Do not confuse supported framework capabilities with legacy code. Greenfield schema changes belong in canonical migrations.
 - Support direct browser play without registration. Private multiplayer only; no stranger lobbies, open chat, client-authoritative competitive results or child-targeted behavioral ads.
 - Separate languages, culture, country, currency and jurisdiction; do not hardcode player-facing copy.
 - Verify actual user journeys and record exact revision, checks run, results and blockers. Never claim unrun checks passed. Fix recurring errors at the structural/type/test level before adding prose.

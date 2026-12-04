@@ -7,7 +7,9 @@ use super::{self as rooms, HostAction};
 
 #[middleware]
 pub async fn private_response(request: Request, next: Next) -> Response {
-    next.run(request).await.with_header("cache-control", "private, no-store")
+    next.run(request)
+        .await
+        .with_header("cache-control", "private, no-store")
 }
 
 pub async fn page() -> Page {

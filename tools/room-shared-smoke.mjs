@@ -50,7 +50,9 @@ try {
     await request(primary, path, 'DELETE', token);
     await request(peer, path, 'GET', token, 404);
     for (const guest of guests) await request(peer, path, 'GET', guest.token, 404);
-    console.log('Two-server room test passed: shared state, concurrent admission/approval, revocation, lock and closure');
+    console.log(
+        'Two-server room test passed: shared state, concurrent admission/approval, revocation, lock and closure',
+    );
 } finally {
     await fetch(primary + '/api/rooms' + path, {
         method: 'DELETE',
