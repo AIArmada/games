@@ -12,7 +12,7 @@ Decisions below are adopted direction unless marked proposed or pending. Revisit
 | A-006 | Guest-first, private rooms with host approval | Code locator not authentication, bounded state and no public chat |
 | A-007 | Manifest-discovered independent lazy cartridges | No hand-maintained catalog/test list; no global engine bundle |
 | A-008 | First Fast Tap HTTP party | Demonstrated server-authoritative flow; latency fairness not certified; realtime transport pending |
-| A-009 | Bevy evaluated first for substantial games | ECS/plugins/shared Rust, but browser costs measured. Three.js remains candidate; no engine imposed |
+| A-009 | Bevy evaluated first for substantial games | ECS/plugins/shared Rust assessed; same-scene browser evidence favors Three.js for first production 3D candidate; no engine imposed |
 | A-010 | CI proof + human/device review | Main CI verifies actual browser flows; compile alone is not gameplay or release certification |
 | A-011 | Stacked work when expensive run active | PR #2 based on foundation to avoid cancelling Bevy; explicit integration and no unrequested merge |
 | A-012 | No child behavioral ads; parent commerce only | Proposed monetization unapproved; legal/safety gate |
@@ -32,4 +32,19 @@ Open decisions: final brand/domain, UI framework migration only if measured, exa
 
 ## Binaryen optimization evidence
 
-[Engine run 47372914156](https://github.com/AIArmada/games/actions/runs/47372914156) at 87e26c5 passed. Binaryen 133 -Oz --strip-debug after wasm-bindgen: raw 75,745,270 -> 20,212,108 bytes; gzip 10,460,747 -> 6,552,113 bytes (37.36% smaller). Startup 919.5 ms, animation-frame median 133.3 ms, p95 150 ms under software GPU; no hardware claim. Gameplay and restart passed. The exact 519-package lockfile is committed and temporary artifact import removed; final locked-build CI pending. 5 MB target not met; further optimization and same-scene comparison required. This is a measured size win, not proof of better startup or physical-device performance.
+[Engine run 47372914156](https://github.com/AIArmada/games/actions/runs/47372914156) at 87e26c5 passed. Binaryen 133 -Oz --strip-debug after wasm-bindgen: raw 75,745,270 -> 20,212,108 bytes; gzip 10,460,747 -> 6,552,113 bytes (37.36% smaller). Startup 919.5 ms, animation-frame median 133.3 ms, p95 150 ms under software GPU; no hardware claim. Gameplay and restart passed. The exact 519-package lockfile is committed and temporary artifact import removed; final locked-build CI passed at 29b8e2e. 5 MB target not met; further optimization and same-scene comparison required. This is a measured size win, not proof of better startup or physical-device performance.
+
+## Same-scene comparison evidence
+
+[Engine run 47378792144](https://github.com/AIArmada/games/actions/runs/47378792144) at 384ea14 passed both browser journeys and shared Rust WASM tests. Main CI 47378792222 passed. Chromium 141.0.7390.37, 1280x900, device scale 1, software WebGL, same geometry and movement rules, sequential local HTTP. Exact lighting and engine render defaults differ. Estimated gzip is the sum of Node gzip per actually requested resource, not network transfer; Python's separate WASM-only gzip uses different compression defaults.
+
+| Metric | Bevy 0.20.1 optimized | Three.js 0.187.0 |
+|---|---:|---:|
+| Total raw resource bytes | 20,316,933 | 2,157,064 |
+| Estimated total gzip bytes | 6,692,851 | 431,155 |
+| Local browser startup ms | 940.96 | 166.24 |
+| Animation frame median ms | 133.3 | 16.7 |
+| Animation frame p95 ms | 150.1 | 16.7 |
+| Completion/restart | Pass | Pass |
+
+For this workload, Three.js's estimated compressed payload is 93.56% smaller, and startup is 5.66x faster. This does not prove universal superiority; single software-GPU run, no network shaping, mobile battery/memory or identical graphics fidelity. Prefer Three.js plus shared Rust/WASM for the first browser 3D cartridge candidate; use Bevy only where actual ECS/complexity benefits justify cost and device tests pass. Benchmark dependencies remain isolated; no production renderer added. Physical device and human playtest gates remain mandatory. No need to endlessly optimize Bevy solely to force a Rust renderer.

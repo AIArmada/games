@@ -19,8 +19,8 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 
 ## Resume order
 
-1. Verify combined Bevy/Three.js workflow, fix actual errors and compare both resource totals and timings. Check final SHA and user authorization before merge.
-2. Evaluate additional Bevy feature trimming and actual device tests. Do not promote benchmark until evidence; E-02 active.
+1. Review measured comparison and get authorization to integrate verified PRs; sync PR #3 with accepted baseline before merge. No engine mandated universally.
+2. Three.js is the preferred first production 3D candidate based on this measured browser workload; retain shared Rust rules. Qualify physical devices and touch before release; evaluate Bevy where workload/ECS value justifies its larger runtime. No production certification.
 3. M-01 credential/abuse hardening and Redis concurrency evidence, then M-02 realtime transport using installed version-matched Laravel Rust docs. Remove replaced gameplay transport cleanly. No server-trusted browser scores.
 4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
 
