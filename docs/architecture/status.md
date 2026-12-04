@@ -23,7 +23,9 @@
 - G-04 merged in PR #8: Treasure Island solo 3D cartridge with Three.js 0.187.0, Rust/WASM authority, original procedural environment, keyboard/touch controls and pause/replay; combined CI 47397892686 passed. Physical device qualification remains.
 
 - EN-01 browser ownership gate merged in PR #10 after full CI 47401338602 passed. Static source checks complement the separate production private-asset scan; they are not a runtime sandbox.
-- Number Trail and the complete-source cartridge factory are implemented on their development branch; native/WASM/browser and factory verification pending. Five solo games only after the branch is verified and merged.
+- Number Trail and the complete-source cartridge factory merged in PR #12; combined CI 47403683605 passed at 8ce1365, including native/WASM/browser and factory verification. Five solo games.
+
+- M-01 follow-up adds time-limited pending requests, expired credential rejection and slot recovery; verification pending on its branch.
 
 ## Not implemented or certified
 

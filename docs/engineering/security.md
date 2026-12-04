@@ -6,7 +6,7 @@ Private rooms only, host pairing/approval, no stranger lobby, public child profi
 
 ## Threat model and current mitigations
 
-Room enumeration: four-letter locator is not authority; random per-role token and host approval. Guessing/abuse: throttle routes, bounded pending/approved roster and TTL; shared-IP limits and global creation abuse require load review. Spoofing: constant-time digest matching, participant/round/sequence/deadline validation; no client scores. Replay: unique round ID, monotonic sequences. Cross-room leakage: role-filtered snapshots, host-only mutation. Removal/closure: revoke token and expire cache. Cache concurrency: atomic add and bounded lock; verify distributed store/lease failures. Browser storage: tab-scoped bearer token is JS-readable; XSS could compromise it. This is a known release blocker, not a certified secure production architecture.
+Room enumeration: four-letter locator is not authority; random per-role token and host approval. Guessing/abuse: throttle routes, bounded pending/approved roster, five-minute pending deadline and room TTL; shared-IP limits and global creation abuse require load review. Spoofing: constant-time digest matching, participant/round/sequence/deadline validation; no client scores. Replay: unique round ID, monotonic sequences. Cross-room leakage: role-filtered snapshots, host-only mutation. Removal/closure: revoke token and expire cache. Cache concurrency: atomic add and bounded lock; verify distributed store/lease failures. Browser storage: tab-scoped bearer token is JS-readable; XSS could compromise it. This is a known release blocker, not a certified secure production architecture.
 
 ## Pending hardening gates
 

@@ -96,13 +96,15 @@ async fn join(code: &str) -> laravel::Result<Admission> {
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
+            let at = now_ms();
+            room.prune_expired_pending(at);
             let token = str::random(48);
             let id = str::uuid7().to_string();
             let pair = (0..12)
                 .map(|_| str::random(6).to_ascii_uppercase())
-                .find(|pair| room.pair_available(pair))
+                .find(|pair| room.pair_available(pair, at))
                 .ok_or_else(|| laravel::abort(503))?;
-            let role = room.join(id, pair, &token).map_err(|_| laravel::abort(409))?;
+            let role = room.join(id, pair, &token, at).map_err(|_| laravel::abort(409))?;
             save(&key, &room).await?;
 
             Ok((
@@ -121,8 +123,9 @@ async fn join(code: &str) -> laravel::Result<Admission> {
 
 async fn snapshot(code: &str, token: &str) -> laravel::Result<state::Snapshot> {
     let room = load(&key(code)?).await?;
-    let role = room.role(token).ok_or_else(|| laravel::abort(404))?;
-    Ok(room.snapshot(role, now_ms()))
+    let at = now_ms();
+    let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
+    Ok(room.snapshot(role, at))
 }
 
 enum HostAction {
@@ -139,15 +142,17 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
-            if room.role(token) != Some(Role::Host) {
+            let at = now_ms();
+            if room.role(token, at) != Some(Role::Host) {
                 return Err(laravel::abort(404));
             }
 
+            room.prune_expired_pending(at);
             let mut channels = room.active_channels();
             match action {
                 HostAction::Approve(id) => {
                     channels.extend(room.player_channel(&id));
-                    room.approve(&id).map_err(|_| laravel::abort(409))?;
+                    room.approve(&id, at).map_err(|_| laravel::abort(409))?;
                 }
                 HostAction::Remove(id) => {
                     channels.extend(room.player_channel(&id));
@@ -164,7 +169,7 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
                     .map_err(|_| laravel::abort(409))?,
                 HostAction::Close => {
                     cache::forget(&key).await?;
-                    return Ok((None, room.all_channels()));
+                    return Ok((None, room.all_channels(at)));
                 }
             }
 
@@ -183,8 +188,10 @@ async fn input(code: &str, token: &str, id: &str, sequence: u32, value: u32) -> 
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
-            let role = room.role(token).ok_or_else(|| laravel::abort(404))?;
-            if !room.input(role, id, sequence, value, now_ms()) {
+            let at = now_ms();
+            room.prune_expired_pending(at);
+            let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
+            if !room.input(role, id, sequence, value, at) {
                 return Err(laravel::abort(409));
             }
             save(&key, &room).await?;
@@ -201,11 +208,13 @@ async fn leave(code: &str, token: &str) -> laravel::Result<()> {
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
-            let role = room.role(token).ok_or_else(|| laravel::abort(404))?;
+            let at = now_ms();
+            room.prune_expired_pending(at);
+            let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
             match role {
                 Role::Host => {
                     cache::forget(&key).await?;
-                    Ok(room.all_channels())
+                    Ok(room.all_channels(at))
                 }
                 Role::Player(_) => {
                     let departed = room.channel(role);
