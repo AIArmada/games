@@ -42,13 +42,13 @@ jobs:
             - name: Build Bevy WebGL2
               working-directory: benchmarks/engine-comparison/bevy
               run: |
-                  cargo generate-lockfile
+                  if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
+                  mkdir -p "$PROBE_OUTPUT"
+                  cp Cargo.lock "$PROBE_OUTPUT/bevy-Cargo.lock"
                   cargo build --locked --release --target wasm32-unknown-unknown
                   version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"] == "wasm-bindgen"))')
                   cargo install wasm-bindgen-cli --locked --version "$version"
                   wasm-bindgen --target web --out-name probe --out-dir pkg "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/bevy_engine_probe.wasm"
-                  mkdir -p "$PROBE_OUTPUT"
-                  cp Cargo.lock "$PROBE_OUTPUT/bevy-Cargo.lock"
                   python3 -c 'import gzip,json,pathlib; paths=list(pathlib.Path("pkg").glob("*")); print(json.dumps({p.name:{"bytes":p.stat().st_size,"gzip_bytes":len(gzip.compress(p.read_bytes(),mtime=0))} for p in paths if p.is_file()},indent=2))' | tee "$PROBE_OUTPUT/bevy-size.json"
 
             - uses: actions/setup-node@v7

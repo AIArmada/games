@@ -56,7 +56,7 @@ fn setup(
             Target(index),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
-            Transform::from_xyz(x, 0.55, z).with_rotation(Quat::from_rotation_y(0.785398)),
+            Transform::from_xyz(x, 0.55, z).with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4)),
         ));
     }
 
