@@ -9,7 +9,6 @@ on:
 
 permissions:
     contents: read
-    actions: read
 
 concurrency:
     group: engine-probe-${{ github.ref }}
@@ -41,16 +40,6 @@ jobs:
               run: |
                   rustc --edition=2024 --test benchmarks/engine-comparison/rules.rs -o "$RUNNER_TEMP/engine-rules"
                   "$RUNNER_TEMP/engine-rules"
-
-            - name: Restore exact verified dependency resolution
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: |
-                  gh run download 47369870494 --repo "${{ github.repository }}" --name bevy-engine-probe --dir "$RUNNER_TEMP/verified-lock"
-                  lock="$RUNNER_TEMP/verified-lock/bevy-Cargo.lock"
-                  echo "646e298ab6525f4ba8078d4de32c7a0318907c5c7908493dac8b673c1bb558d5  $lock" | sha256sum --check
-                  cp "$lock" benchmarks/engine-comparison/bevy/Cargo.lock
-                  base64 -w 4096 "$lock" | sed 's/^/BEVY_LOCK:/'
 
             - name: Build Bevy WebGL2
               working-directory: benchmarks/engine-comparison/bevy

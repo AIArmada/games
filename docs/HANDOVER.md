@@ -13,10 +13,12 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 - Trivia [CI 47369984911](https://github.com/AIArmada/games/actions/runs/47369984911) passed on e6437af, including actual browser journey, native/WASM and frontend. Combined revision passed and merged.
 - Handbook link audit: 34 relative links, zero missing at 2224537. Physical device, human playtest, independent security review and production deployment remain pending.
 
+- Optimization [run 47372914156](https://github.com/AIArmada/games/actions/runs/47372914156) passed: raw 75,745,270 -> 20,212,108 bytes, gzip 10,460,747 -> 6,552,113 (37.36% reduction). Startup 919.5 ms, software-GPU frame median 133.3 ms, p95 150 ms. Gameplay and replay passed. Target 5 MB not met. Main [CI 47372914163](https://github.com/AIArmada/games/actions/runs/47372914163) passed at same SHA.
+
 ## Resume order
 
-1. Check live optimization PR and jobs. Complete exact lockfile transfer and remove one-time import, then verify --locked build and optimized actual browser journey. Report before/after gzip bytes and browser timings; do not claim 5 MB achieved before evidence.
-2. Compare the same scene with a lightweight renderer and physical device tests. Do not expose benchmark as catalog game. See E-02.
+1. Check PR #3 locked-build and gameplay CI; review exact resolution and verify final SHA. No temporary import remains. Merge only when authorized and verified.
+2. Compare same scene with Three.js or another lightweight renderer; evaluate further Bevy feature trimming and physical devices. Do not promote a benchmark to production before evidence. E-02 remains active.
 3. M-01 credential/abuse hardening and Redis concurrency evidence, then M-02 realtime transport using installed version-matched Laravel Rust docs. Remove replaced gameplay transport cleanly. No server-trusted browser scores.
 4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
 

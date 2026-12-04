@@ -29,3 +29,7 @@ Open decisions: final brand/domain, UI framework migration only if measured, exa
 ## Verified follow-up
 
 [Engine probe 47369870494](https://github.com/AIArmada/games/actions/runs/47369870494) at 2224537 succeeded after the final-target assertion correction. Startup 837.2 ms on CI; browser animation-frame median 133.4 ms, p95 166.7 ms on software rendering. WASM gzip remains 10,460,747 bytes. No device performance certification; optimize and compare before production. PR #1 merged into main at 0651daeb81e3cf16fa36e5aa021de92cc6bc3914. PR #2 retargeted to main, independent CI passed at e6437af, combined verification required.
+
+## Binaryen optimization evidence
+
+[Engine run 47372914156](https://github.com/AIArmada/games/actions/runs/47372914156) at 87e26c5 passed. Binaryen 133 -Oz --strip-debug after wasm-bindgen: raw 75,745,270 -> 20,212,108 bytes; gzip 10,460,747 -> 6,552,113 bytes (37.36% smaller). Startup 919.5 ms, animation-frame median 133.3 ms, p95 150 ms under software GPU; no hardware claim. Gameplay and restart passed. The exact 519-package lockfile is committed and temporary artifact import removed; final locked-build CI pending. 5 MB target not met; further optimization and same-scene comparison required. This is a measured size win, not proof of better startup or physical-device performance.

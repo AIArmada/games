@@ -16,7 +16,7 @@
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
 - Foundation main CI at 2224537 passed, including host/phone party journey. See [handover](../HANDOVER.md) for exact evidence.
-- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; rules, release WASM build and actual Chromium completion/restart passed at 2224537. Gzip size 10.46 MB, startup 837.2 ms, software-GPU animation-frame median 133.4 ms and p95 166.7 ms. Binaryen optimization and exact lock transfer active on feature/engine-optimization; physical-device comparison pending. It is not in the production game catalog.
+- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; rules, release WASM build and actual Chromium completion/restart passed at 2224537. Gzip size 10.46 MB, startup 837.2 ms, software-GPU animation-frame median 133.4 ms and p95 166.7 ms. Binaryen optimization passed at 87e26c5 (6,552,113 gzip bytes, 37.36% reduction; startup 919.5 ms, median 133.3 ms, p95 150 ms on CI software rendering). Exact Cargo.lock committed in PR #3; final locked CI, alternative and physical-device comparison pending. It is not in the production game catalog.
 
 ## Not implemented or certified
 

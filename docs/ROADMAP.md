@@ -9,9 +9,9 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | F-03 | Private lobby, QR, host approval | VERIFIED 2224537 Chromium | Separate contexts, auth/closure, physical QR pending |
 | F-04 | Fast Tap party | VERIFIED 2224537 Chromium | Server score, sequence/deadline, replay, shared results |
 | EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | Handbook and resume checkpoint committed; actual negative fixtures and ownership checks still TODO |
-| E-01 | Bevy isolated probe | VERIFIED 2224537; lockfile pending E-02 | Rules/build/browser completion and metrics passed; not production engine approval |
+| E-01 | Bevy isolated probe | VERIFIED 2224537; lockfile committed in PR #3 | Rules/build/browser completion and metrics passed; not production engine approval |
 | G-03 | Brain Battle solo | VERIFIED 2788221; merged into main 6005c5f | Native/WASM/TS/browser passed on combined revision |
-| E-02 | Optimize Bevy and compare Three.js | ACTIVE feature/engine-optimization | Exact lock retrieval and Binaryen experiment in progress; same rules/assets scene, gzip and cold start, frame timing, devices, compare engine cost |
+| E-02 | Optimize Bevy and compare Three.js | ACTIVE feature/engine-optimization | Binaryen benchmark passed at 87e26c5, 6.55 MB gzip; final locked CI and alternative comparison pending; same rules/assets scene, gzip and cold start, frame timing, devices, compare engine cost |
 | M-01 | Credential/abuse hardening | TODO before public launch | HttpOnly/rotation or reviewed design, CSP/no-store, origin/CSRF, rate limits, Redis concurrency tests |
 | M-02 | Realtime room/event protocol | TODO after M-01 design | Actual private WS, authorization/revocation/reconnect, bounded queue, load and browser tests; remove replaced transport |
 | M-03 | Second party game + generic SDK | TODO after G-03/M-02 | Server-only trivia answers, multilingual IDs, round dispatch, two real consumers, no duplicate registry |
@@ -25,4 +25,4 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | B-01 | Parent entitlements/payment/monetization | TODO D-01/O-01 | Server prices, signed idempotent webhook, legal review, no child targeting |
 | Q-01 | Physical-device, human playtest, independent audit | TODO continuous | Low-end Android/iOS/desktop/TV reference matrix, accessibility, safety, performance |
 
-Current immediate order: finish exact Bevy lockfile transfer, optimized build and browser comparison; harden multiplayer before public deployment; then second party game and first production 3D based on evidence. Future priorities may be changed by user; update this ledger rather than silently changing scope.
+Current immediate order: verify final locked Bevy build, compare alternative renderer and physical devices; harden multiplayer before public deployment; then second party game and first production 3D based on evidence. Future priorities may be changed by user; update this ledger rather than silently changing scope.
