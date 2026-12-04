@@ -43,7 +43,7 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     foam.rotation.x = -Math.PI / 2;
 
     for (let index = 0; index < 16; index++) {
-        const angle = index * Math.PI / 8;
+        const angle = (index * Math.PI) / 8;
         const radius = 7.8 + (index % 3) * 0.35;
         const patch = mesh(
             scene,
@@ -63,7 +63,14 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
         const rock = mesh(scene, new THREE.DodecahedronGeometry(radius, 0), '#808e91', x, radius * 0.62, z);
         rock.scale.set(1, 0.8, 0.92);
         rock.rotation.y = index * 1.3;
-        const small = mesh(scene, new THREE.DodecahedronGeometry(radius * 0.36, 0), '#a6b3ab', x + 0.28, 0.23, z - 0.32);
+        const small = mesh(
+            scene,
+            new THREE.DodecahedronGeometry(radius * 0.36, 0),
+            '#a6b3ab',
+            x + 0.28,
+            0.23,
+            z - 0.32,
+        );
         small.rotation.y = index;
     }
 

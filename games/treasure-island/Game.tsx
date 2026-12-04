@@ -56,8 +56,14 @@ const translations = {
 type Direction = 'up' | 'down' | 'left' | 'right';
 type Status = 'loading' | 'ready' | 'playing' | 'paused' | 'won' | 'lost' | 'error';
 const keyDirections: Record<string, Direction> = {
-    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    ArrowUp: 'up',
+    KeyW: 'up',
+    ArrowDown: 'down',
+    KeyS: 'down',
+    ArrowLeft: 'left',
+    KeyA: 'left',
+    ArrowRight: 'right',
+    KeyD: 'right',
 };
 const controls: { direction: Direction; glyph: string; placement: string }[] = [
     { direction: 'up', glyph: '↑', placement: 'col-start-2 row-start-1' },
@@ -86,7 +92,7 @@ export default function Game({ locale }: GameProps) {
         function clearAndPause() {
             keys.current.clear();
             pointers.current.clear();
-            setStatus((current) => current === 'playing' ? 'paused' : current);
+            setStatus((current) => (current === 'playing' ? 'paused' : current));
         }
 
         function onVisibility() {
@@ -102,16 +108,18 @@ export default function Game({ locale }: GameProps) {
         window.addEventListener('blur', clearAndPause);
         document.addEventListener('visibilitychange', onVisibility);
         element.addEventListener('webglcontextlost', onContextLost);
-        void loadRules().then((rules) => {
-            if (cancelled) return;
-            rules.reset();
-            scene = createScene(element, rules);
-            engine.current = { rules, scene };
-            setStats({ count: rules.count(), seconds: rules.secondsLeft(), total: rules.targetCount() });
-            setStatus('ready');
-        }).catch(() => {
-            if (!cancelled) setStatus('error');
-        });
+        void loadRules()
+            .then((rules) => {
+                if (cancelled) return;
+                rules.reset();
+                scene = createScene(element, rules);
+                engine.current = { rules, scene };
+                setStats({ count: rules.count(), seconds: rules.secondsLeft(), total: rules.targetCount() });
+                setStatus('ready');
+            })
+            .catch(() => {
+                if (!cancelled) setStatus('error');
+            });
 
         return () => {
             cancelled = true;
@@ -142,7 +150,7 @@ export default function Game({ locale }: GameProps) {
             current.scene.draw(now);
             const count = current.rules.count();
             const seconds = current.rules.secondsLeft();
-            setStats((old) => old.count === count && old.seconds === seconds ? old : { ...old, count, seconds });
+            setStats((old) => (old.count === count && old.seconds === seconds ? old : { ...old, count, seconds }));
             if (current.rules.finished()) {
                 keys.current.clear();
                 pointers.current.clear();
@@ -161,7 +169,11 @@ export default function Game({ locale }: GameProps) {
         if (status !== 'paused') {
             current.rules.reset();
             current.scene.draw(performance.now());
-            setStats({ count: current.rules.count(), seconds: current.rules.secondsLeft(), total: current.rules.targetCount() });
+            setStats({
+                count: current.rules.count(),
+                seconds: current.rules.secondsLeft(),
+                total: current.rules.targetCount(),
+            });
         }
         keys.current.clear();
         pointers.current.clear();
@@ -217,14 +229,23 @@ export default function Game({ locale }: GameProps) {
             <div className="grid grid-cols-2 gap-3 font-bold">
                 <div className="rounded-2xl bg-white p-3">
                     <p className="text-sm text-[#526b63]">{copy.treasures}</p>
-                    <p data-testid="island-treasures" className="text-3xl font-black text-[#174b45]">{stats.count}/{stats.total}</p>
+                    <p data-testid="island-treasures" className="text-3xl font-black text-[#174b45]">
+                        {stats.count}/{stats.total}
+                    </p>
                 </div>
                 <div className="rounded-2xl bg-white p-3">
                     <p className="text-sm text-[#526b63]">{copy.seconds}</p>
-                    <p data-testid="island-time" className="text-3xl font-black tabular-nums text-[#174b45]">{stats.seconds}s</p>
+                    <p data-testid="island-time" className="text-3xl font-black tabular-nums text-[#174b45]">
+                        {stats.seconds}s
+                    </p>
                 </div>
             </div>
-            <progress className="h-3 w-full accent-[#22816c]" max={stats.total} value={stats.count} aria-label={copy.treasures} />
+            <progress
+                className="h-3 w-full accent-[#22816c]"
+                max={stats.total}
+                value={stats.count}
+                aria-label={copy.treasures}
+            />
             <div
                 ref={stage}
                 tabIndex={0}
@@ -236,15 +257,38 @@ export default function Game({ locale }: GameProps) {
                     <div className="absolute inset-0 grid place-items-center bg-[#133a44]/35 p-4">
                         <div className="w-full max-w-xs rounded-3xl bg-white p-5 text-center shadow-lg">
                             <p role="status" className="text-xl font-black text-[#174b45]">
-                                {status === 'loading' ? copy.loading : status === 'error' ? copy.error : status === 'paused' ? copy.paused : status === 'won' ? copy.won : status === 'lost' ? copy.lost : copy.title}
+                                {status === 'loading'
+                                    ? copy.loading
+                                    : status === 'error'
+                                      ? copy.error
+                                      : status === 'paused'
+                                        ? copy.paused
+                                        : status === 'won'
+                                          ? copy.won
+                                          : status === 'lost'
+                                            ? copy.lost
+                                            : copy.title}
                             </p>
                             {status !== 'loading' && (
                                 <button
                                     type="button"
                                     className="mt-4 w-full rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white"
-                                    onClick={status === 'error' ? () => { setStatus('loading'); setAttempt((value) => value + 1); } : start}
+                                    onClick={
+                                        status === 'error'
+                                            ? () => {
+                                                  setStatus('loading');
+                                                  setAttempt((value) => value + 1);
+                                              }
+                                            : start
+                                    }
                                 >
-                                    {status === 'error' ? copy.retry : status === 'paused' ? copy.resume : status === 'ready' ? copy.start : copy.again}
+                                    {status === 'error'
+                                        ? copy.retry
+                                        : status === 'paused'
+                                          ? copy.resume
+                                          : status === 'ready'
+                                            ? copy.start
+                                            : copy.again}
                                 </button>
                             )}
                         </div>
@@ -271,7 +315,12 @@ export default function Game({ locale }: GameProps) {
                 </div>
                 <div className="max-w-xs text-sm text-[#385e55]">
                     <p>{copy.instructions}</p>
-                    <button type="button" disabled={status !== 'playing'} onClick={pause} className="mt-3 rounded-xl border border-[#196f62] px-4 py-2 font-bold text-[#196f62] disabled:opacity-40">
+                    <button
+                        type="button"
+                        disabled={status !== 'playing'}
+                        onClick={pause}
+                        className="mt-3 rounded-xl border border-[#196f62] px-4 py-2 font-bold text-[#196f62] disabled:opacity-40"
+                    >
                         {copy.pause}
                     </button>
                 </div>
