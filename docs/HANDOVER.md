@@ -26,10 +26,14 @@ Main has native Reverb/Echo, private per-admission invalidations, signed auth, s
 
 [PR #9](https://github.com/AIArmada/games/pull/9), feature/cartridge-contract-validation, EN-01/EN-02. Typed manifest and negative fixtures, required source and browser test files, frontend literal unions, cartridge-owned solo/party/private asset checks and scoped browser runner. Initial CI 47398434910 frontend passed and Rust stopped on formatter-only hunks; corrected. Synchronized with merged Treasure Island at 4d22cbd, including its original browser journey and SwiftShader launch flags. Actual generic party start/restart asserts host and guest round ID and zero scores, while game-owned tests preserve scoring and quiz reload. Run 47399049375 passed native/HTTP and all three existing solo browser journeys; generic fresh-round assertion incorrectly required a nonempty score list, despite Brain Battle's deliberate score privacy. Corrected by moving game-specific fresh-round assertions into each party test; preserved zero-score and host/guest round identity checks. One formatter hunk corrected. Combined CI pending. No new dependency versions. User authorized needed verified merges; confirm exact current head before merging.
 
+## Stacked EN-01 ownership gate
+
+Branch feature/cartridge-import-boundaries is based on PR #9 head c58a54247d16289ddceda3ebb55494c9e55284d4 while CI 47399750688 runs. Added TypeScript AST import ownership checks, negative fixtures and frontend CI command. This is a browser-source gate, not a Rust architecture audit or a sandbox; existing production private-bank asset scans remain required. No dependency changes. Local execution unavailable in connector-only workflow; verify full CI, merge #9 only on exact green head, then retarget this branch to main and verify combined CI. Generator and physical-device gates remain pending.
+
 ## Resume order
 
 1. Verify PR #9 typed manifest and all discovered browser journeys, preserve all previous coverage, merge exact green head.
-2. Finish import ownership gates and a real cartridge generator with a new consumer; qualify Treasure Island on physical devices.
+2. Verify and integrate the stacked browser ownership gate, then implement a real cartridge generator with a new consumer; qualify Treasure Island on physical devices.
 3. M-01 credential/abuse hardening and M-02 load/failure recovery remain.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 
