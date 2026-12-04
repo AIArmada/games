@@ -1,4 +1,5 @@
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{LimitBody, LimitUploads, Throttle};
+use laravel::http::MiddlewareGroup;
 use laravel::prelude::*;
 
 use crate::features::{catalog, rooms::http as rooms};
@@ -6,11 +7,18 @@ use crate::features::{catalog, rooms::http as rooms};
 pub fn routes(route: &mut Router) {
     route.get("/games", async || Json(catalog::games()));
 
-    route
-        .post("/room-broadcast/auth", rooms::channels())
-        .middleware(Throttle::per_minute(60).bucket("room-subscribe"));
+    let private = MiddlewareGroup::new()
+        .with(rooms::private_response)
+        .with(rooms::same_origin)
+        .with(LimitBody::bytes(4_096))
+        .with(LimitUploads::bytes(4_096));
 
-    route.middleware(rooms::private_response).group(|route| {
+    route.middleware(private).group(|route| {
+        route
+            .post("/room-broadcast/auth", rooms::channels())
+            .middleware(Throttle::per_minute(60).bucket("room-subscribe"));
+
+
         route
             .post("/rooms", rooms::create)
             .middleware(Throttle::per_minute(10).bucket("room-create"));

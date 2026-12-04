@@ -12,6 +12,27 @@ pub async fn private_response(request: Request, next: Next) -> Response {
         .with_header("cache-control", "private, no-store")
 }
 
+fn matches_browser_header(request: &Request, name: &'static str, expected: &str) -> bool {
+    let headers = request.headers().get_all(name);
+    let mut values = headers.iter();
+    match (values.next(), values.next()) {
+        (None, None) => true,
+        (Some(value), None) => value.to_str().is_ok_and(|value| value == expected),
+        _ => false,
+    }
+}
+
+#[middleware]
+pub async fn same_origin(request: Request, next: Next) -> laravel::Result<Response> {
+    if !matches_browser_header(&request, "origin", &request.origin())
+        || !matches_browser_header(&request, "sec-fetch-site", "same-origin")
+    {
+        return Err(laravel::abort(403));
+    }
+
+    Ok(next.run(request).await)
+}
+
 pub fn channels() -> laravel::broadcast::Channels {
     super::realtime::channels()
 }

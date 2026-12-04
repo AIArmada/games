@@ -46,9 +46,13 @@ Branch feature/discovered-native-cartridge-tests is stacked on PR #10 exact head
 
 Branch fix/expiring-pending-admissions is based on main 2daad6c3. Pending requests previously consumed scarce lobby slots for the room's entire two-hour lifetime. Added a typed pending/approved state, five-minute server-side deadline capped by the room lifetime, deadline-aware credentials and Reverb authorization, expired-slot pruning on successful mutations, filtered host snapshots, and one-shot client refresh at the earliest room/admission/round boundary. Approval removes the pending deadline and pairing secret; approved credentials still expire with the room. No framework API changes or new dependencies. Native and clock-controlled HTTP regressions added. Initial CI 47405470178 on 08df6354 passed frontend (including WASM, TypeScript, ownership, factory and build), Rust stopped on three formatter-only hunks before compilation. Applied exact rustfmt suggestions; full CI pending. No legacy cache deserialization, backfill, or credential compatibility path: fresh development rooms after deploy. This addresses abandoned slots, not sustained join floods, actor rate limiting, CSP, HttpOnly/rotation or distributed fencing. Exact upstream framework source lookup returned 404 in the connector; existing Request/cache/broadcast APIs are unchanged. Further framework changes require version-matched docs evidence.
 
+## M-01 browser boundary follow-up
+
+Branch fix/private-room-browser-boundary is stacked on PR #13 at 9cd86da (after its exact Rust format corrections). On predecessor CI 47443167118, frontend, Rust format/Clippy/native/HTTP and framework locator passed; final browser verification was still running when this branch was prepared. This follow-up adds strict supplied Origin/Fetch Metadata comparison, private/no-store grouping including channel auth, native 4 KiB body and multipart bounds, and compiled-portal CSP/anti-framing/referrer headers. CSP permits WASM and local styles/images, not inline scripts or arbitrary cross-origin connections. Public Reverb origin is derived from the same existing VITE_REVERB_* runtime variables; local Vite hot mode alone bypasses CSP. Added exact source validation and HTTP/browser tests. Version-matched tagged framework docs and source consulted; no dependency changes. Full CI pending, rebase/retarget onto main only after #13 verified and merged. No production proxy/TLS, credential rotation, sustained flood or lease fencing certification.
+
 ## Resume order
 
-1. Verify and merge pending-admission expiry with exact green CI.
+1. Verify and merge pending-admission expiry, then browser boundary hardening with exact green CI.
 2. Continue M-01 origin/CSP and scoped credentials design, abuse controls and M-02 load/failure recovery.
 3. Qualify Treasure Island on physical devices.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
