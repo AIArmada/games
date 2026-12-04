@@ -33,7 +33,9 @@ async function authorize(base, channel, token, expected) {
         const secret = process.env.REVERB_APP_SECRET;
         const key = process.env.REVERB_APP_KEY;
         assert.ok(secret && key);
-        const signature = createHmac('sha256', secret).update('1.2:private-' + channel).digest('hex');
+        const signature = createHmac('sha256', secret)
+            .update('1.2:private-' + channel)
+            .digest('hex');
         assert.equal((await response.json()).auth, key + ':' + signature);
     }
 }
