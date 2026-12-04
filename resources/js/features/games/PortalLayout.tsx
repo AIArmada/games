@@ -19,6 +19,9 @@ export default function PortalLayout({ children, locale, onLocaleChange }: Props
                     <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-white">P</span>
                     {copy.brand}
                 </Link>
+                <Link href="/party" className="rounded-xl bg-[#196f62] px-4 py-3 text-sm font-bold text-white">
+                    {copy.party}
+                </Link>
                 <label className="flex items-center gap-2 text-sm font-semibold">
                     {copy.language}
                     <select

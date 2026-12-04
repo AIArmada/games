@@ -5,6 +5,7 @@ export const messages = {
     en: {
         brand: 'Playroom',
         home: 'All games',
+        party: 'Private party',
         eyebrow: 'A little play goes a long way',
         headline: 'Good times. For everyone.',
         intro: 'Find your next favourite game. Play instantly, right here in your browser.',
@@ -19,6 +20,7 @@ export const messages = {
     ms: {
         brand: 'Playroom',
         home: 'Semua permainan',
+        party: 'Parti peribadi',
         eyebrow: 'Bermain menceriakan hari',
         headline: 'Keceriaan untuk semua.',
         intro: 'Temui permainan kegemaran anda. Main terus dalam pelayar web.',

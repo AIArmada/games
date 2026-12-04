@@ -32,3 +32,7 @@ npm run build
 Read AGENTS.md before making changes. See docs/architecture/status.md for implemented and pending capabilities. No game is production-certified until actual browser and human playtesting is complete.
 
 CI also runs tools/browser-smoke.mjs against the real application and uploads screenshots. For a local run, install Playwright 1.56.1 in a separate tools directory, install Chromium, set PLAYWRIGHT_MODULE to its index.mjs, and run node tools/browser-smoke.mjs while the app is running.
+
+## Private party lobby
+
+Open /party on a host device, create a room and share the four-letter code or invitation link. Guests request admission; approve only pairing codes shown by known guests. Rooms expire after two hours and have at most eight approved players. Closing the room immediately revokes access. Lobby state is temporary; use a shared Redis cache in production. Game rounds and QR controllers are not yet implemented.

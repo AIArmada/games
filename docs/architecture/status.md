@@ -8,14 +8,17 @@
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
 - Native Rust rule tests, HTTP route tests and Node WASM contract tests wired into CI.
 - Chromium browser smoke journeys for both games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
+- Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
+- Browser host/player lobby and invitation link, tab-scoped reconnect credentials and two-second lobby polling. This is a low-frequency lobby transport, not gameplay synchronization.
+- Native room state tests and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
 ## Not implemented or certified
 
-- Private rooms, QR/controller, Reverb authorization, authoritative multiplayer and persistence.
+- QR generation, gameplay controllers, Reverb/private WebSocket authorization, authoritative multiplayer rounds and durable records. Lobby polling is not a high-frequency game transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
 - Further games, game SDK stabilization, adaptive graphics, family records, regional content, billing and safety controls for online play.
 - Physical device benchmarks, independent review, human playtest and comprehensive enforcement/negative fixtures.
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.
 - Startup budget and device compatibility are not certified by a build or a WASM byte-size gate.
 
-Next: obtain green CI and real browser journey evidence for both cartridges; then implement secure private room lifecycle and phone controllers.
+Next: obtain green CI and browser journey evidence for both cartridges and the private lobby; then implement QR joining and authoritative multiplayer rounds.

@@ -1,9 +1,35 @@
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::features::catalog;
+use crate::features::{catalog, rooms::http as rooms};
 
 pub fn routes(route: &mut Router) {
     route.get("/games", async || Json(catalog::games()));
+
+    route
+        .post("/rooms", rooms::create)
+        .middleware(Throttle::per_minute(10).bucket("room-create"));
+    route
+        .post("/rooms/{code}/members", rooms::join)
+        .middleware(Throttle::per_minute(20).bucket("room-join"));
+    route
+        .get("/rooms/{code}", rooms::show)
+        .middleware(Throttle::per_minute(600).bucket("room-read"));
+    route
+        .post("/rooms/{code}/members/{id}/approval", rooms::approve)
+        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+    route
+        .delete("/rooms/{code}/members/{id}", rooms::remove)
+        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+    route
+        .post("/rooms/{code}/lock", rooms::lock)
+        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+    route
+        .delete("/rooms/{code}/lock", rooms::unlock)
+        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+    route
+        .delete("/rooms/{code}", rooms::close)
+        .middleware(Throttle::per_minute(60).bucket("room-manage"));
 
     route.fallback(async || laravel::abort(404));
 }

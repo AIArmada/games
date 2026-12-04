@@ -108,7 +108,9 @@ mod tests {
     #[test]
     fn mismatch_blocks_further_reveals_until_cleared() {
         let mut round = Round::new(42);
-        let other = (1..CARD_COUNT).find(|index| round.cards[*index] != round.cards[0]).unwrap();
+        let other = (1..CARD_COUNT)
+            .find(|index| round.cards[*index] != round.cards[0])
+            .unwrap();
         assert_eq!(round.visible(0), 0);
         assert_ne!(round.reveal(0), 0);
         assert_eq!(round.reveal(0), 0);

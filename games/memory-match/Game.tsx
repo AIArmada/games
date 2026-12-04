@@ -126,12 +126,21 @@ export default function Game({ locale }: GameProps) {
                             <button
                                 key={index}
                                 type="button"
-                                aria-label={copy.card + ' ' + (index + 1) + ': ' + name + (card.matched ? ', ' + copy.matched : '')}
+                                aria-label={
+                                    copy.card +
+                                    ' ' +
+                                    (index + 1) +
+                                    ': ' +
+                                    name +
+                                    (card.matched ? ', ' + copy.matched : '')
+                                }
                                 disabled={card.matched || card.value !== 0 || round.blocked}
                                 onClick={() => reveal(index)}
-                                className={card.value
-                                    ? 'grid aspect-square place-items-center rounded-2xl bg-[#fff8ee] text-4xl font-black sm:text-6xl'
-                                    : 'grid aspect-square touch-manipulation place-items-center rounded-2xl bg-[#8875cb] text-4xl font-black shadow-[0_4px_0_#30245f] focus-visible:outline-4 focus-visible:outline-white sm:text-6xl'}
+                                className={
+                                    card.value
+                                        ? 'grid aspect-square place-items-center rounded-2xl bg-[#fff8ee] text-4xl font-black sm:text-6xl'
+                                        : 'grid aspect-square touch-manipulation place-items-center rounded-2xl bg-[#8875cb] text-4xl font-black shadow-[0_4px_0_#30245f] focus-visible:outline-4 focus-visible:outline-white sm:text-6xl'
+                                }
                                 style={card.value ? { color: colors[card.value - 1] } : undefined}
                             >
                                 {card.value ? symbols[card.value - 1] : '?'}

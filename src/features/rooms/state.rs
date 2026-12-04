@@ -1,0 +1,245 @@
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+
+const MAX_PLAYERS: usize = 8;
+const MAX_PENDING: usize = 8;
+
+#[derive(Serialize, Deserialize)]
+pub struct Room {
+    code: String,
+    host: [u8; 32],
+    players: Vec<Player>,
+    locked: bool,
+    revision: u64,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Player {
+    id: String,
+    pair: String,
+    credential: [u8; 32],
+    approved: bool,
+    number: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    Host,
+    Player(usize),
+}
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    code: String,
+    revision: u64,
+    expires_at: i64,
+    role: &'static str,
+    locked: bool,
+    players: Vec<PlayerView>,
+    pending: Vec<PendingView>,
+    own_id: Option<String>,
+    pair: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PlayerView {
+    id: String,
+    number: u32,
+}
+
+#[derive(Serialize)]
+struct PendingView {
+    id: String,
+    pair: String,
+}
+
+fn digest(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+impl Room {
+    pub fn new(code: String, token: &str, expires_at: i64) -> Self {
+        Self {
+            code,
+            host: digest(token),
+            players: Vec::new(),
+            locked: false,
+            revision: 0,
+            expires_at,
+        }
+    }
+
+    pub fn role(&self, token: &str) -> Option<Role> {
+        if token.len() != 48 || !token.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return None;
+        }
+
+        let credential = digest(token);
+        if bool::from(self.host.ct_eq(&credential)) {
+            return Some(Role::Host);
+        }
+
+        self.players
+            .iter()
+            .position(|player| bool::from(player.credential.ct_eq(&credential)))
+            .map(Role::Player)
+    }
+
+    pub fn join(&mut self, id: String, pair: String, token: &str) -> Result<Role, ()> {
+        let pending = self.players.iter().filter(|player| !player.approved).count();
+        if self.locked || pending >= MAX_PENDING || self.players.len() - pending >= MAX_PLAYERS {
+            return Err(());
+        }
+
+        self.players.push(Player {
+            id,
+            pair,
+            credential: digest(token),
+            approved: false,
+            number: 0,
+        });
+        self.revision += 1;
+        Ok(Role::Player(self.players.len() - 1))
+    }
+
+    pub fn approve(&mut self, id: &str) -> Result<(), ()> {
+        let index = self.players.iter().position(|player| player.id == id).ok_or(())?;
+        if self.players[index].approved {
+            return Ok(());
+        }
+
+        if self.players.iter().filter(|player| player.approved).count() >= MAX_PLAYERS {
+            return Err(());
+        }
+
+        let number = (1..=MAX_PLAYERS as u32)
+            .find(|number| !self.players.iter().any(|player| player.approved && player.number == *number))
+            .ok_or(())?;
+        self.players[index].approved = true;
+        self.players[index].number = number;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: &str) -> Result<(), ()> {
+        let index = self.players.iter().position(|player| player.id == id).ok_or(())?;
+        self.players.remove(index);
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn set_locked(&mut self, locked: bool) {
+        if self.locked != locked {
+            self.locked = locked;
+            self.revision += 1;
+        }
+    }
+
+    pub fn snapshot(&self, role: Role) -> Snapshot {
+        let (name, own_id, pair) = match role {
+            Role::Host => ("host", None, None),
+            Role::Player(index) => {
+                let player = &self.players[index];
+                if player.approved {
+                    ("player", Some(player.id.clone()), None)
+                } else {
+                    ("pending", Some(player.id.clone()), Some(player.pair.clone()))
+                }
+            }
+        };
+
+        let players = if name == "pending" {
+            Vec::new()
+        } else {
+            self.players
+                .iter()
+                .filter(|player| player.approved)
+                .map(|player| PlayerView {
+                    id: player.id.clone(),
+                    number: player.number,
+                })
+                .collect()
+        };
+
+        let pending = if role == Role::Host {
+            self.players
+                .iter()
+                .filter(|player| !player.approved)
+                .map(|player| PendingView {
+                    id: player.id.clone(),
+                    pair: player.pair.clone(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        Snapshot {
+            code: self.code.clone(),
+            revision: self.revision,
+            expires_at: self.expires_at,
+            role: name,
+            locked: self.locked,
+            players,
+            pending,
+            own_id,
+            pair,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn token(character: char) -> String {
+        character.to_string().repeat(48)
+    }
+
+    #[test]
+    fn only_approved_players_see_roster_and_no_snapshot_contains_credentials() {
+        let host = token('h');
+        let guest = token('g');
+        let mut room = Room::new("PLAY".into(), &host, 10_000);
+        assert_eq!(room.role("PLAY"), None);
+        let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
+        let pending = room.snapshot(role);
+        assert_eq!(pending.role, "pending");
+        assert!(pending.players.is_empty());
+        assert!(pending.pending.is_empty());
+        assert_eq!(pending.pair.as_deref(), Some("PAIR01"));
+        assert_eq!(room.snapshot(Role::Host).pending.len(), 1);
+        room.approve("one").unwrap();
+        let approved = room.snapshot(role);
+        assert_eq!(approved.role, "player");
+        assert_eq!(approved.players.len(), 1);
+        assert!(approved.pair.is_none());
+        let json = serde_json::to_string(&room.snapshot(Role::Host)).unwrap();
+        assert!(!json.contains("credential"));
+        assert!(!json.contains(&host));
+        assert!(!json.contains(&guest));
+        room.remove("one").unwrap();
+        assert_eq!(room.role(&guest), None);
+    }
+
+    #[test]
+    fn locked_rooms_and_capacity_are_enforced() {
+        let mut room = Room::new("PLAY".into(), &token('h'), 10_000);
+        room.set_locked(true);
+        assert!(room.join("one".into(), "PAIR01".into(), &token('g')).is_err());
+        room.set_locked(false);
+        for index in 0..MAX_PENDING {
+            room.join(index.to_string(), "PAIR".into(), &token((b'a' + index as u8) as char))
+                .unwrap();
+        }
+        assert!(room.join("extra".into(), "PAIR".into(), &token('z')).is_err());
+        for index in 0..MAX_PLAYERS {
+            room.approve(&index.to_string()).unwrap();
+        }
+        assert!(room.join("extra".into(), "PAIR".into(), &token('z')).is_err());
+        room.remove("0").unwrap();
+        assert!(room.join("extra".into(), "PAIR".into(), &token('z')).is_ok());
+    }
+}
