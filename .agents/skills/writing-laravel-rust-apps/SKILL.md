@@ -105,7 +105,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::models::Post;
+use crate::models::{Post, User};
 
 #[laravel::input(fills = Post)]
 #[validate(authenticated)]
@@ -126,8 +126,11 @@ pub async fn show(post: Post) -> Page {
     inertia::render("Posts/Show", props! { post })
 }
 
-pub async fn store(Valid(input): Valid<NewPost>) -> laravel::Result<Redirect> {
-    let post = create!(Post { ..input }).await?;
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<NewPost>,
+) -> laravel::Result<Redirect> {
+    let post = create!(Post { user: &user, ..input }).await?;
 
     Ok(redirect!(show, &post))
 }

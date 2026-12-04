@@ -30,6 +30,7 @@ pub struct Post {
     pub id: u64,
     pub user_id: u64,
     pub title: String,
+    pub body: String,
     #[default]
     pub votes: i64,
     pub published_at: Option<Timestamp>,
@@ -61,6 +62,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.id();
             table.foreign_id("user_id").constrained().cascade_on_delete();
             table.string("title");
+            table.text("body");
+            table.integer("votes").default(0);
             table.timestamp("published_at").nullable();
             table.timestamps();
 

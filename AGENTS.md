@@ -13,13 +13,13 @@ Read the [Laravel Rust overview](https://laravel.com/rust), [installation guide]
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/routes/` — Web and API routes; add channel definitions when implementing authenticated realtime transport.
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/events/` & `src/listeners/` — Application events and listeners.
-- `database/migrations/` — SQL migrations.
+- Add domain events, listeners and seeders only when an actual feature requires them; no scaffold examples.
+- `database/migrations/` — Canonical forward-only PostgreSQL migrations. Use native UUIDv7 model identifiers, matching foreign keys and JSONB for flexible JSON data. While greenfield, edit the original migrations directly; no alteration migrations, backfill, compatibility aliases or legacy paths for pre-release schema changes.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
@@ -60,7 +60,7 @@ Read .agents/rules/platform.md and .agents/rules/games.md before game or platfor
 
 - Own state within a feature; private implementation is not a cross-feature API. Shared pure Rust rules may be compiled for native and WASM targets.
 - Prefer build-time discovery and typed contracts; no manually maintained game registry. Introduce abstractions only when real consumers need them.
-- No legacy paths, compatibility shims, narrative comments, dead code, fake integrations or unnecessary dependencies. Greenfield schema changes belong in canonical migrations.
+- No legacy paths, compatibility shims, backfills, scaffold demos, narrative comments, dead code, fake integrations or unnecessary dependencies. Keep framework-provided skills and tools synchronized with upstream; preserve only deliberate product-specific differences. Greenfield schema changes belong in canonical migrations.
 - Support direct browser play without registration. Private multiplayer only; no stranger lobbies, open chat, client-authoritative competitive results or child-targeted behavioral ads.
 - Separate languages, culture, country, currency and jurisdiction; do not hardcode player-facing copy.
 - Verify actual user journeys and record exact revision, checks run, results and blockers. Never claim unrun checks passed. Fix recurring errors at the structural/type/test level before adding prose.

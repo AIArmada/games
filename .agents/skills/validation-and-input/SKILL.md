@@ -24,7 +24,7 @@ Consult `<docs>/validation.md` and `<docs>/requests.md` (locate via `node .agent
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::models::Post;
+use crate::models::{Post, User};
 
 #[laravel::input(fills = Post)]
 #[validate(authenticated)]
@@ -43,8 +43,11 @@ pub struct PostFilters {
     pub page: u32,
 }
 
-pub async fn store(Valid(form): Valid<StorePost>) -> laravel::Result<Redirect> {
-    let post = create!(Post { ..form }).await?;
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(form): Valid<StorePost>,
+) -> laravel::Result<Redirect> {
+    let post = create!(Post { user: &user, ..form }).await?;
 
     Ok(redirect!(show, &post))
 }
