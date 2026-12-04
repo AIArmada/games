@@ -1,0 +1,84 @@
+name: Engine probe
+
+on:
+    pull_request:
+        paths:
+            - 'benchmarks/engine-comparison/**'
+            - '.github/workflows/engine-probe.yml'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: engine-probe-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    bevy:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 45
+        env:
+            CARGO_INCREMENTAL: 0
+            PROBE_OUTPUT: ${{ github.workspace }}/benchmark-artifacts
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Configure build directory
+              run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bevy-target" >> "$GITHUB_ENV"
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: benchmarks/engine-comparison/bevy
+                  cache-on-failure: true
+
+            - name: Test shared challenge rules
+              run: |
+                  rustc --edition=2024 --test benchmarks/engine-comparison/rules.rs -o "$RUNNER_TEMP/engine-rules"
+                  "$RUNNER_TEMP/engine-rules"
+
+            - name: Build Bevy WebGL2
+              working-directory: benchmarks/engine-comparison/bevy
+              run: |
+                  if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
+                  mkdir -p "$PROBE_OUTPUT"
+                  cp Cargo.lock "$PROBE_OUTPUT/bevy-Cargo.lock"
+                  cargo build --locked --release --target wasm32-unknown-unknown
+                  version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"] == "wasm-bindgen"))')
+                  cargo install wasm-bindgen-cli --locked --version "$version"
+                  wasm-bindgen --target web --out-name probe --out-dir pkg "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/bevy_engine_probe.wasm"
+                  python3 -c 'import gzip,json,pathlib; paths=list(pathlib.Path("pkg").glob("*")); print(json.dumps({p.name:{"bytes":p.stat().st_size,"gzip_bytes":len(gzip.compress(p.read_bytes(),mtime=0))} for p in paths if p.is_file()},indent=2))' | tee "$PROBE_OUTPUT/bevy-size.json"
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+
+            - name: Install Chromium
+              run: |
+                  npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
+                  "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+
+            - name: Play and measure
+              env:
+                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+              run: |
+                  python3 -m http.server 8010 --directory benchmarks/engine-comparison/bevy > "$PROBE_OUTPUT/http.log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 30); do
+                      if curl --fail --silent http://127.0.0.1:8010 >/dev/null; then break; fi
+                      sleep 1
+                  done
+                  node benchmarks/engine-comparison/browser.mjs
+
+            - name: Evidence
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: bevy-engine-probe
+                  path: benchmark-artifacts/
+                  if-no-files-found: ignore

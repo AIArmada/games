@@ -1,0 +1,315 @@
+import { Head } from '@inertiajs/react';
+import PartyGame from '../../../../games/fast-tap/Party';
+import { useEffect, useRef, useState } from 'react';
+import PortalLayout from '../../features/games/PortalLayout';
+import { useLocale } from '../../features/games/localization';
+import { newestSnapshot, remember, restore, RoomError, roomRequest } from '../../features/rooms/client';
+import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
+import { partyCopy } from '../../features/rooms/copy';
+import InviteQr from '../../features/rooms/InviteQr';
+
+const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
+const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
+
+export default function Index() {
+    const [locale, setLocale] = useLocale();
+    const copy = partyCopy[locale];
+    const [credentials, setCredentials] = useState<Credentials | null>(restore);
+    const [room, setRoom] = useState<Snapshot | null>(null);
+    const [code, setCode] = useState(() => {
+        if (typeof window === 'undefined') return '';
+        return (new URLSearchParams(window.location.search).get('code') ?? '').toUpperCase().slice(0, 4);
+    });
+    const [error, setError] = useState<number | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const generation = useRef(0);
+
+    function forget() {
+        generation.current++;
+        remember(null);
+        setCredentials(null);
+        setRoom(null);
+    }
+
+    useEffect(() => {
+        if (!credentials) return;
+        const current = generation.current;
+        const controller = new AbortController();
+        let timer: number | undefined;
+
+        async function refresh() {
+            if (!credentials || controller.signal.aborted) return;
+            try {
+                const next = await roomRequest<Snapshot>(
+                    '/' + credentials.code,
+                    'GET',
+                    credentials.token,
+                    controller.signal,
+                );
+                if (controller.signal.aborted || current !== generation.current) return;
+                setRoom((previous) => newestSnapshot(previous, next));
+                setError(null);
+            } catch (failure) {
+                if (controller.signal.aborted || current !== generation.current) return;
+                if (failure instanceof RoomError && failure.status === 404) {
+                    generation.current++;
+                    remember(null);
+                    setCredentials(null);
+                    setRoom(null);
+                    setError(404);
+                    return;
+                }
+                setError(failure instanceof RoomError ? failure.status : 0);
+            }
+            if (!controller.signal.aborted) timer = window.setTimeout(() => void refresh(), 2000);
+        }
+
+        void refresh();
+        return () => {
+            controller.abort();
+            window.clearTimeout(timer);
+        };
+    }, [credentials]);
+
+    async function admit(path: string) {
+        setBusy(true);
+        setError(null);
+        try {
+            const admission = await roomRequest<Admission>(path, 'POST');
+            const next = { code: admission.code, token: admission.token };
+            generation.current++;
+            remember(next);
+            setRoom(admission.room);
+            setCredentials(next);
+            setCopied(false);
+        } catch (failure) {
+            setError(failure instanceof RoomError ? failure.status : 0);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function manage(path: string, method: string) {
+        if (!credentials) return;
+        const current = generation.current;
+        setBusy(true);
+        setError(null);
+        try {
+            const next = await roomRequest<Snapshot | null>('/' + credentials.code + path, method, credentials.token);
+            if (current !== generation.current) return;
+            if (next) setRoom((previous) => newestSnapshot(previous, next));
+            else forget();
+        } catch (failure) {
+            if (current === generation.current) setError(failure instanceof RoomError ? failure.status : 0);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function tap(id: string, sequence: number) {
+        if (!credentials) return;
+        const current = generation.current;
+        try {
+            const next = await roomRequest<Snapshot>(
+                '/' + credentials.code + '/rounds/' + id + '/taps/' + sequence,
+                'POST',
+                credentials.token,
+            );
+            if (current === generation.current) {
+                setRoom((previous) => newestSnapshot(previous, next));
+            }
+        } catch (failure) {
+            if (current === generation.current && (!(failure instanceof RoomError) || failure.status !== 409)) {
+                setError(failure instanceof RoomError ? failure.status : 0);
+            }
+        }
+    }
+
+    const inviteUrl = room && typeof window !== 'undefined' ? window.location.origin + '/party?code=' + room.code : '';
+    const errorMessage =
+        error === 404 ? copy.lost : error === 409 ? copy.conflict : error === 429 ? copy.rate : copy.error;
+
+    return (
+        <PortalLayout locale={locale} onLocaleChange={setLocale}>
+            <Head title={copy.title} />
+            <h1 className="text-4xl font-black">{copy.title}</h1>
+            <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
+            {error !== null && (
+                <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
+                    {errorMessage}
+                </p>
+            )}
+            {!credentials ? (
+                <section className="mt-6 grid max-w-2xl gap-6 rounded-3xl bg-white p-6">
+                    <button type="button" className={button} disabled={busy} onClick={() => void admit('')}>
+                        {copy.create}
+                    </button>
+                    <form
+                        className="grid gap-3"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            if (/^[A-Z]{4}$/.test(code)) void admit('/' + code + '/members');
+                        }}
+                    >
+                        <label htmlFor="room-code" className="font-bold">
+                            {copy.code}
+                        </label>
+                        <input
+                            id="room-code"
+                            className="rounded-xl border border-[#a5b3ad] p-4 text-center text-3xl font-black tracking-widest uppercase"
+                            value={code}
+                            maxLength={4}
+                            autoComplete="off"
+                            onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
+                        />
+                        <button type="submit" className={secondary} disabled={busy || !/^[A-Z]{4}$/.test(code)}>
+                            {copy.join}
+                        </button>
+                    </form>
+                </section>
+            ) : !room ? (
+                <div className="mt-6">
+                    <p role="status">{copy.retry}</p>
+                    <button type="button" className={secondary} onClick={forget}>
+                        {copy.leave}
+                    </button>
+                </div>
+            ) : (
+                <section className="mt-6 grid gap-5 rounded-3xl bg-white p-6">
+                    <div className="rounded-2xl bg-[#196f62] p-6 text-white">
+                        <p>{copy.code}</p>
+                        <p data-testid="party-code" className="text-5xl font-black tracking-widest">
+                            {room.code}
+                        </p>
+                    </div>
+                    {room.role === 'pending' ? (
+                        <div>
+                            <h2 className="text-2xl font-black">{copy.pending}</h2>
+                            <p className="mt-2">{copy.match}</p>
+                            <p data-testid="pairing-code" className="mt-5 text-4xl font-black tracking-widest">
+                                {room.pair}
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            <h2 className="text-2xl font-black">{room.role === 'host' ? copy.host : copy.player}</h2>
+                            {room.role === 'host' ? (
+                                <div className="grid gap-3">
+                                    <InviteQr url={inviteUrl} label={copy.scan} />
+                                    <p className="text-center font-bold">{copy.scan}</p>
+                                    <label htmlFor="invite-link" className="font-bold">
+                                        {copy.invite}
+                                    </label>
+                                    <input
+                                        id="invite-link"
+                                        readOnly
+                                        className="rounded-xl border border-[#a5b3ad] p-3"
+                                        value={inviteUrl}
+                                        onFocus={(event) => event.currentTarget.select()}
+                                    />
+                                    <button
+                                        type="button"
+                                        className={secondary}
+                                        onClick={() => {
+                                            void navigator.clipboard
+                                                .writeText(inviteUrl)
+                                                .then(() => setCopied(true))
+                                                .catch(() => setError(0));
+                                        }}
+                                    >
+                                        {copied ? copy.copied : copy.copy}
+                                    </button>
+                                    <p>{copy.private}</p>
+                                    <p>{room.locked ? copy.locked : copy.available}</p>
+                                    <button
+                                        type="button"
+                                        className={secondary}
+                                        disabled={busy}
+                                        onClick={() => void manage('/lock', room.locked ? 'DELETE' : 'POST')}
+                                    >
+                                        {room.locked ? copy.unlock : copy.lock}
+                                    </button>
+                                    <h3 className="text-xl font-black">{copy.requests}</h3>
+                                    {!room.pending.length && <p>{copy.noRequests}</p>}
+                                    {room.pending.map((guest) => (
+                                        <div
+                                            key={guest.id}
+                                            className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                        >
+                                            <span className="mr-auto font-mono font-bold">{guest.pair}</span>
+                                            <button
+                                                type="button"
+                                                className={button}
+                                                disabled={busy}
+                                                onClick={() =>
+                                                    void manage('/members/' + guest.id + '/approval', 'POST')
+                                                }
+                                            >
+                                                {copy.approve}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={secondary}
+                                                disabled={busy}
+                                                onClick={() => void manage('/members/' + guest.id, 'DELETE')}
+                                            >
+                                                {copy.remove}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p>{copy.waiting}</p>
+                            )}
+                            <PartyGame
+                                key={room.round?.id ?? 'lobby'}
+                                room={room}
+                                locale={locale}
+                                busy={busy}
+                                onStart={() => void manage('/rounds', 'POST')}
+                                onTap={tap}
+                            />
+                            <h3 className="text-xl font-black">{copy.roster}</h3>
+                            {!room.players.length && <p>{copy.empty}</p>}
+                            {room.players.map((player) => (
+                                <div
+                                    key={player.id}
+                                    className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                >
+                                    <span className="font-bold">
+                                        {copy.playerLabel} {player.number}
+                                        {room.own_id === player.id ? ' · ' + copy.you : ''}
+                                    </span>
+                                    {room.role === 'host' && (
+                                        <button
+                                            type="button"
+                                            className={secondary}
+                                            disabled={busy}
+                                            onClick={() => void manage('/members/' + player.id, 'DELETE')}
+                                        >
+                                            {copy.remove}
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                        </>
+                    )}
+                    {room.role === 'host' && (
+                        <button
+                            type="button"
+                            className={secondary}
+                            disabled={busy}
+                            onClick={() => void manage('', 'DELETE')}
+                        >
+                            {copy.close}
+                        </button>
+                    )}
+                    <button type="button" className={secondary} onClick={forget}>
+                        {copy.leave}
+                    </button>
+                </section>
+            )}
+        </PortalLayout>
+    );
+}

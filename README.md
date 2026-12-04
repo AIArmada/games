@@ -1,34 +1,53 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Games
 
-## About Laravel
+Global, family-friendly browser games. Malaysia is the first market, with English and Malay at bootstrap. Rust is the backend and shared game logic backbone; renderers are selected per game.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+## Project handbook
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). The repository contains the full product, architecture, game, multiplayer, safety, verification, operations and agent handover documentation. No prior conversation is required.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Local development
 
-## Learning Laravel
+Requires Rust 1.99+, Node supported by package.json, PostgreSQL and Laravel Rust CLI (or the equivalent Cargo commands).
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+```sh
+rustup target add wasm32-unknown-unknown
+npm ci
+cp .env.example .env
+laravel key:generate
+laravel migrate
+npm run dev
+```
 
-## Code of Conduct
+Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap or Memory Match, or visit /play/fast-tap or /play/memory-match. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Verification
 
-## Security Vulnerabilities
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+npm run games:test
+npm run types:check
+npm run check
+npm run build
+```
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+Read AGENTS.md before making changes. See docs/architecture/status.md for implemented and pending capabilities. No game is production-certified until actual browser and human playtesting is complete.
 
-## License
+CI also runs tools/browser-smoke.mjs against the real application and uploads screenshots. For a local run, install Playwright 1.56.1 in a separate tools directory, install Chromium, set PLAYWRIGHT_MODULE to its index.mjs, and run node tools/browser-smoke.mjs while the app is running.
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Private party lobby
+
+Open /party on a host device, create a room and share the four-letter code, invitation link or QR code. Guests request admission; approve only pairing codes shown by known guests. Rooms expire after two hours and have at most eight approved players. Closing the room immediately revokes access. Lobby state is temporary; use a shared Redis cache in production. Hosts can start a Fast Tap party round after approving a player. Players tap on their own devices, and the server calculates shared scores. The current transport is HTTP with lobby polling; Realtime WebSockets and physical-device QR scanning verification are pending. Use a network-accessible HTTPS application URL for actual phones; localhost on the host is not reachable from another device.
+
+## Cartridge tooling
+
+```sh
+npm run games:list
+npm run games:build -- fast-tap
+npm run games:test -- memory-match
+npm run games:test
+```
+
+Game manifests and WASM contract tests are discovered from the owning cartridge directory. Adding a game no longer requires editing a central WASM test list.

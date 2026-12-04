@@ -1,0 +1,67 @@
+export interface Credentials {
+    code: string;
+    token: string;
+}
+
+export interface PartyRound {
+    id: string;
+    starts_at: number;
+    ends_at: number;
+    scores: { id: string; number: number; score: number; sequence: number }[];
+}
+
+export interface Snapshot {
+    code: string;
+    revision: number;
+    expires_at: number;
+    role: 'host' | 'player' | 'pending';
+    locked: boolean;
+    players: { id: string; number: number }[];
+    pending: { id: string; pair: string }[];
+    own_id: string | null;
+    pair: string | null;
+    round: PartyRound | null;
+    server_now_ms: number;
+}
+
+export interface Admission extends Credentials {
+    room: Snapshot;
+}
+
+export class RoomError extends Error {
+    constructor(public readonly status: number) {
+        super('Room request failed');
+    }
+}
+
+export async function roomRequest<T>(path: string, method = 'GET', token?: string, signal?: AbortSignal): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const response = await fetch('/api/rooms' + path, { method, headers, cache: 'no-store', signal });
+    if (!response.ok) throw new RoomError(response.status);
+    return (await response.json()) as T;
+}
+
+export function restore(): Credentials | null {
+    try {
+        const value = JSON.parse(sessionStorage.getItem('party.credentials') ?? 'null') as Credentials | null;
+        return value && /^[A-Z]{4}$/.test(value.code) && /^[A-Za-z0-9]{48}$/.test(value.token) ? value : null;
+    } catch {
+        return null;
+    }
+}
+
+export function remember(credentials: Credentials | null) {
+    try {
+        if (credentials) sessionStorage.setItem('party.credentials', JSON.stringify(credentials));
+        else sessionStorage.removeItem('party.credentials');
+    } catch {
+        return;
+    }
+}
+
+export function newestSnapshot(previous: Snapshot | null, next: Snapshot): Snapshot {
+    if (!previous || next.revision > previous.revision) return next;
+    if (next.revision === previous.revision && next.server_now_ms >= previous.server_now_ms) return next;
+    return previous;
+}

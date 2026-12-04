@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+const modulePath = process.env.PLAYWRIGHT_MODULE;
+const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
+const base = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
+const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+await mkdir(output, { recursive: true });
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+
+try {
+    await page.goto(base);
+    await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fast Tap' }).waitFor();
+    await page.getByRole('heading', { name: 'Memory Match' }).waitFor();
+    await page.screenshot({ path: output + '/catalog.png', fullPage: true });
+
+    await page.getByRole('link', { name: /Fast Tap/ }).click();
+    await page.getByRole('button', { name: 'Start challenge' }).click();
+    const tap = page.getByRole('button', { name: 'TAP!' });
+    await tap.click();
+    await page.keyboard.press('Space');
+    await page.getByRole('heading', { name: 'Time is up!' }).waitFor({ timeout: 15000 });
+    assert.ok(Number(await page.evaluate(() => localStorage.getItem('games.fast-tap.best'))) > 0);
+    await page.screenshot({ path: output + '/fast-tap-results.png', fullPage: true });
+    await page.getByRole('button', { name: 'Play again' }).click();
+    await tap.waitFor();
+    await page.getByRole('link', { name: /All games/ }).click();
+
+    await page.getByRole('link', { name: /Memory Match/ }).click();
+    const cards = page.getByRole('button', { name: /^Card \d+:/ });
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), 12);
+    const known = new Map();
+    let pairs = 0;
+    for (let turn = 0; turn < 100 && pairs < 6; turn++) {
+        const available = [];
+        for (let index = 0; index < 12; index++) {
+            if (await cards.nth(index).isEnabled()) available.push(index);
+        }
+        assert.ok(available.length >= 2);
+        let first = available.find((index) => !known.has(index));
+        first ??= available[0];
+        await cards.nth(first).click();
+        const firstSymbol = await cards.nth(first).textContent();
+        known.set(first, firstSymbol);
+        let second = available.find((index) => index !== first && known.get(index) === firstSymbol);
+        second ??= available.find((index) => index !== first && !known.has(index));
+        second ??= available.find((index) => index !== first);
+        assert.notEqual(second, undefined);
+        await cards.nth(second).click();
+        const secondSymbol = await cards.nth(second).textContent();
+        known.set(second, secondSymbol);
+        if (firstSymbol === secondSymbol) {
+            pairs++;
+        } else {
+            await cards.nth(first).waitFor();
+            await page.waitForFunction((index) => {
+                const buttons = document.querySelectorAll('button[aria-label^="Card "]');
+                return !buttons[index]?.disabled;
+            }, first);
+        }
+    }
+    await page.getByText('All pairs found!').waitFor();
+    await page.screenshot({ path: output + '/memory-results.png', fullPage: true });
+    await page.getByRole('button', { name: 'New game' }).click();
+    assert.equal(await page.getByTestId('memory-attempts').textContent(), '0');
+
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('ms');
+    await page.getByRole('heading', { name: 'Padanan Memori' }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ms');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Padanan Memori' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Permainan baharu' }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: output + '/memory-mobile-ms.png', fullPage: true });
+    await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await page.getByRole('link', { name: 'Private party' }).click();
+    await page.getByRole('button', { name: 'Create a room' }).click();
+    await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+    const roomCode = await page.getByTestId('party-code').textContent();
+    assert.match(roomCode, /^[A-Z]{4}$/);
+    const invite = await page.getByLabel('Invite link').inputValue();
+    assert.equal(invite, base + '/party?code=' + roomCode);
+    const qr = page.getByRole('img', { name: 'Scan to request to join' });
+    await qr.waitFor();
+    assert.ok((await qr.locator('path').getAttribute('d')).length > 100);
+    await page.screenshot({ path: output + '/party-invite-qr.png', fullPage: true });
+    const guestContext = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+    });
+    const guest = await guestContext.newPage();
+    guest.on('pageerror', (error) => errors.push(error.message));
+    await guest.goto(invite);
+    await guest.getByRole('button', { name: 'Request to join' }).click();
+    await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+    const pairing = await guest.getByTestId('pairing-code').textContent();
+    await page.getByText(pairing, { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
+    await page.getByText('Player 1', { exact: true }).waitFor();
+    await guest.reload();
+    await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
+    const noToken = await guest.request.get(base + '/api/rooms/' + roomCode, {
+        headers: { Accept: 'application/json' },
+    });
+    assert.equal(noToken.status(), 404);
+    const guestToken = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).token);
+    const unauthorized = await guest.request.delete(base + '/api/rooms/' + roomCode, {
+        headers: { Authorization: 'Bearer ' + guestToken, Accept: 'application/json' },
+    });
+    assert.equal(unauthorized.status(), 404);
+    await page.getByRole('button', { name: 'Start Fast Tap' }).click();
+    await guest.getByRole('button', { name: 'TAP!' }).click();
+    await guest.waitForFunction(() => Number(document.querySelector('[data-testid="party-score-1"]')?.textContent) > 0);
+    await guest.getByRole('button', { name: 'TAP!' }).click();
+    await page.getByText('Round results', { exact: true }).waitFor({ timeout: 20000 });
+    await guest.getByText('Round results', { exact: true }).waitFor();
+    assert.ok(Number(await page.getByTestId('party-score-1').textContent()) > 0);
+    assert.equal(
+        await page.getByTestId('party-score-1').textContent(),
+        await guest.getByTestId('party-score-1').textContent(),
+    );
+    await page.screenshot({ path: output + '/private-party-host.png', fullPage: true });
+    await guest.screenshot({ path: output + '/private-party-player.png', fullPage: true });
+    await page.getByRole('button', { name: 'Next round' }).click();
+    await guest.getByText('Get ready!', { exact: true }).waitFor();
+    assert.equal(await guest.getByTestId('party-score-1').textContent(), '0');
+    await page.getByRole('button', { name: 'Close room' }).click();
+    await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+    await guestContext.close();
+    assert.deepEqual(errors, []);
+    console.log(
+        'Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private room approval, refresh, authorization and closure',
+    );
+} catch (error) {
+    await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
+    throw error;
+} finally {
+    await browser.close();
+}

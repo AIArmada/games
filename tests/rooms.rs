@@ -1,0 +1,90 @@
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn party_page_is_accessible_without_an_account(app: Application) {
+    app.get("/party")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Party/Index");
+}
+
+#[laravel::test]
+async fn room_code_is_not_a_credential(app: Application) {
+    app.get("/api/rooms/PLAY").await.assert_not_found();
+    app.get("/api/rooms/PLAY").token("PLAY").await.assert_not_found();
+    app.post("/api/rooms/PLAY/members").await.assert_not_found();
+}
+
+#[laravel::test]
+async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
+    let created = app.post("/api/rooms").await;
+    created.assert_ok().assert_json_path("room.role", "host");
+    let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
+    let code = host["code"].as_str().unwrap();
+    let token = host["token"].as_str().unwrap();
+    let room_path = format!("/api/rooms/{code}");
+    let members_path = format!("{room_path}/members");
+    assert_eq!(code.len(), 4);
+    assert_eq!(token.len(), 48);
+
+    let joined = app.post(&members_path).await;
+    joined
+        .assert_ok()
+        .assert_json_path("room.role", "pending")
+        .assert_json_count_at("room.players", 0);
+    let guest: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
+    let guest_token = guest["token"].as_str().unwrap();
+    let id = guest["room"]["own_id"].as_str().unwrap();
+    let member_path = format!("{members_path}/{id}");
+    let approval_path = format!("{member_path}/approval");
+
+    app.get(&room_path).await.assert_not_found();
+    app.get(&room_path)
+        .token(guest_token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("players", 0)
+        .assert_json_count_at("pending", 0);
+    app.get(&room_path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("pending", 1)
+        .assert_json_missing_path("token")
+        .assert_json_missing_path("host");
+
+    app.post(&approval_path).token(guest_token).await.assert_not_found();
+    app.delete(&room_path).token(guest_token).await.assert_not_found();
+
+    app.post(&approval_path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("players", 1);
+    app.get(&room_path)
+        .token(guest_token)
+        .await
+        .assert_ok()
+        .assert_json_path("role", "player")
+        .assert_json_count_at("players", 1)
+        .assert_json_count_at("pending", 0);
+
+    let lock_path = format!("{room_path}/lock");
+    app.post(&lock_path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_path("locked", true);
+    app.post(&members_path).await.assert_status(409);
+    app.delete(&lock_path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_path("locked", false);
+
+    app.delete(&member_path).token(token).await.assert_ok();
+    app.get(&room_path).token(guest_token).await.assert_not_found();
+    app.delete(&room_path).token(token).await.assert_ok();
+    app.get(&room_path).token(token).await.assert_not_found();
+}

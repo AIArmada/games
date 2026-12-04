@@ -15,7 +15,7 @@ concurrency:
 jobs:
     rust:
         name: Rust
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         services:
             postgres:
                 image: postgres:18-alpine
@@ -32,7 +32,6 @@ jobs:
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
-            # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
         steps:
@@ -55,6 +54,55 @@ jobs:
             - name: Test
               run: cargo test
 
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install browser verification dependencies
+              run: |
+                  npm ci
+                  rustup target add wasm32-unknown-unknown
+                  npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
+                  "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+
+            - name: Build and verify actual browser gameplay
+              env:
+                  APP_ENV: local
+                  APP_URL: http://127.0.0.1:8000
+                  SESSION_DRIVER: memory
+                  CACHE_STORE: memory
+                  QUEUE_CONNECTION: sync
+                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+              run: |
+                  npm run build
+                  cp .env.example .env
+                  cargo run -- key:generate
+                  cargo run -- migrate --force
+                  cargo run --quiet > "$RUNNER_TEMP/games-server.log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 60); do
+                      if curl --fail --silent http://127.0.0.1:8000/up >/dev/null; then break; fi
+                      if ! kill -0 "$server" 2>/dev/null; then cat "$RUNNER_TEMP/games-server.log"; exit 1; fi
+                      sleep 2
+                  done
+                  if ! curl --fail --silent http://127.0.0.1:8000/up >/dev/null; then
+                      cat "$RUNNER_TEMP/games-server.log"
+                      exit 1
+                  fi
+                  node tools/browser-smoke.mjs
+
+            - name: Browser verification evidence
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: browser-verification
+                  path: |
+                      browser-artifacts/
+                      ${{ runner.temp }}/games-server.log
+                  if-no-files-found: ignore
+
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
@@ -69,11 +117,25 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+
+            - name: Build and test game WASM
+              run: npm run games:test
+
             - name: Typecheck
               run: npm run types:check
 
             - name: Lint and format
+              id: frontend-check
               run: npm run check
+
+            - name: Show suggested fixes
+              if: failure() && steps.frontend-check.conclusion == 'failure'
+              run: |
+                  npm run check:fix || true
+                  git diff --
 
             - name: Build assets
               run: npm run build

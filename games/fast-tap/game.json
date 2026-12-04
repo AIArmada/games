@@ -1,0 +1,22 @@
+{
+    "id": "fast-tap",
+    "version": "0.1.0",
+    "modes": ["solo"],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "runtime": "rust-wasm",
+    "renderer": "dom",
+    "inputs": ["pointer", "keyboard", "touch"],
+    "translations": {
+        "en": {
+            "title": "Fast Tap",
+            "description": "How many taps can you land in ten seconds? Beat your own best.",
+            "category": "Reaction"
+        },
+        "ms": {
+            "title": "Tepuk Pantas",
+            "description": "Berapa kali anda boleh tekan dalam sepuluh saat? Pecahkan rekod sendiri.",
+            "category": "Reaksi"
+        }
+    }
+}

@@ -1,3 +1,7 @@
+# Game platform — agent entrypoint
+
+Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). Then read the relevant rules and domain documentation. GitHub, not a conversation, is the source of truth. The handover is an observed checkpoint, never a substitute for checking the live branch, PR, and CI. Update it before ending a substantial work session; record exact tested revisions, remaining work and blockers, and keep the roadmap accurate. Never mark a feature complete merely because code was committed.
+
 # Laravel for Rust Application
 
 This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
@@ -10,7 +14,6 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
@@ -46,3 +49,17 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
+
+## Game platform engineering contract
+
+Read .agents/rules/platform.md and .agents/rules/games.md before game or platform work. The product is a global, family-friendly browser portal launching in Malaysia. Rust is the backbone of server and shared browser logic, not a restriction on rendering or UI technology. Do not replace working technology without measured benefit.
+
+- Own state within a feature; private implementation is not a cross-feature API. Shared pure Rust rules may be compiled for native and WASM targets.
+- Prefer build-time discovery and typed contracts; no manually maintained game registry. Introduce abstractions only when real consumers need them.
+- No legacy paths, compatibility shims, narrative comments, dead code, fake integrations or unnecessary dependencies. Greenfield schema changes belong in canonical migrations.
+- Support direct browser play without registration. Private multiplayer only; no stranger lobbies, open chat, client-authoritative competitive results or child-targeted behavioral ads.
+- Separate languages, culture, country, currency and jurisdiction; do not hardcode player-facing copy.
+- Verify actual user journeys and record exact revision, checks run, results and blockers. Never claim unrun checks passed. Fix recurring errors at the structural/type/test level before adding prose.
+- Use coherent commits and isolated worktrees. GitHub issues and PRs are the task tracker. No architecture-branded directory.
+
+The initial portal uses the existing Inertia shell as a delivery adapter, not a mandatory engine for future games. See [docs/architecture/status.md](docs/architecture/status.md) for implemented safeguards and [docs/HANDOVER.md](docs/HANDOVER.md) for resumption.
