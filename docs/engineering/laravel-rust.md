@@ -13,12 +13,12 @@ From repository root, using the existing helper in this checkout:
 
 ```sh
 cargo fetch --locked
-docs_dir="$(sh .agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh)"
+docs_dir="$(node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs)"
 printf '%s\n' "$docs_dir"
 cat "$docs_dir/documentation.md"
 ```
 
-The online development guide currently shows a Node-based docs-path.mjs helper, while this repository has docs-path.sh. Use the actual version-controlled helper; do not create a duplicate or rename it solely to match the website. If a connector-only environment cannot inspect the installed crate, obtain the exact release's documentation/source from an accessible environment or delegate that verification. Record missing evidence explicitly; do not invent signatures. When changing a framework API, record locked version, guides consulted, relevant source if needed, and actual check results in the PR or handover. Reuse existing framework capabilities before adding custom dependencies; verify with compiler, Clippy, native/HTTP tests and real browser journeys.
+The repository uses the [official upstream Node helper](https://github.com/laravel/rust/blob/0.x/.agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs), imported byte-for-byte from upstream blob 60fb0c04ccbc85ef74f22c8c03919b3eb193d3c1. Node is already required by the project; the helper avoids separate shell, awk and Python dependencies and uses Cargo metadata to locate the selected framework package. All eight framework skills use the same helper. CI checks that the resolved documentation actually contains documentation.md and that lookup does not change Cargo.lock. During framework upgrades compare with the upstream skeleton, keeping a single canonical helper. The v0.2.0 framework manifest explicitly retains docs/ in the published crate; older releases had a packaging issue ([upstream issue #94](https://github.com/laravel/rust/issues/94)). If the installed documentation is missing, report the failure and inspect the exact framework release tag or crate source, never a different release's APIs. If a connector-only environment cannot inspect the installed crate, obtain the exact release's documentation/source from an accessible environment or delegate that verification. Record missing evidence explicitly; do not invent signatures. When changing a framework API, record locked version, guides consulted, relevant source if needed, and actual check results in the PR or handover. Reuse existing framework capabilities before adding custom dependencies; verify with compiler, Clippy, native/HTTP tests and real browser journeys.
 
 All eight framework-supplied skills are retained:
 

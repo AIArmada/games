@@ -5,7 +5,7 @@ description: Validates request bodies, query strings, forms, uploads, and custom
 
 # Validation & Typed Request Input
 
-Consult `<docs>/validation.md` and `<docs>/requests.md` (locate via `.agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh`) for the full rule catalog, nested/list validation, custom messages, and custom rule APIs.
+Consult `<docs>/validation.md` and `<docs>/requests.md` (locate via `node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs`) for the full rule catalog, nested/list validation, custom messages, and custom rule APIs.
 
 ## Core Rules & Footguns
 

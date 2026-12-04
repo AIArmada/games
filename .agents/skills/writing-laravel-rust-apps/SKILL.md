@@ -12,7 +12,7 @@ The `laravel-rust` crate bundles the complete Markdown documentation for the exa
 Locate the docs directory for this project:
 
 ```sh
-.agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh
+node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs
 ```
 
 Start with `<docs>/documentation.md` for the full table of contents, or open the guide you need directly:
