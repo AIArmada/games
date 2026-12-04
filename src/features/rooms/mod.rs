@@ -97,7 +97,6 @@ async fn join(code: &str) -> laravel::Result<Admission> {
         .get(async || {
             let mut room = load(&key).await?;
             let at = now_ms();
-            room.prune_expired_pending(at);
             let token = str::random(48);
             let id = str::uuid7().to_string();
             let pair = (0..12)
@@ -111,7 +110,7 @@ async fn join(code: &str) -> laravel::Result<Admission> {
                 Admission {
                     code: code.to_owned(),
                     token,
-                    room: room.snapshot(role, now_ms()),
+                    room: room.snapshot(role, at),
                 },
                 vec![room.channel(Role::Host)],
             ))
@@ -163,7 +162,7 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
                     .start_round(
                         &game,
                         str::uuid7().to_string(),
-                        now_ms(),
+                        at,
                         u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
                     )
                     .map_err(|_| laravel::abort(409))?,

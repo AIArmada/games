@@ -113,7 +113,7 @@ impl Room {
     }
 
     pub fn role(&self, token: &str, now: i64) -> Option<Role> {
-        if !valid_token(token) {
+        if now >= self.expires_at * 1_000 || !valid_token(token) {
             return None;
         }
 
@@ -216,6 +216,9 @@ impl Room {
 
     pub fn approve(&mut self, id: &str, now: i64) -> Result<(), ()> {
         let index = self.players.iter().position(|player| player.id == id).ok_or(())?;
+        if now >= self.expires_at * 1_000 {
+            return Err(());
+        }
         if self.players[index].number().is_some() {
             return Ok(());
         }
@@ -302,13 +305,21 @@ impl Room {
                 "host",
                 None,
                 None,
-                self.players.iter().filter_map(|player| player.pending(now).map(|(_, expiry)| expiry)).min(),
+                self.players
+                    .iter()
+                    .filter_map(|player| player.pending(now).map(|(_, expiry)| expiry))
+                    .min(),
             ),
             Role::Player(index) => {
                 let player = &self.players[index];
-                match player.pending(now) {
-                    Some((pair, expiry)) => ("pending", Some(player.id.clone()), Some(pair.to_owned()), Some(expiry)),
-                    None => ("player", Some(player.id.clone()), None, None),
+                match &player.admission {
+                    AdmissionState::Pending { pair, expires_at_ms } => (
+                        "pending",
+                        Some(player.id.clone()),
+                        Some(pair.clone()),
+                        Some(*expires_at_ms),
+                    ),
+                    AdmissionState::Approved { .. } => ("player", Some(player.id.clone()), None, None),
                 }
             }
         };
@@ -472,6 +483,8 @@ mod tests {
         let expiry = PENDING_LIFETIME_MS;
         let channel = room.channel(pending);
         assert!(room.role(&token('g'), expiry).is_none());
+        assert_eq!(room.snapshot(pending, expiry).role, "pending");
+        assert!(room.snapshot(pending, expiry).players.is_empty());
         assert_eq!(room.role(&token('j'), expiry), Some(approved));
         assert!(room.approve("one", expiry).is_err());
         assert!(room.pair_available("PAIR01", expiry));
@@ -492,6 +505,7 @@ mod tests {
         let role = room.join("one".into(), "PAIR01".into(), &token('g'), 19_000).unwrap();
         assert_eq!(room.snapshot(role, 19_000).next_admission_expiry_at, Some(20_000));
         assert!(room.role(&token('g'), 20_000).is_none());
+        assert!(room.role(&token('h'), 20_000).is_none());
         assert!(room.join("two".into(), "PAIR02".into(), &token('j'), 20_000).is_err());
     }
 
