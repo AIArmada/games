@@ -117,7 +117,7 @@ async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: 
     let approved: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
     let player_token = approved["token"].as_str().unwrap();
     let id = approved["room"]["own_id"].as_str().unwrap();
-    app.post(&format!("{members}/{id}/approval"))
+    app.post(format!("{members}/{id}/approval"))
         .token(host_token)
         .await
         .assert_ok();
