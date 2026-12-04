@@ -15,7 +15,7 @@ laravel migrate
 npm run dev
 ```
 
-Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap, or visit /play/fast-tap. No account is needed. The best score is stored locally, not submitted to any server.
+Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap, or visit /play/fast-tap. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. The best score is stored locally, not submitted to any server.
 
 ## Verification
 

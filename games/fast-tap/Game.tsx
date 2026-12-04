@@ -93,7 +93,7 @@ export default function Game({ locale }: GameProps) {
             const engine = rules.current;
             if (!engine || !active.current) return;
             const left = Math.max(0, engine.duration_ms() - (performance.now() - startTime.current));
-            setRemaining(left);
+            setRemaining(Math.ceil(left / 100) * 100);
             if (left === 0) {
                 active.current = false;
                 const finalScore = engine.score();
@@ -142,7 +142,9 @@ export default function Game({ locale }: GameProps) {
                     </div>
                 ))}
             </div>
-            <h2 className="mt-8 text-3xl font-black" aria-live="polite">{heading}</h2>
+            <h2 className="mt-8 text-3xl font-black" aria-live="polite">
+                {heading}
+            </h2>
             <p className="mx-auto mt-2 max-w-md text-[#d5f1e5]">{copy.instructions}</p>
             <div className="mt-8 grid min-h-48 place-items-center">
                 {phase === 'playing' ? (
@@ -162,7 +164,14 @@ export default function Game({ locale }: GameProps) {
                 ) : phase === 'error' ? (
                     <div>
                         <p role="alert">{copy.error}</p>
-                        <button type="button" className="mt-4 rounded-xl bg-white px-6 py-3 font-bold text-[#174b45]" onClick={() => { setPhase('loading'); setAttempt((value) => value + 1); }}>
+                        <button
+                            type="button"
+                            className="mt-4 rounded-xl bg-white px-6 py-3 font-bold text-[#174b45]"
+                            onClick={() => {
+                                setPhase('loading');
+                                setAttempt((value) => value + 1);
+                            }}
+                        >
                             {copy.retry}
                         </button>
                     </div>

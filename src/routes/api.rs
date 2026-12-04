@@ -1,8 +1,9 @@
 use laravel::prelude::*;
-use serde_json::json;
+
+use crate::features::catalog;
 
 pub fn routes(route: &mut Router) {
-    route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+    route.get("/games", async || Json(catalog::games()));
 
     route.fallback(async || laravel::abort(404));
 }

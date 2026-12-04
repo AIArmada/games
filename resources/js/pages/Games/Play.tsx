@@ -1,5 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { Suspense } from 'react';
+import CartridgeBoundary from '../../features/games/CartridgeBoundary';
 import { findCartridge } from '../../features/games/cartridges';
 import type { GameManifest } from '../../features/games/contracts';
 import { messages, useLocale } from '../../features/games/localization';
@@ -19,9 +20,11 @@ export default function Play({ game }: { game: GameManifest }) {
             </Link>
             <h1 className="mt-5 text-4xl font-black tracking-tight">{translation.title}</h1>
             <p className="mt-2 mb-6 text-[#51645e]">{translation.description}</p>
-            <Suspense fallback={<p role="status">{copy.loading}</p>}>
-                {Cartridge ? <Cartridge key={game.id} locale={locale} /> : <p role="alert">{copy.unavailable}</p>}
-            </Suspense>
+            <CartridgeBoundary key={game.id} fallback={<p role="alert">{copy.unavailable}</p>}>
+                <Suspense fallback={<p role="status">{copy.loading}</p>}>
+                    {Cartridge ? <Cartridge locale={locale} /> : <p role="alert">{copy.unavailable}</p>}
+                </Suspense>
+            </CartridgeBoundary>
         </PortalLayout>
     );
 }

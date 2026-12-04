@@ -33,6 +33,7 @@ fn main() {
             .expect("parse game manifest");
         assert_eq!(game["id"].as_str(), Some(id), "manifest ID must match directory");
         assert!(path.join("Game.tsx").is_file(), "missing browser entrypoint: {id}");
+        assert!(path.join("thumbnail.svg").is_file(), "missing thumbnail: {id}");
         for locale in ["en", "ms"] {
             for field in ["title", "description", "category"] {
                 assert!(

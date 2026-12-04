@@ -20,5 +20,12 @@ export async function loadRules(): Promise<Rules> {
     ) {
         throw new Error('Invalid WASM exports');
     }
-    return { duration_ms, reset, tap, score };
+    return {
+        duration_ms: () => Number(duration_ms()),
+        reset: () => {
+            reset();
+        },
+        tap: (elapsedMs) => Number(tap(elapsedMs)),
+        score: () => Number(score()),
+    };
 }
