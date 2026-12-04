@@ -60,6 +60,25 @@ try {
     assert.equal((await request(peer, path, 'GET', token)).role, 'host');
     await authorize(peer, host.room.channel, token, 200);
     await authorize(peer, host.room.channel, undefined, 403);
+    const subscriptionResults = await Promise.all(
+        Array.from({ length: 12 }, async (_, index) => {
+            const response = await fetch((index % 2 ? peer : primary) + '/api/room-broadcast/auth', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    Authorization: 'Bearer ' + token,
+                },
+                body: JSON.stringify({ socket_id: '1.2', channel_name: 'private-' + host.room.channel }),
+                signal: AbortSignal.timeout(10000),
+            });
+            assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+            if (response.status === 429) assert.ok(response.headers.get('retry-after'));
+            return response.status;
+        }),
+    );
+    assert.equal(subscriptionResults.filter((status) => status === 200).length, 11);
+    assert.equal(subscriptionResults.filter((status) => status === 429).length, 1);
     await authorize(peer, host.room.channel.replace(/\.[0-9a-f-]{36}\./, '.old-instance.'), token, 403);
     const members = path + '/members';
     const guests = await Promise.all(

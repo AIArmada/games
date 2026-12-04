@@ -51,10 +51,14 @@ Branch fix/expiring-pending-admissions is based on main 2daad6c3. Pending reques
 
 [PR #14](https://github.com/AIArmada/games/pull/14), fix/private-room-browser-boundary, was stacked on PR #13 at 9cd86da; predecessor CI 47443167118 passed both jobs and PR #13 merged into main 1b383af5. This follow-up adds strict supplied Origin/Fetch Metadata comparison, private/no-store grouping including channel auth, native 4 KiB body and multipart bounds, and compiled-portal CSP/anti-framing/referrer headers. CSP permits WASM and local styles/images, not inline scripts or arbitrary cross-origin connections. Public Reverb origin is derived from the same existing VITE_REVERB_* runtime variables; local Vite hot mode alone bypasses CSP. Added exact source validation and HTTP/browser tests. Version-matched tagged framework docs and source consulted; no dependency changes. Retargeted to main 1b383af5. CI 47443892323 on 211005cb passed frontend and stopped on one Rust formatter hunk; applied exact formatter suggestion. Full CI pending. No production proxy/TLS, credential rotation, sustained flood or lease fencing certification.
 
+## M-01 scoped admission abuse budgets
+
+Branch fix/admission-rate-limits is stacked on PR #14 at 928d521. Adds native shared-cache token buckets keyed only by authenticated admission/actual room instance, charges before mutation lock acquisition, reauthorizes inside the lock, separates exit from management quotas, and sizes outer IP budgets for a full room. Limits are initial engineering choices; abuse by shared-IP or distributed floods and actual production capacity remain open. No new dependencies. Clock-controlled HTTP regressions test isolation/refill and room-instance join quota; two-process Redis smoke exercises the same subscription bucket across servers. Full CI pending; retarget only after predecessor merges. Reviewed exact v0.2.0 native limiter and middleware; application room CAS is not public on Repository, so distributed write fencing remains a distinct design task.
+
 ## Resume order
 
-1. Verify and merge PR #14 browser boundary hardening with exact green CI.
-2. Continue M-01 scoped credentials design, abuse controls and M-02 load/failure recovery.
+1. Verify and merge PR #14 browser boundary, then scoped admission abuse budgets with exact green CI.
+2. Continue M-01 secure credentials and global abuse controls, M-02 load/failure recovery.
 3. Qualify Treasure Island on physical devices.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 

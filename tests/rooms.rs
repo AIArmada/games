@@ -427,3 +427,88 @@ async fn compiled_portal_disallows_untrusted_scripts_and_frames(app: Application
         .assert_header_contains("content-security-policy", "script-src 'self' 'wasm-unsafe-eval'")
         .assert_header_contains("content-security-policy", "frame-ancestors 'none'");
 }
+
+#[laravel::test]
+async fn admission_read_and_input_limits_isolate_players_on_the_same_ip(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = created.json();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let host_token = host["token"].as_str().unwrap();
+    let members = format!("{path}/members");
+
+    let first = app.post(&members).await;
+    first.assert_ok();
+    let first = first.json();
+    let first_token = first["token"].as_str().unwrap();
+    let second = app.post(&members).await;
+    second.assert_ok();
+    let second = second.json();
+    let second_token = second["token"].as_str().unwrap();
+    for player in [&first, &second] {
+        let id = player["room"]["own_id"].as_str().unwrap();
+        app.post(format!("{members}/{id}/approval"))
+            .token(host_token)
+            .await
+            .assert_ok();
+    }
+
+    for _ in 0..8 {
+        app.get(&path).token(first_token).await.assert_ok();
+    }
+    app.get(&path)
+        .token(first_token)
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+    app.get(&path).token(second_token).await.assert_ok();
+    app.get(&path).token(host_token).await.assert_ok();
+
+    let input = format!("{path}/rounds/obsolete/inputs/1/0");
+    for _ in 0..40 {
+        app.post(&input).token(first_token).await.assert_status(409);
+    }
+    app.post(&input)
+        .token(first_token)
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+    app.post(&input).token(second_token).await.assert_status(409);
+    app.post(&input).token("invalid-token").await.assert_not_found();
+
+    app.travel(1.seconds());
+    app.get(&path).token(first_token).await.assert_ok();
+    app.post(&input).token(first_token).await.assert_status(409);
+}
+
+#[laravel::test]
+async fn join_attempts_are_bounded_by_room_instance_and_refill(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = created.json();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let members = format!("{path}/members");
+
+    for _ in 0..8 {
+        app.post(&members).await.assert_ok();
+    }
+    for _ in 0..8 {
+        app.post(&members).await.assert_status(409);
+    }
+    app.post(&members)
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+
+    let other = app.post("/api/rooms").await;
+    other.assert_ok();
+    let other = other.json();
+    app.post(format!("/api/rooms/{}/members", other["code"].as_str().unwrap()))
+        .await
+        .assert_ok();
+
+    app.travel(5.seconds());
+    app.post(&members).await.assert_status(409);
+}
