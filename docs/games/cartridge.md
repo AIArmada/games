@@ -6,6 +6,18 @@ Create games/<neutral-kebab-slug>/game.json, Game.tsx, thumbnail.svg and when ru
 
 Browser ownership is checked by `npm run games:boundaries` (TypeScript AST, negative fixtures and actual source scan). A cartridge may import its own browser files, external packages and the explicit shared contracts/WASM loader. Cross-cartridge imports and platform internals are rejected. Only the platform discovery adapters may glob the public game, party and thumbnail entrypoints. Rust source, `server/` assets and `party-*.json` are server-only; test modules are excluded from browser imports and source symlinks are rejected. This static source check complements, not replaces, production private-asset scans and review; it is not a runtime sandbox or a Rust dependency checker.
 
+### Generate a complete cartridge
+
+Prepare a source directory outside `games/` containing real `Game.tsx`, `rules.rs`, `wasm.rs`, `wasm.test.mjs`, `browser.test.mjs`, `thumbnail.svg`, optional assets and party files as declared. Add a temporary `cartridge.json` with `manifest` metadata (all canonical manifest fields except generated `id` and `runtime`) and `wasmExports` (unique snake_case Rust export names in desired adapter order). The generator writes `game.json` and `wasm.ts`, stages and verifies required files, refuses existing slugs, and never publishes placeholder sources or copies the input spec. The canonical typed Rust build validator remains authoritative for manifest semantics.
+
+```sh
+npm run games:create -- number-trail /path/to/complete-source --dry-run
+npm run games:create -- number-trail /path/to/complete-source
+npm run games:factory:test
+```
+
+Number Trail is the first real generator consumer; factory tests reconstruct its source in a temporary directory and compare generated files. Run formatter, native/WASM tests, full CI and actual browser journeys after generation. The command does not claim gameplay or production certification.
+
 Game development steps:
 1. Define fun loop, win/loss, duration, age/accessibility, supported modes/inputs, difficulty, failure/replay and asset budgets.
 2. Choose smallest runtime based on real requirements, Rust pure rules as useful; explicit seed/time/action/state, deterministic tests, no networking inside pure rules. Browser solo state and correct answers are public/untrusted; never reuse browser-only secrets for competitive play.

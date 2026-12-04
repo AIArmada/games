@@ -12,6 +12,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 npm run games:test
 npm run games:boundaries
+npm run games:factory:test
 npm run types:check
 npm run check
 npm run build
@@ -26,6 +27,8 @@ Native rule tests are compiled through one generated integration test target fro
 Run actual server as in CI, /up health, real browser. Install Playwright 1.56.1 in a separate tools directory and Chromium (see workflow), set PLAYWRIGHT_MODULE to absolute index.mjs and BROWSER_BASE_URL to actual server. node tools/browser-smoke.mjs. The driver discovers cartridge-owned browser.test.mjs and party.test.mjs modules from manifests, opens each game through its catalog link, checks each actual gameplay journey, and separately exercises host/guest pairing, approval, refresh, unauthorized calls, generic game selection/switch/replay and closure. Run node tools/browser-smoke.mjs <slug> for a single solo journey. Optional cartridge party-assets.test.mjs files are discovered by tools/verify-party-assets.mjs after production build. Game-specific test logic stays in its owning cartridge. Solo Brain Battle merged in PR #2. PR #6 passed actual Reverb and shared Redis with two application processes; PR #7 extends the browser journey with host game switching and timed quiz, answer privacy, reload and final scores. Cargo fmt plus standalone rustfmt checks generated-dispatch cartridge sources. Screenshots are uploaded as browser-verification; failures capture evidence. Never inject fake state to pass a UI test. Read-only inspection is allowed as evidence. Use real keyboard/touch/clicks, stable ARIA and visible results. Cleanup only processes owned by test; artifacts survive cleanup. Physical phones/TV, Safari/Firefox and human playtest are not covered by Chromium emulation.
 
 The frontend CI runs `npm run games:boundaries`: negative AST fixtures followed by the actual game and portal source scan. It rejects sibling cartridge imports, private platform imports, server assets and unauthorized discovery. Production asset exclusion remains a separate gate.
+
+Factory tests reconstruct the actual Number Trail cartridge with generated metadata and WASM adapter, verify dry-run and no overwrite/leftovers, and reject incomplete or unsafe staged inputs. They run before the discovered WASM tests in frontend CI. The Rust build still enforces the full manifest contract.
 
 Feature-map format for new journeys: Sub-features; How to get to it (user POV); Driving it with the harness; Gotchas. Launch, Doctor, Drive, Evidence, Cleanup, Helpers. Proposed agent CLI should expose actual commands, --help, JSON where useful and dry-run for destructive operations; do not document nonexistent commands as runnable.
 

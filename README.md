@@ -21,7 +21,7 @@ laravel migrate
 npm run dev
 ```
 
-Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap, Memory Match or Brain Battle, or visit /play/fast-tap, /play/memory-match or /play/brain-battle. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
+Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select any discovered solo game: Fast Tap, Memory Match, Brain Battle, Treasure Island or Number Trail. Each is available at /play/<slug>. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
 
 ## Verification
 
@@ -47,9 +47,11 @@ Open /party on a host device, create a room and share the four-letter code, invi
 
 ```sh
 npm run games:list
+npm run games:create -- <slug> <complete-source-directory> --dry-run
+npm run games:factory:test
 npm run games:build -- fast-tap
 npm run games:test -- memory-match
 npm run games:test
 ```
 
-Game manifests and WASM contract tests are discovered from the owning cartridge directory. Adding a game no longer requires editing a central WASM test list.
+Game manifests, native rules, WASM contracts and browser journeys are discovered from the owning cartridge directory. The factory generates a manifest and WASM adapter from complete sources without editing a central registry.
