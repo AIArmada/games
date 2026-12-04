@@ -34,3 +34,13 @@ async fn second_cartridge_is_discovered_without_route_changes(app: Application) 
         .component("Games/Play")
         .has("game");
 }
+
+#[laravel::test]
+async fn trivia_cartridge_is_discovered(app: Application) {
+    app.get("/play/brain-battle")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Games/Play")
+        .has("game");
+}

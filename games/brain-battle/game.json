@@ -1,0 +1,22 @@
+{
+    "id": "brain-battle",
+    "version": "0.1.0",
+    "modes": ["solo"],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "runtime": "rust-wasm",
+    "renderer": "dom",
+    "inputs": ["pointer", "keyboard", "touch"],
+    "translations": {
+        "en": {
+            "title": "Brain Battle",
+            "description": "Explore the world and Malaysia in a colourful ten-question quiz.",
+            "category": "Trivia"
+        },
+        "ms": {
+            "title": "Cabaran Minda",
+            "description": "Terokai dunia dan Malaysia dalam kuiz sepuluh soalan yang ceria.",
+            "category": "Kuiz"
+        }
+    }
+}
