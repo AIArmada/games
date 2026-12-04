@@ -182,7 +182,29 @@ try {
     );
     await page.screenshot({ path: output + '/private-party-host.png', fullPage: true });
     await guest.screenshot({ path: output + '/private-party-player.png', fullPage: true });
-    await page.getByRole('button', { name: 'Next round' }).click();
+    await page.getByRole('button', { name: 'Start Brain Battle' }).click();
+    for (let question = 1; question <= 3; question++) {
+        const position = guest.getByTestId('party-question-position').filter({ hasText: question + '/3' });
+        await position.waitFor({ timeout: 15000 });
+        await page.getByTestId('party-question-position').filter({ hasText: question + '/3' }).waitFor();
+        assert.equal(await page.getByTestId('party-question').textContent(), await guest.getByTestId('party-question').textContent());
+        assert.equal(await page.getByTestId('party-quiz-option-0').isEnabled(), false);
+        await guest.getByTestId('party-quiz-option-0').click();
+        await guest.getByText('Answer recorded', { exact: true }).waitFor();
+        assert.equal(await guest.getByTestId('party-quiz-option-1').isEnabled(), false);
+        if (question === 1) {
+            await guest.reload();
+            await guest.getByText('Answer recorded', { exact: true }).waitFor();
+            await guest.screenshot({ path: output + '/party-quiz-player.png', fullPage: true });
+        }
+    }
+    await page.getByText('Quiz results', { exact: true }).waitFor({ timeout: 15000 });
+    await guest.getByText('Quiz results', { exact: true }).waitFor();
+    const quizScore = await guest.getByTestId('party-quiz-score-1').textContent();
+    assert.match(quizScore, /^[0-3]\/3$/);
+    assert.equal(await page.getByTestId('party-quiz-score-1').textContent(), quizScore);
+    await page.screenshot({ path: output + '/party-quiz-results.png', fullPage: true });
+    await page.getByRole('button', { name: 'Start Fast Tap' }).click();
     await guest.getByText('Get ready!', { exact: true }).waitFor();
     assert.equal(await guest.getByTestId('party-score-1').textContent(), '0');
     await page.getByRole('button', { name: 'Close room' }).click();
@@ -190,7 +212,7 @@ try {
     await guestContext.close();
     assert.deepEqual(errors, []);
     console.log(
-        'Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private Reverb admission, departure, rejoin, approval, reconnect, scoring, authorization and closure',
+        'Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private Reverb admission, departure, rejoin, approval, reconnect, both party games, scoring, authorization and closure',
     );
 } catch (error) {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});

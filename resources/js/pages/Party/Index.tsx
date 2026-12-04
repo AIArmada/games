@@ -1,5 +1,6 @@
 import { Head } from '@inertiajs/react';
-import PartyGame from '../../../../games/fast-tap/Party';
+import PartyStage from '../../features/rooms/PartyStage';
+import type { GameManifest } from '../../features/games/contracts';
 import { useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
@@ -12,7 +13,7 @@ import { subscribe } from '../../features/rooms/realtime';
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
 
-export default function Index() {
+export default function Index({ games }: { games: GameManifest[] }) {
     const [locale, setLocale] = useLocale();
     const copy = partyCopy[locale];
     const [credentials, setCredentials] = useState<Credentials | null>(restore);
@@ -25,6 +26,7 @@ export default function Index() {
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const generation = useRef(0);
+    const invalidateRef = useRef<(() => void) | null>(null);
     const [connected, setConnected] = useState(false);
     const [connectionAttempt, setConnectionAttempt] = useState(0);
 
@@ -91,18 +93,30 @@ export default function Index() {
             }
         }
 
+        invalidateRef.current = invalidate;
         const unsubscribe = subscribe(credentials, invalidate, (value) => {
             if (active()) setConnected(value);
         });
         void refresh();
         return () => {
             controller.abort();
+            invalidateRef.current = null;
             unsubscribe();
             window.clearTimeout(timer);
             window.clearTimeout(expiry);
             setConnected(false);
         };
     }, [credentials, connectionAttempt]);
+
+    useEffect(() => {
+        const boundary = room?.round?.next_refresh_at;
+        if (!room || boundary === null || boundary === undefined) return;
+        const timer = window.setTimeout(
+            () => invalidateRef.current?.(),
+            Math.max(0, boundary - room.server_now_ms + 100),
+        );
+        return () => window.clearTimeout(timer);
+    }, [room?.round?.next_refresh_at, room?.server_now_ms]);
 
     async function admit(path: string) {
         setBusy(true);
@@ -156,12 +170,12 @@ export default function Index() {
         }
     }
 
-    async function tap(id: string, sequence: number) {
+    async function input(id: string, sequence: number, value: number) {
         if (!credentials) return;
         const current = generation.current;
         try {
             const next = await roomRequest<Snapshot>(
-                '/' + credentials.code + '/rounds/' + id + '/taps/' + sequence,
+                '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value,
                 'POST',
                 credentials.token,
             );
@@ -325,13 +339,13 @@ export default function Index() {
                             ) : (
                                 <p>{copy.waiting}</p>
                             )}
-                            <PartyGame
-                                key={room.round?.id ?? 'lobby'}
+                            <PartyStage
                                 room={room}
+                                games={games}
                                 locale={locale}
                                 busy={busy}
-                                onStart={() => void manage('/rounds', 'POST')}
-                                onTap={tap}
+                                onStart={(game) => void manage('/rounds/' + game, 'POST')}
+                                onInput={input}
                             />
                             <h3 className="text-xl font-black">{copy.roster}</h3>
                             {!room.players.length && <p>{copy.empty}</p>}
