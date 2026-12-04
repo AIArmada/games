@@ -83,7 +83,10 @@ pub async fn join(code: &str) -> laravel::Result<Admission> {
             let mut room = load(&key).await?;
             let token = str::random(48);
             let id = str::uuid7().to_string();
-            let pair = str::random(6).to_ascii_uppercase();
+            let pair = (0..12)
+                .map(|_| str::random(6).to_ascii_uppercase())
+                .find(|pair| room.pair_available(pair))
+                .ok_or_else(|| laravel::abort(503))?;
             let role = room.join(id, pair, &token).map_err(|_| laravel::abort(409))?;
             save(&key, &room).await?;
 

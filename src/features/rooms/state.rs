@@ -87,6 +87,10 @@ impl Room {
             .map(Role::Player)
     }
 
+    pub fn pair_available(&self, pair: &str) -> bool {
+        !self.players.iter().any(|player| !player.approved && player.pair == pair)
+    }
+
     pub fn join(&mut self, id: String, pair: String, token: &str) -> Result<Role, ()> {
         let pending = self.players.iter().filter(|player| !player.approved).count();
         if self.locked || pending >= MAX_PENDING || self.players.len() - pending >= MAX_PLAYERS {
@@ -115,7 +119,12 @@ impl Room {
         }
 
         let number = (1..=MAX_PLAYERS as u32)
-            .find(|number| !self.players.iter().any(|player| player.approved && player.number == *number))
+            .find(|number| {
+                !self
+                    .players
+                    .iter()
+                    .any(|player| player.approved && player.number == *number)
+            })
             .ok_or(())?;
         self.players[index].approved = true;
         self.players[index].number = number;

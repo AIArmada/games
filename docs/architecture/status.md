@@ -10,7 +10,7 @@
 - Chromium browser smoke journeys for both games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
 - Browser host/player lobby and invitation link, tab-scoped reconnect credentials and two-second lobby polling. This is a low-frequency lobby transport, not gameplay synchronization.
-- Native room state tests and cross-browser-context approval/authorization/closure journeys wired into CI.
+- Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
 ## Not implemented or certified
