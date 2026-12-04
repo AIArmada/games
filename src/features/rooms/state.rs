@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn locked_rooms_and_capacity_are_enforced() {
-        let mut room = Room::new("PLAY".into(), &token('h'), 10_000);
+        let mut room = Room::new("PLAY".into(), &token('H'), 10_000);
         room.set_locked(true);
         assert!(room.join("one".into(), "PAIR01".into(), &token('g')).is_err());
         room.set_locked(false);
@@ -354,7 +354,7 @@ mod tests {
                 format!("PAIR{index:02}"),
                 &token((b'a' + index as u8) as char),
             )
-                .unwrap();
+            .unwrap();
         }
         assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_err());
         for index in 0..MAX_PLAYERS {
@@ -364,6 +364,7 @@ mod tests {
         room.remove("0").unwrap();
         assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_ok());
     }
+
     #[test]
     fn admissions_reject_duplicate_identity_pair_and_credential() {
         let host = token('h');
