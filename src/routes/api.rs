@@ -1,5 +1,5 @@
-use laravel::http::middleware::{LimitBody, LimitUploads, Throttle};
 use laravel::http::MiddlewareGroup;
+use laravel::http::middleware::{LimitBody, LimitUploads, Throttle};
 use laravel::prelude::*;
 
 use crate::features::{catalog, rooms::http as rooms};
@@ -17,7 +17,6 @@ pub fn routes(route: &mut Router) {
         route
             .post("/room-broadcast/auth", rooms::channels())
             .middleware(Throttle::per_minute(60).bucket("room-subscribe"));
-
 
         route
             .post("/rooms", rooms::create)

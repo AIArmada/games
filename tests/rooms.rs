@@ -389,7 +389,10 @@ async fn room_api_rejects_cross_origin_and_cross_site_browser_requests(app: Appl
     app.post("/api/room-broadcast/auth")
         .token(token)
         .header("origin", "https://unrelated.example")
-        .json(json!({"socket_id": "1.2", "channel_name": format!("private-{}", room["room"]["channel"].as_str().unwrap())}))
+        .json(json!({
+            "socket_id": "1.2",
+            "channel_name": format!("private-{}", room["room"]["channel"].as_str().unwrap())
+        }))
         .await
         .assert_forbidden()
         .assert_header("cache-control", "private, no-store");

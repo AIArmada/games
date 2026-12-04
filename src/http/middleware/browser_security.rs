@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use crate::config::browser::BrowserRealtime;
 
 #[middleware]
-pub async fn browser_security(request: Request, next: Next) -> Response {
+pub async fn secure_browser(request: Request, next: Next) -> Response {
     let config = laravel::config();
     let development_assets = config.app.env.is_local() && config.app.public_path("hot").is_file();
     let mut response = next
