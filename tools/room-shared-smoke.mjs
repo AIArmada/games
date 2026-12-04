@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 
 const primary = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const peer = process.env.ROOM_PEER_URL;
@@ -28,7 +29,13 @@ async function authorize(base, channel, token, expected) {
     });
     assert.equal(response.status, expected);
     assert.match(response.headers.get('cache-control') ?? '', /no-store/);
-    if (expected === 200) assert.match((await response.json()).auth, /^ci-party-key:[0-9a-f]{64}$/);
+    if (expected === 200) {
+        const secret = process.env.REVERB_APP_SECRET;
+        const key = process.env.REVERB_APP_KEY;
+        assert.ok(secret && key);
+        const signature = createHmac('sha256', secret).update('1.2:private-' + channel).digest('hex');
+        assert.equal((await response.json()).auth, key + ':' + signature);
+    }
 }
 
 const host = await request(primary, '', 'POST');
@@ -38,6 +45,7 @@ try {
     assert.equal((await request(peer, path, 'GET', token)).role, 'host');
     await authorize(peer, host.room.channel, token, 200);
     await authorize(peer, host.room.channel, undefined, 403);
+    await authorize(peer, host.room.channel.replace(/\.[0-9a-f-]{36}\./, '.old-instance.'), token, 403);
     const members = path + '/members';
     const guests = await Promise.all(
         Array.from({ length: 4 }, (_, index) => request(index % 2 ? primary : peer, members, 'POST')),

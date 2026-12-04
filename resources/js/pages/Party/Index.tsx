@@ -194,7 +194,11 @@ export default function Index() {
                     <p data-testid="room-realtime" role="status">
                         {connected ? copy.connected : copy.disconnected}
                     </p>
-                    <button type="button" className={secondary} onClick={() => setConnectionAttempt((value) => value + 1)}>
+                    <button
+                        type="button"
+                        className={secondary}
+                        onClick={() => setConnectionAttempt((value) => value + 1)}
+                    >
                         {copy.reconnect}
                     </button>
                 </div>

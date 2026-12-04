@@ -8,11 +8,13 @@ Laravel Rust 0.2 (edition 2024, Rust >=1.99, exact dependencies in Cargo.lock), 
 Browser portal / play page / party page
     -> Inertia pages + lazy cartridge
     -> local WASM rules (solo)
-    -> HTTP room API (party)
+    -> HTTP room commands and snapshots (party)
+    -> Reverb private admission invalidations (party)
 Laravel Rust
     -> routes -> feature-owned operations -> pure state transition
     -> build-generated catalog (read only)
     -> room cache (temporary state, locks, TTL)
+    -> native Reverb broadcaster (minimal invalidations after mutations)
     -> PostgreSQL (starter users/cache/jobs; no game results yet)
 Independent benchmark crate (Bevy; not server-linked)
 ```
@@ -25,7 +27,7 @@ Independent benchmark crate (Bevy; not server-linked)
 | src/features/catalog | Embedded manifest catalog; read-only lookup |
 | build.rs | Build-time manifest discovery and validation; generates catalog.json in OUT_DIR |
 | src/http/handlers/games.rs | Catalog and play-page transport |
-| src/features/rooms/{mod.rs,state.rs,http.rs} | Exclusive room-cache authority, transitions and API adaptation |
+| src/features/rooms/{mod.rs,state.rs,http.rs,realtime.rs} | Exclusive room-cache authority, transitions and API adaptation |
 | games/fast-tap/{rules.rs,party.rs} | Solo scoring and party-round domain rules |
 | games/*/{game.json,Game.tsx,wasm.rs,wasm.test.mjs} | Owned cartridge metadata, UI, WASM entry and contract tests |
 | resources/js/features/games | Shell, localization, lazy discovery, WASM loader, thumbnails, error boundary |
@@ -41,7 +43,7 @@ The existing Laravel paths are intentional; do not move them to branded architec
 
 ## Target architecture (not implemented)
 
-Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Reverb for low-frequency authorized events if validated; dedicated Rust WebSocket/authoritative simulation for high-frequency games if needed. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. No per-frame PostgreSQL writes.
+Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Native Reverb for low-frequency authorized events; dedicated Rust WebSocket/authoritative simulation for high-frequency games if needed. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. No per-frame PostgreSQL writes.
 
 Persistent PostgreSQL only, UUIDv7 model identifiers (framework-generated), matching UUID foreign keys, UTC timestamp storage via Laravel Rust's Timestamp API, JSONB for genuinely flexible data, normalized relational references and purposeful indexes. Valkey/Redis for transient room snapshots/leases, no assumption that a cache lock gives indefinite fencing. Prove cross-process failure semantics before scale. Asset hashes/CDN, lazy runtime and content chunks, no global 3D dependency. Multiple locales/regions can coexist in one room.
 
