@@ -83,6 +83,7 @@ jobs:
               working-directory: benchmarks/engine-comparison/three
               run: |
                   npm ci --ignore-scripts --no-audit --no-fund
+                  node ../three/prepare-entry.mjs
                   rustc --edition=2024 --target=wasm32-unknown-unknown --crate-type=cdylib -C opt-level=z -C panic=abort -C strip=symbols wasm.rs -o rules.wasm
                   node wasm.test.mjs
 

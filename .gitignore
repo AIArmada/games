@@ -25,3 +25,4 @@
 /benchmarks/engine-comparison/bevy/target/
 /benchmarks/engine-comparison/three/node_modules/
 /benchmarks/engine-comparison/three/rules.wasm
+/benchmarks/engine-comparison/three/three-entry.mjs

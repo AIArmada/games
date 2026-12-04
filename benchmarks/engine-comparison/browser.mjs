@@ -13,6 +13,12 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
+page.on('requestfailed', (request) => errors.push(request.url() + ': ' + request.failure()?.errorText));
+page.on('response', (response) => {
+    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) {
+        errors.push(response.status() + ' ' + response.url());
+    }
+});
 try {
     const started = performance.now();
     await page.goto(base);
@@ -72,9 +78,9 @@ try {
             }),
     );
     const ordered = [...frames].sort((a, b) => a - b);
-    const urls = await page.evaluate(() =>
-        [...new Set([location.href, ...performance.getEntriesByType('resource').map((entry) => entry.name)])],
-    );
+    const urls = await page.evaluate(() => [
+        ...new Set([location.href, ...performance.getEntriesByType('resource').map((entry) => entry.name)]),
+    ]);
     const resources = [];
     for (const url of urls) {
         assert.equal(new URL(url).origin, base);

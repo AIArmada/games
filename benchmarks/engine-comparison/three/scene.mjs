@@ -1,4 +1,4 @@
-import * as THREE from './node_modules/three/build/three.module.min.js';
+import * as THREE from './three-entry.mjs';
 
 export async function start() {
     const response = await fetch('./rules.wasm');
