@@ -188,11 +188,9 @@ export default function Index() {
             ) : !room ? (
                 <div className="mt-6">
                     <p role="status">{copy.retry}</p>
-                    {room.role !== 'host' && (
-                        <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
-                            {copy.leave}
-                        </button>
-                    )}
+                    <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
+                        {copy.leave}
+                    </button>
                 </div>
             ) : (
                 <section className="mt-6 grid gap-5 rounded-3xl bg-white p-6">

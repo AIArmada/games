@@ -112,7 +112,9 @@ impl Room {
             || id.is_empty()
             || self.players.iter().any(|player| player.id == id)
             || pair.len() != 6
-            || !pair.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+            || !pair
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
             || !self.pair_available(&pair)
             || !valid_token(token)
             || self.role(token).is_some()
