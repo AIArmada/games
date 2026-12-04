@@ -7,6 +7,8 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 - [PR #1](https://github.com/AIArmada/games/pull/1) merged into main with user authorization at 0651daeb81e3cf16fa36e5aa021de92cc6bc3914. Verified head 22245372f29a15130e90e60ed35f327c0e76adf3.
 - [PR #2](https://github.com/AIArmada/games/pull/2) retargeted to main; previous verified head e6437af91fedc5ed1e0a86bc1352a748ec486952. This integration incorporates main as a second parent and preserves both the foundation handbook and the twelve trivia-specific files. Combined CI must pass before merging. Check live PR status. User authorized integration of these two PRs; no blanket future merge authorization.
 
+- [PR #3](https://github.com/AIArmada/games/pull/3) verified permanent lock at 29b8e2e0657a5db348d0010814866361a1bb440a: [main CI 47374882928](https://github.com/AIArmada/games/actions/runs/47374882928) and [engine CI 47374883378](https://github.com/AIArmada/games/actions/runs/47374883378) green. Same optimized size 6,552,113 gzip bytes; startup 992.7 ms, software GPU median 183.4 ms, p95 200.1 ms, demonstrating timing variability. This follow-up adds Three.js 0.187.0 comparison on same runner, exact Rust rules, actual browser journey, total payload estimates and screenshots. New combined CI pending; do not merge without authorization.
+
 ## Evidence
 
 - Foundation [CI 47369870533](https://github.com/AIArmada/games/actions/runs/47369870533) and [Bevy 47369870494](https://github.com/AIArmada/games/actions/runs/47369870494) passed on 2224537. Portal, two solo games, private lobby, QR and host/phone gameplay verified in Chromium. Bevy playable benchmark completed and restarted; startup 837.2 ms on CI, animation-frame median 133.4 ms, p95 166.7 ms; software GPU, not mobile/desktop device certification. WASM gzip 10,460,747 bytes (above target), raw 75,745,270. See decisions.
@@ -17,8 +19,8 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 
 ## Resume order
 
-1. Check PR #3 locked-build and gameplay CI; review exact resolution and verify final SHA. No temporary import remains. Merge only when authorized and verified.
-2. Compare same scene with Three.js or another lightweight renderer; evaluate further Bevy feature trimming and physical devices. Do not promote a benchmark to production before evidence. E-02 remains active.
+1. Verify combined Bevy/Three.js workflow, fix actual errors and compare both resource totals and timings. Check final SHA and user authorization before merge.
+2. Evaluate additional Bevy feature trimming and actual device tests. Do not promote benchmark until evidence; E-02 active.
 3. M-01 credential/abuse hardening and Redis concurrency evidence, then M-02 realtime transport using installed version-matched Laravel Rust docs. Remove replaced gameplay transport cleanly. No server-trusted browser scores.
 4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
 

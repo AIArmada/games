@@ -79,23 +79,36 @@ jobs:
                   npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
                   "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
 
+            - name: Build Three.js comparison
+              working-directory: benchmarks/engine-comparison/three
+              run: |
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  rustc --edition=2024 --target=wasm32-unknown-unknown --crate-type=cdylib -C opt-level=z -C panic=abort -C strip=symbols wasm.rs -o rules.wasm
+                  node wasm.test.mjs
+
             - name: Play and measure
               env:
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
               run: |
-                  python3 -m http.server 8010 --directory benchmarks/engine-comparison/bevy > "$PROBE_OUTPUT/http.log" 2>&1 &
-                  server=$!
-                  trap 'kill "$server" 2>/dev/null || true' EXIT
-                  for attempt in $(seq 1 30); do
-                      if curl --fail --silent http://127.0.0.1:8010 >/dev/null; then break; fi
-                      sleep 1
+                  for engine in bevy three; do
+                      python3 -m http.server 8010 --directory "benchmarks/engine-comparison/$engine" > "$PROBE_OUTPUT/$engine-http.log" 2>&1 &
+                      server=$!
+                      trap 'kill "$server" 2>/dev/null || true' EXIT
+                      for attempt in $(seq 1 30); do
+                          if curl --fail --silent http://127.0.0.1:8010 >/dev/null; then break; fi
+                          sleep 1
+                      done
+                      PROBE_ENGINE="$engine" node benchmarks/engine-comparison/browser.mjs
+                      kill "$server"
+                      wait "$server" || true
+                      trap - EXIT
                   done
-                  node benchmarks/engine-comparison/browser.mjs
+                  python3 benchmarks/engine-comparison/compare.py "$PROBE_OUTPUT" | tee "$PROBE_OUTPUT/comparison.json"
 
             - name: Evidence
               if: always()
               uses: actions/upload-artifact@v4
               with:
-                  name: bevy-engine-probe
+                  name: engine-comparison
                   path: benchmark-artifacts/
                   if-no-files-found: ignore

@@ -23,3 +23,5 @@
 /benchmark-artifacts/
 /benchmarks/engine-comparison/bevy/pkg/
 /benchmarks/engine-comparison/bevy/target/
+/benchmarks/engine-comparison/three/node_modules/
+/benchmarks/engine-comparison/three/rules.wasm
