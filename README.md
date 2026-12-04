@@ -2,6 +2,10 @@
 
 Global, family-friendly browser games. Malaysia is the first market, with English and Malay at bootstrap. Rust is the backend and shared game logic backbone; renderers are selected per game.
 
+## Project handbook
+
+Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). The repository contains the full product, architecture, game, multiplayer, safety, verification, operations and agent handover documentation. No prior conversation is required.
+
 ## Local development
 
 Requires Rust 1.99+, Node supported by package.json, PostgreSQL and Laravel Rust CLI (or the equivalent Cargo commands).

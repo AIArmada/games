@@ -1,0 +1,52 @@
+# System architecture
+
+## Current topology
+
+Laravel Rust 0.2 (edition 2024, Rust >=1.99, exact dependencies in Cargo.lock), PostgreSQL, Laravel cache, React/Inertia/TypeScript/Tailwind/Vite Plus existing portal adapter. Browser games currently compile standalone Rust rules to wasm32-unknown-unknown using rustc. The browser shell lazy-loads game entrypoints. React is not the mandated engine. Rust is the default shared logic and backend, not an artificial prohibition on JS or other tools. Bevy is the first substantial 3D candidate; compare Three.js and others by evidence.
+
+```text
+Browser portal / play page / party page
+    -> Inertia pages + lazy cartridge
+    -> local WASM rules (solo)
+    -> HTTP room API (party)
+Laravel Rust
+    -> routes -> feature-owned operations -> pure state transition
+    -> build-generated catalog (read only)
+    -> room cache (temporary state, locks, TTL)
+    -> PostgreSQL (starter users/cache/jobs; no game results yet)
+Independent benchmark crate (Bevy; not server-linked)
+```
+
+## Repository navigation and ownership
+
+| Path | Actual responsibility |
+|---|---|
+| src/app.rs, src/routes | Composition, web/API/health/channel routing |
+| src/features/catalog | Embedded manifest catalog; read-only lookup |
+| build.rs | Build-time manifest discovery and validation; generates catalog.json in OUT_DIR |
+| src/http/handlers/games.rs | Catalog and play-page transport |
+| src/features/rooms/{mod.rs,state.rs,http.rs} | Exclusive room-cache authority, transitions and API adaptation |
+| games/fast-tap/{rules.rs,party.rs} | Solo scoring and party-round domain rules |
+| games/*/{game.json,Game.tsx,wasm.rs,wasm.test.mjs} | Owned cartridge metadata, UI, WASM entry and contract tests |
+| resources/js/features/games | Shell, localization, lazy discovery, WASM loader, thumbnails, error boundary |
+| resources/js/features/rooms | Client contract, credentials, room transport, invite QR, localized copy |
+| resources/js/pages/{Games,Party} | Inertia composition screens |
+| database/migrations | Canonical PostgreSQL migrations for current starter |
+| tools | Discovered WASM build/list/test and browser driver |
+| tests | Rust feature and rule tests |
+| benchmarks/engine-comparison | Standalone Bevy probe and shared movement rules |
+| .github/workflows | Main CI and isolated engine probe |
+
+The existing Laravel paths are intentional; do not move them to branded architecture directories or add placeholder empty systems. For new features create folders only when a real capability needs them. Pure rules may be consumed by native and browser targets. Only composition/transport may bind features; sibling feature internals are private. Current party page directly imports Fast Tap and rooms binds one game via a path module; this is a deliberate first real consumer, not a finished generic SDK. Extract a typed dispatch contract once two party cartridges exist. No game-specific authentication, payment or room lifecycle implementations.
+
+## Target architecture (not implemented)
+
+Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Reverb for low-frequency authorized events if validated; dedicated Rust WebSocket/authoritative simulation for high-frequency games if needed. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. No per-frame PostgreSQL writes.
+
+Persistent PostgreSQL only, UUIDv7 where suitable, UTC timestamptz, JSONB for genuinely flexible data, normalized relational references and purposeful indexes. Valkey/Redis for transient room snapshots/leases, no assumption that a cache lock gives indefinite fencing. Prove cross-process failure semantics before scale. Asset hashes/CDN, lazy runtime and content chunks, no global 3D dependency. Multiple locales/regions can coexist in one room.
+
+Proposed future tables only when implementing their feature: families, family_members, games/game_versions if durable catalog publication becomes necessary, game_sessions, game_results, parties/party_rounds, achievements/player_achievements, characters/cosmetics, content_packs, entitlements/orders, consent records. Do not create speculative schema or duplicate manifest authority. No legacy, compatibility shims, dead code, unnecessary backfills. In greenfield fold changes into canonical migrations; once real data exists, do not rewrite history destructively without reviewed safe plan.
+
+## Architecture invariants and enforcement
+
+Use shortest conventional path; forbid illegal dependencies mechanically; one writer per durable value; isolate files for concurrent agents; exceptions narrowly reviewed with owner/reason/expiry. Typed validation at boundaries, explicit contracts, bounded concurrency, no client authority over scores, no private server information in WASM. Compiler, negative architecture fixtures, typed inputs, behavior tests, browser evidence and independent review precede prose. Some architectural constraints are currently guidelines, not yet automated: see roadmap EN-01. Do not claim enforcement exists until a check rejects a real violation.

@@ -1,0 +1,33 @@
+# Verification and evidence
+
+## Local sequence
+
+Use actual repository and version-matched framework docs; check git status, branch and SHA. Install Rust >=1.99 with rustfmt, clippy, wasm32-unknown-unknown and compatible Node (package.json), PostgreSQL, npm ci. Configure .env without secrets committed; migrate test DB.
+
+```sh
+cargo fmt
+npm run check:fix
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+npm run games:test
+npm run types:check
+npm run check
+npm run build
+```
+
+Run formatter before committing; never weaken checks to avoid a failure. A green run belongs to its exact tested commit. CI .github/workflows/ci.yml uses PostgreSQL 18 and Ubuntu 24.04 for Rust/browser due Playwright compatibility, separate frontend job; main CI performs formatting, Clippy, native/HTTP tests, WASM, TS, frontend checks, build and real Chromium. Engine probe is separate path-filtered workflow with its own crate. Pushes to same PR cancel previous runs; do not spam commits while an expensive useful run is executing. Use targeted tests then one coherent commit. For independent work use a separate worktree and branch, not separate PR for each file.
+
+## Harness
+
+Run actual server as in CI, /up health, real browser. Install Playwright 1.56.1 in a separate tools directory and Chromium (see workflow), set PLAYWRIGHT_MODULE to absolute index.mjs and BROWSER_BASE_URL to actual server. node tools/browser-smoke.mjs. The driver opens catalog, Fast Tap, Memory Match, localization, mobile viewport, separate host and guest contexts, pairing, approval, refresh, unauthorized calls, round scores/replay, closure. Brain Battle journey belongs to PR #2 until integrated. Screenshots are uploaded as browser-verification; failures capture evidence. Never inject fake state to pass a UI test. Read-only inspection is allowed as evidence. Use real keyboard/touch/clicks, stable ARIA and visible results. Cleanup only processes owned by test; artifacts survive cleanup. Physical phones/TV, Safari/Firefox and human playtest are not covered by Chromium emulation.
+
+Feature-map format for new journeys: Sub-features; How to get to it (user POV); Driving it with the harness; Gotchas. Launch, Doctor, Drive, Evidence, Cleanup, Helpers. Proposed agent CLI should expose actual commands, --help, JSON where useful and dry-run for destructive operations; do not document nonexistent commands as runnable.
+
+## Performance gates (targets, not measured)
+
+Initial cartridge compressed cold transfer <=5 MB where practical (report shell cache and actual payload separately); <=5s join good conditions; <=30s landing to playable, target <3s lightweight game startup on defined broadband; 60FPS desired, 30FPS minimum on reference budget Android; regional p95 RTT <=100ms on defined conditions, separate input-display. Measure frame median/p95, memory/CPU/GPU, battery 15-minute play, network, startup cold/warm and teardown. Optimize correctly: identify limiter, preserve correctness, alternate repeated runs, report median/spread, hardware/browser/network/resolution/asset hashes. Headless software GPU is not mobile evidence. Bevy raw/gzip first measurements in [decisions](../architecture/decisions.md). Compare same scene with Three.js, tune compile profile/feature set and measure wasm-opt; no performance promises from language.
+
+## Evidence and release
+
+Record SHA, branch, date, commands, actual pass/fail, links to exact CI/run/job/artifacts, environments and unverified claims. Include independent review of critical state/auth. Use property/fuzz tests for rules and protocol, concurrency tests for leases and DB transactions, formal model only where valuable (room state or payment/reconnect invariants); prove test catches violation and matches implementation. For release require relevant complete CI, real device checks, human playtest, privacy/security/content/accessibility review and measured performance. If any gate missing, label it pending, not passed. See [handover](../HANDOVER.md).

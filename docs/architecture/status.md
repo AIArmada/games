@@ -14,8 +14,8 @@
 - Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
-- First full CI milestone at 9b3ca2f: backend, WASM, production frontend build and Chromium gameplay passed, including host/phone party journey.
-- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; build, gameplay and performance measurements pending. It is not in the production game catalog.
+- Main CI at c314c79 passed, including host/phone party journey. See [handover](../HANDOVER.md) for exact evidence.
+- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; rules and WASM build passed; browser final-target assertion failed and is corrected pending rerun. Raw/gzip size recorded; startup/frame metrics pending. It is not in the production game catalog.
 
 ## Not implemented or certified
 
@@ -25,4 +25,4 @@
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.
 - Startup budget and device compatibility are not certified by a build or a WASM byte-size gate.
 
-Next: obtain green CI and browser journey evidence for both cartridges and the private lobby; then implement WebSocket transport and further game cartridges. QR rendering is implemented; scanning on physical devices is not yet verified.
+See [roadmap](../ROADMAP.md) and [handover](../HANDOVER.md) for current priorities and branch-specific state. QR rendering is implemented; scanning on physical devices is not yet verified.

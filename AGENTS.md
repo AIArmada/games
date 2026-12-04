@@ -1,3 +1,7 @@
+# Game platform — agent entrypoint
+
+Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). Then read the relevant rules and domain documentation. GitHub, not a conversation, is the source of truth. The handover is an observed checkpoint, never a substitute for checking the live branch, PR, and CI. Update it before ending a substantial work session; record exact tested revisions, remaining work and blockers, and keep the roadmap accurate. Never mark a feature complete merely because code was committed.
+
 # Laravel for Rust Application
 
 This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
@@ -10,7 +14,6 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
@@ -59,4 +62,4 @@ Read .agents/rules/platform.md and .agents/rules/games.md before game or platfor
 - Verify actual user journeys and record exact revision, checks run, results and blockers. Never claim unrun checks passed. Fix recurring errors at the structural/type/test level before adding prose.
 - Use coherent commits and isolated worktrees. GitHub issues and PRs are the task tracker. No architecture-branded directory.
 
-The initial portal uses the existing Inertia shell as a delivery adapter, not a mandatory engine for future games. See docs/architecture/status.md for actual implemented safeguards and pending work.
+The initial portal uses the existing Inertia shell as a delivery adapter, not a mandatory engine for future games. See [docs/architecture/status.md](docs/architecture/status.md) for implemented safeguards and [docs/HANDOVER.md](docs/HANDOVER.md) for resumption.
