@@ -3,12 +3,12 @@ export type Locale = 'en' | 'ms';
 export interface GameManifest {
     id: string;
     version: string;
-    modes: string[];
+    modes: ('solo' | 'party')[];
     minPlayers: number;
     maxPlayers: number;
-    runtime: string;
-    renderer: string;
-    inputs: string[];
+    runtime: 'rust-wasm';
+    renderer: 'dom' | 'three';
+    inputs: ('pointer' | 'keyboard' | 'touch')[];
     translations: Record<Locale, { title: string; description: string; category: string }>;
 }
 

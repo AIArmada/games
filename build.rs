@@ -1,11 +1,15 @@
 use std::{env, fs, path::PathBuf};
 
-use serde_json::Value;
+#[path = "build/game_manifest.rs"]
+mod game_manifest;
+
+use game_manifest::Manifest;
 
 fn main() {
     println!("cargo::rerun-if-changed=database/migrations");
     println!("cargo::rerun-if-changed=database/schema");
     println!("cargo::rerun-if-changed=games");
+    println!("cargo::rerun-if-changed=build/game_manifest.rs");
 
     let mut entries: Vec<_> = fs::read_dir("games")
         .expect("read game directories")
@@ -22,44 +26,12 @@ fn main() {
         }
         let id = entry.file_name();
         let id = id.to_str().expect("game directory must be UTF-8");
-        assert!(
-            !id.is_empty()
-                && id.split('-').all(|part| {
-                    !part.is_empty()
-                        && part
-                            .bytes()
-                            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-                }),
-            "invalid game slug: {id}"
-        );
         let manifest = path.join("game.json");
-        let game: Value = serde_json::from_str(&fs::read_to_string(&manifest).expect("read game manifest"))
-            .expect("parse game manifest");
-        assert_eq!(game["id"].as_str(), Some(id), "manifest ID must match directory");
-        assert!(path.join("Game.tsx").is_file(), "missing browser entrypoint: {id}");
-        assert!(path.join("thumbnail.svg").is_file(), "missing thumbnail: {id}");
-        for locale in ["en", "ms"] {
-            for field in ["title", "description", "category"] {
-                assert!(
-                    game["translations"][locale][field]
-                        .as_str()
-                        .is_some_and(|text| !text.trim().is_empty()),
-                    "missing {locale}.{field} for {id}"
-                );
-            }
-        }
-        assert!(game["modes"].as_array().is_some_and(|modes| !modes.is_empty()));
-        let supports_party = game["modes"].as_array().unwrap().iter().any(|mode| mode == "party");
-        assert_eq!(
-            path.join("party.rs").is_file(),
-            supports_party,
-            "party rules must match manifest: {id}"
-        );
-        assert_eq!(
-            path.join("Party.tsx").is_file(),
-            supports_party,
-            "party UI must match manifest: {id}"
-        );
+        let game = Manifest::parse(id, &fs::read_to_string(&manifest).expect("read game manifest"))
+            .unwrap_or_else(|error| panic!("invalid game manifest {id}: {error}"));
+        game.verify_files(&path)
+            .unwrap_or_else(|error| panic!("invalid game files {id}: {error}"));
+        let supports_party = game.supports_party();
         if supports_party {
             party.push((
                 id.to_owned(),

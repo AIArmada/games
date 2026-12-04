@@ -1,0 +1,91 @@
+#[path = "../build/game_manifest.rs"]
+mod game_manifest;
+
+use game_manifest::Manifest;
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+
+fn valid() -> Value {
+    json!({
+        "id": "test-game",
+        "version": "0.1.0",
+        "modes": ["solo"],
+        "minPlayers": 1,
+        "maxPlayers": 1,
+        "runtime": "rust-wasm",
+        "renderer": "dom",
+        "inputs": ["keyboard", "touch"],
+        "translations": {
+            "en": { "title": "Game", "description": "Play", "category": "Puzzle" },
+            "ms": { "title": "Permainan", "description": "Main", "category": "Teka-teki" }
+        }
+    })
+}
+
+#[test]
+fn rejects_invalid_manifest_fields() {
+    for (field, invalid) in [
+        ("id", json!("other")),
+        ("version", json!("1.02.0")),
+        ("modes", json!([])),
+        ("modes", json!(["solo", "solo"])),
+        ("modes", json!(["solo", "unknown"])),
+        ("modes", json!(["party"])),
+        ("minPlayers", json!(0)),
+        ("maxPlayers", json!(9)),
+        ("runtime", json!("unknown")),
+        ("renderer", json!("unknown")),
+        ("inputs", json!([])),
+        ("inputs", json!(["touch", "touch"])),
+        ("inputs", json!(["unknown"])),
+        ("translations", json!({})),
+    ] {
+        let mut manifest = valid();
+        manifest[field] = invalid;
+        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "{field}");
+    }
+    let mut manifest = valid();
+    manifest["translations"]["ms"]["title"] = json!(" ");
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+    let mut manifest = valid();
+    manifest["legacy"] = json!(true);
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+}
+
+#[test]
+fn party_declaration_requires_supported_player_range() {
+    let mut manifest = valid();
+    manifest["modes"] = json!(["solo", "party"]);
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+    manifest["maxPlayers"] = json!(8);
+    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+    assert!(parsed.supports_party());
+    assert_eq!(parsed.id, "test-game");
+    let serialized = serde_json::to_value(parsed).unwrap();
+    assert_eq!(serialized, manifest);
+}
+
+#[test]
+fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
+    for entry in fs::read_dir(&directory).unwrap() {
+        let entry = entry.unwrap();
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let id = entry.file_name();
+        let id = id.to_str().unwrap();
+        let json = fs::read_to_string(entry.path().join("game.json")).unwrap();
+        let manifest = Manifest::parse(id, &json).unwrap();
+        manifest.verify_files(&entry.path()).unwrap();
+    }
+    let mut manifest = valid();
+    manifest["id"] = json!("memory-match");
+    let solo = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
+    assert!(solo.verify_files(&directory.join("missing")).is_err());
+    assert!(solo.verify_files(&directory.join("fast-tap")).is_err());
+    manifest["modes"] = json!(["solo", "party"]);
+    manifest["maxPlayers"] = json!(8);
+    let party = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
+    assert!(party.verify_files(&directory.join("memory-match")).is_err());
+}
