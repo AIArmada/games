@@ -19,3 +19,7 @@
 /games/*/rules.wasm
 
 /browser-artifacts/
+
+/benchmark-artifacts/
+/benchmarks/engine-comparison/bevy/pkg/
+/benchmarks/engine-comparison/bevy/target/

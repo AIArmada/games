@@ -14,6 +14,9 @@
 - Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
+- First full CI milestone at 9b3ca2f: backend, WASM, production frontend build and Chromium gameplay passed, including host/phone party journey.
+- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; build, gameplay and performance measurements pending. It is not in the production game catalog.
+
 ## Not implemented or certified
 
 - Reverb/private WebSocket authorization, optimized realtime gameplay transport, additional multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Lobby polling is not a high-frequency game transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
