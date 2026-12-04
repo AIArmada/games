@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const bytes = readFileSync('games/fast-tap/rules.wasm');
+assert.ok(bytes.length <= 100 * 1024, 'Fast Tap WASM exceeds 100 KiB');
+const { instance } = await WebAssembly.instantiate(bytes);
+const { duration_ms, reset, tap, score } = instance.exports;
+assert.equal(duration_ms(), 10000);
+reset();
+assert.equal(score(), 0);
+assert.equal(tap(0), 1);
+assert.equal(tap(34), 1);
+assert.equal(tap(35), 2);
+assert.equal(tap(12), 2);
+assert.equal(tap(9999), 3);
+assert.equal(tap(10000), 3);
+assert.equal(score(), 3);
+reset();
+assert.equal(score(), 0);
+assert.equal(tap(0), 1);
+console.log('Fast Tap WASM contract passed (' + bytes.length + ' bytes)');

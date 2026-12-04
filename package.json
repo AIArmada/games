@@ -5,13 +5,18 @@
         "dev": "concurrently --kill-others --names server,queue,vite --prefix-colors blue,green,magenta \"npm run dev:server\" \"npm run dev:queue\" \"npm run dev:vite\"",
         "dev:server": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run\"",
         "dev:queue": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work\"",
-        "dev:vite": "vp dev",
+        "dev:vite": "npm run games:build && vp dev",
         "build": "vp build",
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
         "check": "vp check",
-        "check:fix": "vp check --fix"
+        "check:fix": "vp check --fix",
+        "games:build": "node tools/build-games.mjs",
+        "games:test": "npm run games:build && node tools/test-games.mjs",
+        "predev": "npm run games:build",
+        "prebuild": "npm run games:build",
+        "prebuild:ssr": "npm run games:build"
     },
     "dependencies": {
         "@inertiajs/react": "^3.8.0",

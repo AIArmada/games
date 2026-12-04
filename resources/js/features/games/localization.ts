@@ -1,0 +1,55 @@
+import { useEffect, useState } from 'react';
+import type { Locale } from './contracts';
+
+export const messages = {
+    en: {
+        brand: 'Playroom',
+        home: 'All games',
+        eyebrow: 'A little play goes a long way',
+        headline: 'Good times. For everyone.',
+        intro: 'Find your next favourite game. Play instantly, right here in your browser.',
+        library: 'Pick a game',
+        solo: 'Solo',
+        play: 'Play now',
+        loading: 'Loading game…',
+        language: 'Language',
+        noAccount: 'No downloads. No account needed.',
+        unavailable: 'This game could not be loaded.',
+    },
+    ms: {
+        brand: 'Playroom',
+        home: 'Semua permainan',
+        eyebrow: 'Bermain menceriakan hari',
+        headline: 'Keceriaan untuk semua.',
+        intro: 'Temui permainan kegemaran anda. Main terus dalam pelayar web.',
+        library: 'Pilih permainan',
+        solo: 'Solo',
+        play: 'Main sekarang',
+        loading: 'Memuatkan permainan…',
+        language: 'Bahasa',
+        noAccount: 'Tiada muat turun. Tiada akaun diperlukan.',
+        unavailable: 'Permainan ini tidak dapat dimuatkan.',
+    },
+} satisfies Record<Locale, Record<string, string>>;
+
+export function useLocale() {
+    const [locale, setLocale] = useState<Locale>(() => {
+        if (typeof window === 'undefined') return 'en';
+        try {
+            return window.localStorage.getItem('portal.locale') === 'ms' ? 'ms' : 'en';
+        } catch {
+            return 'en';
+        }
+    });
+
+    useEffect(() => {
+        document.documentElement.lang = locale;
+        try {
+            window.localStorage.setItem('portal.locale', locale);
+        } catch {
+            return;
+        }
+    }, [locale]);
+
+    return [locale, setLocale] as const;
+}
