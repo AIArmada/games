@@ -26,7 +26,9 @@ export interface Snapshot {
     server_now_ms: number;
 }
 
-export interface Admission extends Credentials {
+export interface Admission {
+    code: string;
+    token: string;
     room: Snapshot;
 }
 

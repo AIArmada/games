@@ -106,11 +106,14 @@ async fn join(code: &str) -> laravel::Result<Admission> {
             let role = room.join(id, pair, &token).map_err(|_| laravel::abort(409))?;
             save(&key, &room).await?;
 
-            Ok((Admission {
-                code: code.to_owned(),
-                token,
-                room: room.snapshot(role, now_ms()),
-            }, vec![room.channel(Role::Host)]))
+            Ok((
+                Admission {
+                    code: code.to_owned(),
+                    token,
+                    room: room.snapshot(role, now_ms()),
+                },
+                vec![room.channel(Role::Host)],
+            ))
         })
         .await?;
     realtime::notify(channels).await;

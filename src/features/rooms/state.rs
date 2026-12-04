@@ -109,14 +109,21 @@ impl Room {
     }
 
     pub fn player_channel(&self, id: &str) -> Option<String> {
-        self.players.iter().position(|player| player.id == id)
+        self.players
+            .iter()
+            .position(|player| player.id == id)
             .map(|index| self.channel(Role::Player(index)))
     }
 
     pub fn active_channels(&self) -> Vec<String> {
         let mut channels = vec![self.channel(Role::Host)];
-        channels.extend(self.players.iter().enumerate().filter(|(_, player)| player.approved)
-            .map(|(index, _)| self.channel(Role::Player(index))));
+        channels.extend(
+            self.players
+                .iter()
+                .enumerate()
+                .filter(|(_, player)| player.approved)
+                .map(|(index, _)| self.channel(Role::Player(index))),
+        );
         channels
     }
 

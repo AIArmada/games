@@ -2,11 +2,7 @@ import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 import type { Credentials } from './client';
 
-export function subscribe(
-    credentials: Credentials,
-    onChange: () => void,
-    onStatus: (connected: boolean) => void,
-) {
+export function subscribe(credentials: Credentials, onChange: () => void, onStatus: (connected: boolean) => void) {
     const key = String(import.meta.env.VITE_REVERB_APP_KEY ?? '');
     const host = String(import.meta.env.VITE_REVERB_HOST ?? '');
     const scheme = String(import.meta.env.VITE_REVERB_SCHEME ?? '');

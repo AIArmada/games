@@ -73,10 +73,7 @@ export default function Index() {
                 setRoom((previous) => newestSnapshot(previous, next));
                 setError(null);
                 window.clearTimeout(expiry);
-                expiry = window.setTimeout(
-                    invalidate,
-                    Math.max(0, next.expires_at * 1000 - next.server_now_ms + 200),
-                );
+                expiry = window.setTimeout(invalidate, Math.max(0, next.expires_at * 1000 - next.server_now_ms + 200));
             } catch (failure) {
                 if (!active()) return;
                 if (failure instanceof RoomError && failure.status === 404) {

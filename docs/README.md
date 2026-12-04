@@ -16,6 +16,8 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Security and safety](engineering/security.md) | Threat model, privacy, data and release gates |
 | [Verification](engineering/verification.md) | Commands, CI, browser harness, evidence and benchmarks |
 | [Operations](engineering/operations.md) | Setup, release, configuration, recovery |
+| [Realtime implementation](engineering/realtime.md) | Native Reverb, authorization, revocation and CI |
+| [Room hardening](engineering/room-hardening.md) | Shared Redis and admission security |
 | [Laravel Rust framework references](engineering/laravel-rust.md) | Official guides, version-matched documentation and framework skills |
 | [Agent workflow](engineering/agents.md) | Parallel work, task ownership, correction loop and handoff |
 

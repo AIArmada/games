@@ -46,7 +46,7 @@ async fn authorize(
     if room.expires_at <= now() {
         return Ok(false);
     }
-    Ok(room.role(token).is_some_and(|role| {
-        room.channel(role) == format!("rooms.{code}.{instance}.{admission}")
-    }))
+    Ok(room
+        .role(token)
+        .is_some_and(|role| room.channel(role) == format!("rooms.{code}.{instance}.{admission}")))
 }

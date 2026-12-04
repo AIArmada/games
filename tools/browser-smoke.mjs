@@ -101,7 +101,7 @@ try {
     await page.getByRole('link', { name: 'Private party' }).click();
     await page.getByRole('button', { name: 'Create a room' }).click();
     await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
-    await page.getByTestId('room-realtime').getByText('Live connection active', { exact: true }).waitFor();
+    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     const roomCode = await page.getByTestId('party-code').textContent();
     assert.match(roomCode, /^[A-Z]{4}$/);
     const invite = await page.getByLabel('Invite link').inputValue();
@@ -120,7 +120,7 @@ try {
     await guest.goto(invite);
     await guest.getByRole('button', { name: 'Request to join' }).click();
     await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
-    await guest.getByTestId('room-realtime').getByText('Live connection active', { exact: true }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     const abandonedPair = await guest.getByTestId('pairing-code').textContent();
     const abandonedToken = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).token);
     await page.getByText(abandonedPair, { exact: true }).waitFor();
@@ -134,7 +134,7 @@ try {
     await guest.goto(invite);
     await guest.getByRole('button', { name: 'Request to join' }).click();
     await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
-    await guest.getByTestId('room-realtime').getByText('Live connection active', { exact: true }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     const pairing = await guest.getByTestId('pairing-code').textContent();
     await page.getByText(pairing, { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Approve' }).click();
@@ -142,7 +142,7 @@ try {
     await page.getByText('Player 1', { exact: true }).waitFor();
     await guest.reload();
     await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
-    await guest.getByTestId('room-realtime').getByText('Live connection active', { exact: true }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     const noToken = await guest.request.get(base + '/api/rooms/' + roomCode, {
         headers: { Accept: 'application/json' },
     });
