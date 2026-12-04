@@ -52,7 +52,10 @@ struct Translation {
 }
 
 fn unique<T: PartialEq>(values: &[T]) -> bool {
-    values.iter().enumerate().all(|(index, value)| !values[..index].contains(value))
+    values
+        .iter()
+        .enumerate()
+        .all(|(index, value)| !values[..index].contains(value))
 }
 
 impl Manifest {
@@ -61,7 +64,9 @@ impl Manifest {
         if manifest.id != id
             || !id.split('-').all(|part| {
                 !part.is_empty()
-                    && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
             })
         {
             return Err("invalid or mismatched game ID".into());
@@ -90,12 +95,17 @@ impl Manifest {
         if manifest.inputs.is_empty() || !unique(&manifest.inputs) {
             return Err("inputs must be nonempty and unique".into());
         }
-        if !["en", "ms"].iter().all(|locale| manifest.translations.contains_key(*locale)) {
+        if !["en", "ms"]
+            .iter()
+            .all(|locale| manifest.translations.contains_key(*locale))
+        {
             return Err("English and Malay translations are required".into());
         }
         for (locale, text) in &manifest.translations {
             if locale.trim().is_empty()
-                || [&text.title, &text.description, &text.category].iter().any(|value| value.trim().is_empty())
+                || [&text.title, &text.description, &text.category]
+                    .iter()
+                    .any(|value| value.trim().is_empty())
             {
                 return Err(format!("invalid translation: {locale}"));
             }
@@ -115,12 +125,13 @@ impl Manifest {
             "wasm.rs",
             "wasm.ts",
             "wasm.test.mjs",
+            "browser.test.mjs",
         ] {
             if !directory.join(name).is_file() {
                 return Err(format!("missing required cartridge file: {name}"));
             }
         }
-        for name in ["party.rs", "Party.tsx"] {
+        for name in ["party.rs", "Party.tsx", "party.test.mjs"] {
             if directory.join(name).is_file() != self.supports_party() {
                 return Err(format!("party entrypoint does not match manifest: {name}"));
             }

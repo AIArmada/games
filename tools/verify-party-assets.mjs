@@ -1,19 +1,10 @@
-import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { cartridges } from './cartridges.mjs';
 
-const bank = JSON.parse(readFileSync('games/brain-battle/party-questions.json', 'utf8'));
-const assets = readdirSync('public/build', { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-assert.ok(
-    assets.some((entry) => entry.name.endsWith('.js')),
-    'Production assets were not built',
-);
-for (const asset of assets) {
-    const path = join(asset.parentPath, asset.name);
-    const bytes = readFileSync(path);
-    assert.ok(!bytes.includes('party-questions.json'), 'Private quiz bank reference shipped: ' + path);
-    for (const item of bank) {
-        assert.ok(!bytes.includes(item.en.question), 'Private quiz question shipped: ' + path);
-    }
+for (const { directory, manifest } of cartridges()) {
+    if (!manifest.modes.includes('party')) continue;
+    const test = resolve(directory, 'party-assets.test.mjs');
+    if (existsSync(test)) await import(pathToFileURL(test).href);
 }
-console.log('Verified server-only quiz bank is excluded from all production browser assets');
