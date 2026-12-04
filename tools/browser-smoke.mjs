@@ -119,6 +119,19 @@ try {
     await guest.goto(invite);
     await guest.getByRole('button', { name: 'Request to join' }).click();
     await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+    const abandonedPair = await guest.getByTestId('pairing-code').textContent();
+    const abandonedToken = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).token);
+    await page.getByText(abandonedPair, { exact: true }).waitFor();
+    await guest.getByRole('button', { name: 'Leave room' }).click();
+    await guest.getByRole('button', { name: 'Create a room' }).waitFor();
+    const revoked = await guest.request.get(base + '/api/rooms/' + roomCode, {
+        headers: { Authorization: 'Bearer ' + abandonedToken, Accept: 'application/json' },
+    });
+    assert.equal(revoked.status(), 404);
+    await page.getByText(abandonedPair, { exact: true }).waitFor({ state: 'hidden' });
+    await guest.goto(invite);
+    await guest.getByRole('button', { name: 'Request to join' }).click();
+    await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
     const pairing = await guest.getByTestId('pairing-code').textContent();
     await page.getByText(pairing, { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Approve' }).click();
@@ -156,7 +169,7 @@ try {
     await guestContext.close();
     assert.deepEqual(errors, []);
     console.log(
-        'Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private room approval, refresh, authorization and closure',
+        'Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private room departure, rejoin, approval, refresh, authorization and closure',
     );
 } catch (error) {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});

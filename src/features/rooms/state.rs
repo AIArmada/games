@@ -60,6 +60,10 @@ struct PendingView {
     pair: String,
 }
 
+fn valid_token(token: &str) -> bool {
+    token.len() == 48 && token.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
 fn digest(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
@@ -78,7 +82,7 @@ impl Room {
     }
 
     pub fn role(&self, token: &str) -> Option<Role> {
-        if token.len() != 48 || !token.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        if !valid_token(token) {
             return None;
         }
 
@@ -102,7 +106,19 @@ impl Room {
 
     pub fn join(&mut self, id: String, pair: String, token: &str) -> Result<Role, ()> {
         let pending = self.players.iter().filter(|player| !player.approved).count();
-        if self.locked || pending >= MAX_PENDING || self.players.len() - pending >= MAX_PLAYERS {
+        if self.locked
+            || pending >= MAX_PENDING
+            || self.players.len() - pending >= MAX_PLAYERS
+            || id.is_empty()
+            || self.players.iter().any(|player| player.id == id)
+            || pair.len() != 6
+            || !pair
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+            || !self.pair_available(&pair)
+            || !valid_token(token)
+            || self.role(token).is_some()
+        {
             return Err(());
         }
 
@@ -143,6 +159,18 @@ impl Room {
 
     pub fn remove(&mut self, id: &str) -> Result<(), ()> {
         let index = self.players.iter().position(|player| player.id == id).ok_or(())?;
+        self.players.remove(index);
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn leave(&mut self, role: Role) -> Result<(), ()> {
+        let Role::Player(index) = role else {
+            return Err(());
+        };
+        if index >= self.players.len() {
+            return Err(());
+        }
         self.players.remove(index);
         self.revision += 1;
         Ok(())
@@ -318,20 +346,43 @@ mod tests {
 
     #[test]
     fn locked_rooms_and_capacity_are_enforced() {
-        let mut room = Room::new("PLAY".into(), &token('h'), 10_000);
+        let mut room = Room::new("PLAY".into(), &token('H'), 10_000);
         room.set_locked(true);
         assert!(room.join("one".into(), "PAIR01".into(), &token('g')).is_err());
         room.set_locked(false);
         for index in 0..MAX_PENDING {
-            room.join(index.to_string(), "PAIR".into(), &token((b'a' + index as u8) as char))
-                .unwrap();
+            room.join(
+                index.to_string(),
+                format!("PAIR{index:02}"),
+                &token((b'a' + index as u8) as char),
+            )
+            .unwrap();
         }
-        assert!(room.join("extra".into(), "PAIR".into(), &token('z')).is_err());
+        assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_err());
         for index in 0..MAX_PLAYERS {
             room.approve(&index.to_string()).unwrap();
         }
-        assert!(room.join("extra".into(), "PAIR".into(), &token('z')).is_err());
+        assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_err());
         room.remove("0").unwrap();
-        assert!(room.join("extra".into(), "PAIR".into(), &token('z')).is_ok());
+        assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_ok());
+    }
+
+    #[test]
+    fn admissions_reject_duplicate_identity_pair_and_credential() {
+        let host = token('h');
+        let guest = token('g');
+        let mut room = Room::new("PLAY".into(), &host, 10_000);
+        let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
+        assert!(room.join("one".into(), "PAIR02".into(), &token('j')).is_err());
+        assert!(room.join("two".into(), "PAIR01".into(), &token('j')).is_err());
+        assert!(room.join("two".into(), "PAIR02".into(), &guest).is_err());
+        assert!(room.join("two".into(), "PAIR02".into(), &host).is_err());
+        assert!(room.join("two".into(), "PAIR02".into(), "bad").is_err());
+        assert!(room.join("two".into(), "bad".into(), &token('j')).is_err());
+        assert_eq!(room.snapshot(Role::Host, 0).pending.len(), 1);
+        room.leave(role).unwrap();
+        assert!(room.role(&guest).is_none());
+        assert!(room.snapshot(Role::Host, 0).pending.is_empty());
+        assert!(room.join("two".into(), "PAIR01".into(), &token('j')).is_ok());
     }
 }

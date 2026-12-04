@@ -1,8 +1,16 @@
+use laravel::http::{Next, middleware};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::{self as rooms, HostAction};
+
+#[middleware]
+pub async fn private_response(request: Request, next: Next) -> Response {
+    next.run(request)
+        .await
+        .with_header("cache-control", "private, no-store")
+}
 
 pub async fn page() -> Page {
     inertia::render("Party/Index", props! {})
@@ -56,4 +64,10 @@ pub async fn tap(
 ) -> laravel::Result<Json<Value>> {
     let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
     Ok(Json(json!(rooms::tap(&code, token, &id, sequence).await?)))
+}
+
+pub async fn leave(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
+    let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
+    rooms::leave(&code, token).await?;
+    Ok(Json(Value::Null))
 }
