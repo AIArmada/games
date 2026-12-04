@@ -193,7 +193,7 @@ async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receivin
 
     let records = broadcasts.broadcast_named("RoomChanged");
     assert_eq!(records.len(), 4);
-    assert_eq!(records[0].channels, [host_channel.clone()]);
+    assert_eq!(records[0].channels.as_slice(), std::slice::from_ref(&host_channel));
     for record in &records[1..3] {
         assert_eq!(record.channels.len(), 2);
         assert!(record.channels.contains(&host_channel));
