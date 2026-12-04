@@ -1,0 +1,22 @@
+{
+    "id": "memory-match",
+    "version": "0.1.0",
+    "modes": ["solo"],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "runtime": "rust-wasm",
+    "renderer": "dom",
+    "inputs": ["pointer", "keyboard", "touch"],
+    "translations": {
+        "en": {
+            "title": "Memory Match",
+            "description": "Flip cards, find matching pairs and train your memory.",
+            "category": "Puzzle"
+        },
+        "ms": {
+            "title": "Padanan Memori",
+            "description": "Buka kad, cari pasangan yang sepadan dan latih daya ingatan.",
+            "category": "Teka-teki"
+        }
+    }
+}

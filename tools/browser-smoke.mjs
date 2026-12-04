@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+const modulePath = process.env.PLAYWRIGHT_MODULE;
+const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
+const base = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
+const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+await mkdir(output, { recursive: true });
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+
+try {
+    await page.goto(base);
+    await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fast Tap' }).waitFor();
+    await page.getByRole('heading', { name: 'Memory Match' }).waitFor();
+    await page.screenshot({ path: output + '/catalog.png', fullPage: true });
+
+    await page.getByRole('link', { name: /Fast Tap/ }).click();
+    await page.getByRole('button', { name: 'Start challenge' }).click();
+    const tap = page.getByRole('button', { name: 'TAP!' });
+    await tap.click();
+    await page.keyboard.press('Space');
+    await page.getByRole('heading', { name: 'Time is up!' }).waitFor({ timeout: 15000 });
+    assert.ok(Number(await page.evaluate(() => localStorage.getItem('games.fast-tap.best'))) > 0);
+    await page.screenshot({ path: output + '/fast-tap-results.png', fullPage: true });
+    await page.getByRole('button', { name: 'Play again' }).click();
+    await tap.waitFor();
+    await page.getByRole('link', { name: /All games/ }).click();
+
+    await page.getByRole('link', { name: /Memory Match/ }).click();
+    const cards = page.getByRole('button', { name: /^Card \d+:/ });
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), 12);
+    const known = new Map();
+    let pairs = 0;
+    for (let turn = 0; turn < 100 && pairs < 6; turn++) {
+        const available = [];
+        for (let index = 0; index < 12; index++) {
+            if (await cards.nth(index).isEnabled()) available.push(index);
+        }
+        assert.ok(available.length >= 2);
+        let first = available.find((index) => !known.has(index));
+        first ??= available[0];
+        await cards.nth(first).click();
+        const firstSymbol = await cards.nth(first).textContent();
+        known.set(first, firstSymbol);
+        let second = available.find((index) => index !== first && known.get(index) === firstSymbol);
+        second ??= available.find((index) => index !== first && !known.has(index));
+        second ??= available.find((index) => index !== first);
+        assert.notEqual(second, undefined);
+        await cards.nth(second).click();
+        const secondSymbol = await cards.nth(second).textContent();
+        known.set(second, secondSymbol);
+        if (firstSymbol === secondSymbol) {
+            pairs++;
+        } else {
+            await cards.nth(first).waitFor();
+            await page.waitForFunction((index) => {
+                const buttons = document.querySelectorAll('button[aria-label^="Card "]');
+                return !buttons[index]?.disabled;
+            }, first);
+        }
+    }
+    await page.getByText('All pairs found!').waitFor();
+    await page.screenshot({ path: output + '/memory-results.png', fullPage: true });
+    await page.getByRole('button', { name: 'New game' }).click();
+    assert.equal(await page.getByTestId('memory-attempts').textContent(), '0');
+
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('ms');
+    await page.getByRole('heading', { name: 'Padanan Memori' }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ms');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Padanan Memori' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Permainan baharu' }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: output + '/memory-mobile-ms.png', fullPage: true });
+    assert.deepEqual(errors, []);
+    console.log('Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport');
+} catch (error) {
+    await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
+    throw error;
+} finally {
+    await browser.close();
+}

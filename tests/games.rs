@@ -24,3 +24,13 @@ async fn guest_can_open_a_discovered_game(app: Application) {
 async fn unknown_game_is_not_found(app: Application) {
     app.get("/play/unknown-game").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn second_cartridge_is_discovered_without_route_changes(app: Application) {
+    app.get("/play/memory-match")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Games/Play")
+        .has("game");
+}

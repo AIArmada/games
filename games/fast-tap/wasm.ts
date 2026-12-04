@@ -1,3 +1,4 @@
+import { loadWasm } from '../../resources/js/features/games/loadWasm';
 import url from './rules.wasm?url';
 
 export interface Rules {
@@ -8,24 +9,11 @@ export interface Rules {
 }
 
 export async function loadRules(): Promise<Rules> {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('WASM download failed');
-    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
-    const { duration_ms, reset, tap, score } = instance.exports;
-    if (
-        typeof duration_ms !== 'function' ||
-        typeof reset !== 'function' ||
-        typeof tap !== 'function' ||
-        typeof score !== 'function'
-    ) {
-        throw new Error('Invalid WASM exports');
-    }
+    const exported = await loadWasm(url);
     return {
-        duration_ms: () => Number(duration_ms()),
-        reset: () => {
-            reset();
-        },
-        tap: (elapsedMs) => Number(tap(elapsedMs)),
-        score: () => Number(score()),
+        duration_ms: exported('duration_ms'),
+        reset: exported('reset'),
+        tap: exported('tap'),
+        score: exported('score'),
     };
 }

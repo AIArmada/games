@@ -15,7 +15,7 @@ laravel migrate
 npm run dev
 ```
 
-Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap, or visit /play/fast-tap. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. The best score is stored locally, not submitted to any server.
+Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap or Memory Match, or visit /play/fast-tap or /play/memory-match. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
 
 ## Verification
 
@@ -30,3 +30,5 @@ npm run build
 ```
 
 Read AGENTS.md before making changes. See docs/architecture/status.md for implemented and pending capabilities. No game is production-certified until actual browser and human playtesting is complete.
+
+CI also runs tools/browser-smoke.mjs against the real application and uploads screenshots. For a local run, install Playwright 1.56.1 in a separate tools directory, install Chromium, set PLAYWRIGHT_MODULE to its index.mjs, and run node tools/browser-smoke.mjs while the app is running.

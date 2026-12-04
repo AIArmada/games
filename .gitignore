@@ -17,3 +17,5 @@
 /.cargo/config.local.toml
 
 /games/*/rules.wasm
+
+/browser-artifacts/

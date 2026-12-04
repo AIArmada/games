@@ -13,7 +13,9 @@ export default function Index({ games }: { games: GameManifest[] }) {
             <Head title={copy.home} />
             <section className="overflow-hidden rounded-[2rem] bg-[#196f62] p-7 text-white sm:p-12">
                 <p className="mb-4 text-sm font-bold tracking-widest text-[#fbe293] uppercase">{copy.eyebrow}</p>
-                <h1 className="max-w-2xl text-5xl leading-none font-black tracking-tight sm:text-7xl">{copy.headline}</h1>
+                <h1 className="max-w-2xl text-5xl leading-none font-black tracking-tight sm:text-7xl">
+                    {copy.headline}
+                </h1>
                 <p className="mt-6 max-w-lg text-lg text-[#e2f5ed]">{copy.intro}</p>
             </section>
             <h2 className="mt-10 mb-5 text-2xl font-black">{copy.library}</h2>
