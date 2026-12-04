@@ -4,14 +4,14 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 
 | ID | Work | Status / dependency | Acceptance |
 |---|---|---|---|
-| F-01 | Laravel Rust portal, catalog, discovery | VERIFIED c314c79 main CI | Direct play, unknown game 404, no manual registry |
-| F-02 | Fast Tap solo and Memory Match | VERIFIED c314c79 | Native/WASM/browser, replay, localized |
-| F-03 | Private lobby, QR, host approval | VERIFIED c314c79 Chromium | Separate contexts, auth/closure, physical QR pending |
-| F-04 | Fast Tap party | VERIFIED c314c79 Chromium | Server score, sequence/deadline, replay, shared results |
+| F-01 | Laravel Rust portal, catalog, discovery | VERIFIED 2224537 main CI | Direct play, unknown game 404, no manual registry |
+| F-02 | Fast Tap solo and Memory Match | VERIFIED 2224537 | Native/WASM/browser, replay, localized |
+| F-03 | Private lobby, QR, host approval | VERIFIED 2224537 Chromium | Separate contexts, auth/closure, physical QR pending |
+| F-04 | Fast Tap party | VERIFIED 2224537 Chromium | Server score, sequence/deadline, replay, shared results |
 | EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | Handbook and resume checkpoint committed; actual negative fixtures and ownership checks still TODO |
-| E-01 | Bevy isolated probe | ACTIVE PR #1 | Rules/build passed; final movement test fix, full browser outcome/metrics, lockfile |
-| G-03 | Brain Battle solo | ACTIVE PR #2 | Native/WASM/TS passed; formatter fixes and full browser verification |
-| E-02 | Optimize Bevy and compare Three.js | TODO after E-01 | Same rules/assets scene, gzip and cold start, frame timing, devices, compare engine cost |
+| E-01 | Bevy isolated probe | VERIFIED 2224537; lockfile pending E-02 | Rules/build/browser completion and metrics passed; not production engine approval |
+| G-03 | Brain Battle solo | VERIFIED e6437af; combined CI pending | Native/WASM/TS/browser passed before integration |
+| E-02 | Optimize Bevy and compare Three.js | TODO; E-01 passed | Same rules/assets scene, gzip and cold start, frame timing, devices, compare engine cost |
 | M-01 | Credential/abuse hardening | TODO before public launch | HttpOnly/rotation or reviewed design, CSP/no-store, origin/CSRF, rate limits, Redis concurrency tests |
 | M-02 | Realtime room/event protocol | TODO after M-01 design | Actual private WS, authorization/revocation/reconnect, bounded queue, load and browser tests; remove replaced transport |
 | M-03 | Second party game + generic SDK | TODO after G-03/M-02 | Server-only trivia answers, multilingual IDs, round dispatch, two real consumers, no duplicate registry |
@@ -25,4 +25,4 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | B-01 | Parent entitlements/payment/monetization | TODO D-01/O-01 | Server prices, signed idempotent webhook, legal review, no child targeting |
 | Q-01 | Physical-device, human playtest, independent audit | TODO continuous | Low-end Android/iOS/desktop/TV reference matrix, accessibility, safety, performance |
 
-Current immediate order: fix E-01 final-target assertion and obtain evidence; G-03 fix formatting and verify; reconcile stacked PR #2 into foundation only with explicit merge authorization/integration; lock Bevy dependencies and compare optimized engine results; harden multiplayer before public deployment; advance second party game and first production 3D based on evidence. Do not treat prototype as shipped. Future priorities may be changed by user; update this ledger rather than silently changing scope.
+Current immediate order: verify and merge combined PR #2 under current authorization; retrieve and lock Bevy dependencies, optimize and compare engines; harden multiplayer before public deployment; then second party game and first production 3D based on evidence. Future priorities may be changed by user; update this ledger rather than silently changing scope.

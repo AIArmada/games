@@ -1,30 +1,23 @@
 # Current handover — resume here
 
-Checkpoint: 2026-12-04 (Malaysia). Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. This document records the observed revisions preceding the handbook commit, not its own SHA. Fetch live PR heads and workflows before acting. Read [handbook index](README.md), [roadmap](ROADMAP.md) and [AGENTS](../AGENTS.md). All implementation intent and resumption instructions are in the repo.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Checkpoint records observed revisions before this integration commit. Fetch live heads, PRs and CI; do not assume this snapshot is current. Read [handbook index](README.md), [roadmap](ROADMAP.md) and [AGENTS](../AGENTS.md).
 
-## Active work and integration
+## Integration
 
-| PR | Base / branch | Observed head | State |
-|---|---|---|---|
-| [#1 foundation](https://github.com/AIArmada/games/pull/1) | main / feature/portal-foundation | c314c797f7d82101a43f02687eaf522da79d64f8 | Draft, unmerged; handbook and Bevy test fix added after this observation |
-| [#2 Brain Battle](https://github.com/AIArmada/games/pull/2) | feature/portal-foundation / feature/trivia-cartridge | 8bd2f49d50c9c37acbfe36d0d997de3a23ba51b8 | Draft, unmerged; separate stacked branch to preserve engine CI |
+- [PR #1](https://github.com/AIArmada/games/pull/1) merged into main with user authorization at 0651daeb81e3cf16fa36e5aa021de92cc6bc3914. Verified head 22245372f29a15130e90e60ed35f327c0e76adf3.
+- [PR #2](https://github.com/AIArmada/games/pull/2) retargeted to main; previous verified head e6437af91fedc5ed1e0a86bc1352a748ec486952. This integration incorporates main as a second parent and preserves both the foundation handbook and the twelve trivia-specific files. Combined CI must pass before merging. Check live PR status. User authorized integration of these two PRs; no blanket future merge authorization.
 
-Do not merge either PR without authorization. PR #2 is stacked: verify against updated foundation before integration; shared docs/README may conflict because both branches updated status. Resolve using current canonical handbook and only trivia-specific changes, not duplicate stale status. No force-push over concurrent work. If owner chooses merge sequence, integrate PR #2 into foundation before merging foundation or retarget appropriately after foundation merges, and verify final combined SHA.
+## Evidence
 
-## Evidence already observed
+- Foundation [CI 47369870533](https://github.com/AIArmada/games/actions/runs/47369870533) and [Bevy 47369870494](https://github.com/AIArmada/games/actions/runs/47369870494) passed on 2224537. Portal, two solo games, private lobby, QR and host/phone gameplay verified in Chromium. Bevy playable benchmark completed and restarted; startup 837.2 ms on CI, animation-frame median 133.4 ms, p95 166.7 ms; software GPU, not mobile/desktop device certification. WASM gzip 10,460,747 bytes (above target), raw 75,745,270. See decisions.
+- Trivia [CI 47369984911](https://github.com/AIArmada/games/actions/runs/47369984911) passed on e6437af, including actual browser journey, native/WASM and frontend. Combined revision requires new CI.
+- Handbook link audit: 34 relative links, zero missing at 2224537. Physical device, human playtest, independent security review and production deployment remain pending.
 
-- [Main CI at c314c79](https://github.com/AIArmada/games/actions/runs/47367180315): success, Rust formatting/Clippy/tests (previous count 19), frontend WASM/TS/lint/build and actual Chromium solo/host/phone/QR/replay/closure journeys. No physical-device or independent release certification.
-- [Bevy at c314c79](https://github.com/AIArmada/games/actions/runs/47367180499): shared rules 2 passed, release build and bindings succeeded, Chromium journey failed at final move (line 42). Raw WASM 75,745,270 bytes / gzip 10,460,747; above target. No frame/startup metrics yet. See [decision evidence](architecture/decisions.md). Test correction included in foundation change with this handbook, not yet verified. Generated lockfile artifact exists, not yet committed.
-- [Brain Battle at 8bd2f49](https://github.com/AIArmada/games/actions/runs/47368408981): native Rust formatting/Clippy/tests, WASM and TS passed; frontend formatting failed in Game.tsx/questions.json. Browser job was still running at observation. Apply exact formatter output; check live results; no assertion of full success.
-- No deployment, public launch, Reverb/WS gameplay, secure production credential redesign, production 3D game, family accounts/billing or full international localization implemented.
+## Resume order
 
-## Resume order (concrete)
+1. Check combined PR #2 CI, fix actual failures, merge if verified under current authorization. Record the resulting main SHA; do not merge unverified follow-up features.
+2. Retrieve Bevy resolved lockfile from successful engine artifact and review/commit it; enforce --locked. Optimize features/wasm-opt and compare the same scene with a lightweight renderer. Do not expose benchmark as catalog game. See E-02.
+3. M-01 credential/abuse hardening and Redis concurrency evidence, then M-02 realtime transport using installed version-matched Laravel Rust docs. Remove replaced gameplay transport cleanly. No server-trusted browser scores.
+4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
 
-1. Fetch live heads and jobs for both PRs. Read latest failed job logs. Verify the handbook/Bevy terminal-state test commit. If Bevy journey fails, inspect screenshot/status/coordinates; fix actual reason without faking state. Capture complete run metrics and lockfile from artifact. Review and commit exact lockfile and enforce --locked. Compare optimized/alternative renderer; do not publish 10.46 MB gzip as production-ready without budget review.
-2. Fix/verify trivia formatting from PR #2 job 145164425153 and any actual browser failures. Preserve question IDs, locales, rules contract; consider eliminating duplicated answer data by a generated source after verified baseline, with no competitive secrets exposed. Keep stacked base updated; inspect conflicts.
-3. Update roadmap statuses and this checkpoint with exact SHA/run evidence. Obtain explicit authorization before merge. Continue M-01/M-02 production safety and realtime contract; use version-matched Laravel Rust docs, not guessed PHP APIs.
-4. Next real game/SDK work: second party cartridge and generic dispatch only after actual second consumer; Bevy production cartridge only after engine/device evidence; no speculative engine lock-in. Expand localization/content and agent tooling via roadmap.
-
-## Constraints and unknowns
-
-Work from GitHub connector if local Rust environment unavailable; CI is the compilation authority, not a substitute for honest local limitations. Avoid cancelling long runs with tiny commits. No background execution is implied. Never assume an old status is current. No backward compatibility, legacy, dead code, no branded architecture directory. Preserve actual data if production begins. Product decisions, design and budgets are in handbook; no prior messages needed. Keep exact checkpoint updated each substantial work session.
+No WebSocket gameplay, production credential redesign, durable results, family accounts, billing, broad locale support or deployment yet. Follow repository rules: no legacy/shims/dead code; avoid unneeded CI cancellations; update handover with actual evidence. No private conversation required.
