@@ -18,7 +18,9 @@
 - Foundation main CI at 2224537 passed, including host/phone party journey. See [handover](../HANDOVER.md) for exact evidence.
 - Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; rules, release WASM build and actual Chromium completion/restart passed at 2224537. Gzip size 10.46 MB, startup 837.2 ms, software-GPU animation-frame median 133.4 ms and p95 166.7 ms. Binaryen optimization passed at 87e26c5 (6,552,113 gzip bytes, 37.36% reduction; startup 919.5 ms, median 133.3 ms, p95 150 ms on CI software rendering). Exact Cargo.lock committed and locked CI passed. Both engines passed same-scene Chromium comparison at 384ea14: Three.js 431,155 estimated gzip bytes vs Bevy 6,692,851, startup 166 vs 941 ms, median frame 16.7 vs 133.3 ms on software GPU. Three.js is preferred first 3D candidate; physical-device verification pending. It is not in the production game catalog.
 
-- M-03 in PR #7: manifest-discovered party games, Fast Tap and timed server-authoritative Brain Battle, generic input/round routes, lazy UI, phase deadlines and private quiz answers; combined CI pending.
+- M-03 merged in PR #7: manifest-discovered party games, Fast Tap and timed server-authoritative Brain Battle, generic input/round routes, lazy UI, phase deadlines and private quiz answers; combined CI 47395644024 passed.
+
+- G-04 in PR #8: Treasure Island solo 3D cartridge with Three.js 0.187.0, Rust/WASM authority, original procedural environment, keyboard/touch controls and pause/replay; CI pending.
 
 ## Not implemented or certified
 
