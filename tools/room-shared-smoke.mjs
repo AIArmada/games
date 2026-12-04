@@ -17,16 +17,37 @@ async function request(base, path, method = 'GET', token, expected = 200) {
     if (expected === 200) return response.json();
 }
 
+async function authorize(base, channel, token, expected) {
+    const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const response = await fetch(base + '/api/room-broadcast/auth', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ socket_id: '1.2', channel_name: 'private-' + channel }),
+        signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(response.status, expected);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    if (expected === 200) assert.match((await response.json()).auth, /^ci-party-key:[0-9a-f]{64}$/);
+}
+
 const host = await request(primary, '', 'POST');
 const path = '/' + host.code;
 const token = host.token;
 try {
     assert.equal((await request(peer, path, 'GET', token)).role, 'host');
+    await authorize(peer, host.room.channel, token, 200);
+    await authorize(peer, host.room.channel, undefined, 403);
     const members = path + '/members';
     const guests = await Promise.all(
         Array.from({ length: 4 }, (_, index) => request(index % 2 ? primary : peer, members, 'POST')),
     );
     assert.equal(new Set(guests.map((guest) => guest.room.own_id)).size, 4);
+    for (const guest of guests) {
+        await authorize(primary, guest.room.channel, guest.token, 200);
+        await authorize(peer, host.room.channel, guest.token, 403);
+        await authorize(peer, guest.room.channel, token, 403);
+    }
     assert.equal(new Set(guests.map((guest) => guest.room.pair)).size, 4);
     assert.equal((await request(primary, path, 'GET', token)).pending.length, 4);
     await Promise.all(
@@ -44,11 +65,13 @@ try {
     }
     await request(peer, path + '/admission', 'DELETE', guests[0].token);
     await request(primary, path, 'GET', guests[0].token, 404);
+    await authorize(primary, guests[0].room.channel, guests[0].token, 403);
     assert.equal((await request(primary, path, 'GET', token)).players.length, 3);
     await request(peer, path + '/lock', 'POST', token);
     await request(primary, members, 'POST', undefined, 409);
     await request(primary, path, 'DELETE', token);
     await request(peer, path, 'GET', token, 404);
+    await authorize(peer, host.room.channel, token, 403);
     for (const guest of guests) await request(peer, path, 'GET', guest.token, 404);
     console.log(
         'Two-server room test passed: shared state, concurrent admission/approval, revocation, lock and closure',

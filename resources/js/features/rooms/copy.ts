@@ -3,6 +3,9 @@ import type { Locale } from '../games/contracts';
 export const partyCopy = {
     en: {
         title: 'Private party',
+        connected: 'Live connection active',
+        disconnected: 'Connecting to live updates',
+        reconnect: 'Reconnect',
         intro: 'Invite people you know. Every player needs host approval before joining.',
         create: 'Create a room',
         join: 'Request to join',
@@ -39,6 +42,9 @@ export const partyCopy = {
     },
     ms: {
         title: 'Parti peribadi',
+        connected: 'Sambungan langsung aktif',
+        disconnected: 'Menyambung ke kemas kini langsung',
+        reconnect: 'Sambung semula',
         intro: 'Jemput orang yang anda kenali. Setiap pemain perlu diluluskan oleh hos.',
         create: 'Cipta bilik',
         join: 'Mohon sertai',

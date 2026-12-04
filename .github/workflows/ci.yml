@@ -90,19 +90,45 @@ jobs:
                   CACHE_STORE: redis
                   REDIS_URL: redis://127.0.0.1:6379
                   ROOM_PEER_URL: http://127.0.0.1:8001
+                  BROADCAST_CONNECTION: reverb
+                  REVERB_APP_ID: ci-party
+                  REVERB_APP_KEY: ci-party-key
+                  REVERB_HOST: 127.0.0.1
+                  REVERB_PORT: 8080
+                  REVERB_SCHEME: http
+                  REVERB_SERVER_HOST: 127.0.0.1
+                  REVERB_APP_ALLOWED_ORIGINS: 127.0.0.1
+                  REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: none
+                  VITE_REVERB_APP_KEY: ci-party-key
+                  VITE_REVERB_HOST: 127.0.0.1
+                  VITE_REVERB_PORT: 8080
+                  VITE_REVERB_SCHEME: http
                   QUEUE_CONNECTION: sync
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
               run: |
+                  export REVERB_APP_SECRET="$(openssl rand -hex 32)"
+                  echo "::add-mask::$REVERB_APP_SECRET"
                   npm run build
                   cp .env.example .env
                   cargo run --locked -- key:generate
                   cargo run --locked -- migrate --force
                   cargo build --locked
+                  target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
+                  reverb=$!
                   target/debug/games > "$RUNNER_TEMP/games-server.log" 2>&1 &
                   server=$!
                   SERVER_PORT=8001 target/debug/games > "$RUNNER_TEMP/games-peer.log" 2>&1 &
                   peer=$!
-                  trap 'kill "$server" "$peer" 2>/dev/null || true' EXIT
+                  trap 'kill "$server" "$peer" "$reverb" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 30); do
+                      if curl --silent --output /dev/null http://127.0.0.1:8080; then break; fi
+                      if ! kill -0 "$reverb" 2>/dev/null; then cat "$RUNNER_TEMP/games-reverb.log"; exit 1; fi
+                      sleep 1
+                  done
+                  if ! curl --silent --output /dev/null http://127.0.0.1:8080; then
+                      cat "$RUNNER_TEMP/games-reverb.log"
+                      exit 1
+                  fi
                   for port in 8000 8001; do
                       for attempt in $(seq 1 60); do
                           if curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null; then break; fi
@@ -126,6 +152,7 @@ jobs:
                       browser-artifacts/
                       ${{ runner.temp }}/games-server.log
                       ${{ runner.temp }}/games-peer.log
+                      ${{ runner.temp }}/games-reverb.log
                   if-no-files-found: ignore
 
     frontend:
