@@ -13,7 +13,7 @@ Room enumeration: four-letter locator is not authority; random per-role token an
 - Design HttpOnly Secure SameSite credentials or equally justified short-lived scoped token flow with rotation/revocation, no tokens in logs/URLs, CSRF and strict origin validation. Prove multi-tab/host/guest isolation and refresh.
 - Restrictive CSP, no unnecessary third-party scripts, frame restrictions, safe asset/content handling, HTTPS, secure cookies and cache-control/no-store on admissions/snapshots. Test browser behavior; do not claim headers until verified.
 - Abuse throttles with actor and shared-IP fairness, bounded request size, queue/connection limits, explicit timeouts and backpressure, denial-of-service budget, observability with redaction.
-- Redis/Valkey shared-state integration, process crash/lease expiry race testing, room lifecycle and cleanup. Production data retention/deletion policy and backup/recovery evidence.
+- Redis/Valkey shared-state integration passed two-process CI in PR #4; process crash/lease expiry race testing, production load and cleanup certification remain. Production data retention/deletion policy and backup/recovery evidence.
 - Server-side entitlements/pricing, signed idempotent payment webhooks, authorization at operations; no payments implemented.
 - User-generated trivia/drawing or communication needs moderation design and privacy review first. No untrusted code executed in shell; future third-party games sandboxed and permissions actually enforced.
 - Accessibility: semantic controls, keyboard focus, touch target, contrast, reduced motion, captions, language, no flashing hazards, adaptive difficulty. Test assistive technology and real devices. Human cultural/safety review before release.

@@ -7,6 +7,7 @@ import { newestSnapshot, remember, restore, RoomError, roomRequest } from '../..
 import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
+import { subscribe } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
@@ -24,6 +25,8 @@ export default function Index() {
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const generation = useRef(0);
+    const [connected, setConnected] = useState(false);
+    const [connectionAttempt, setConnectionAttempt] = useState(0);
 
     function forget() {
         generation.current++;
@@ -36,10 +39,29 @@ export default function Index() {
         if (!credentials) return;
         const current = generation.current;
         const controller = new AbortController();
+        let pending = false;
+        let running = false;
         let timer: number | undefined;
+        let expiry: number | undefined;
+
+        function active() {
+            return !controller.signal.aborted && current === generation.current;
+        }
+
+        function invalidate() {
+            if (!active()) return;
+            pending = true;
+            if (running || timer !== undefined) return;
+            timer = window.setTimeout(() => {
+                timer = undefined;
+                void refresh();
+            }, 500);
+        }
 
         async function refresh() {
-            if (!credentials || controller.signal.aborted) return;
+            if (!credentials || !active() || running) return;
+            running = true;
+            pending = false;
             try {
                 const next = await roomRequest<Snapshot>(
                     '/' + credentials.code,
@@ -47,11 +69,13 @@ export default function Index() {
                     credentials.token,
                     controller.signal,
                 );
-                if (controller.signal.aborted || current !== generation.current) return;
+                if (!active()) return;
                 setRoom((previous) => newestSnapshot(previous, next));
                 setError(null);
+                window.clearTimeout(expiry);
+                expiry = window.setTimeout(invalidate, Math.max(0, next.expires_at * 1000 - next.server_now_ms + 200));
             } catch (failure) {
-                if (controller.signal.aborted || current !== generation.current) return;
+                if (!active()) return;
                 if (failure instanceof RoomError && failure.status === 404) {
                     generation.current++;
                     remember(null);
@@ -61,23 +85,31 @@ export default function Index() {
                     return;
                 }
                 setError(failure instanceof RoomError ? failure.status : 0);
+            } finally {
+                running = false;
+                if (pending) invalidate();
             }
-            if (!controller.signal.aborted) timer = window.setTimeout(() => void refresh(), 2000);
         }
 
+        const unsubscribe = subscribe(credentials, invalidate, (value) => {
+            if (active()) setConnected(value);
+        });
         void refresh();
         return () => {
             controller.abort();
+            unsubscribe();
             window.clearTimeout(timer);
+            window.clearTimeout(expiry);
+            setConnected(false);
         };
-    }, [credentials]);
+    }, [credentials, connectionAttempt]);
 
     async function admit(path: string) {
         setBusy(true);
         setError(null);
         try {
             const admission = await roomRequest<Admission>(path, 'POST');
-            const next = { code: admission.code, token: admission.token };
+            const next = { code: admission.code, token: admission.token, channel: admission.room.channel };
             generation.current++;
             remember(next);
             setRoom(admission.room);
@@ -156,6 +188,20 @@ export default function Index() {
                 <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
                     {errorMessage}
                 </p>
+            )}
+            {credentials && (
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <p data-testid="room-realtime" role="status">
+                        {connected ? copy.connected : copy.disconnected}
+                    </p>
+                    <button
+                        type="button"
+                        className={secondary}
+                        onClick={() => setConnectionAttempt((value) => value + 1)}
+                    >
+                        {copy.reconnect}
+                    </button>
+                </div>
             )}
             {!credentials ? (
                 <section className="mt-6 grid max-w-2xl gap-6 rounded-3xl bg-white p-6">

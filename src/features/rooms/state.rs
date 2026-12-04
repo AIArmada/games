@@ -10,6 +10,7 @@ const MAX_PENDING: usize = 8;
 #[derive(Serialize, Deserialize)]
 pub struct Room {
     code: String,
+    instance: String,
     host: [u8; 32],
     players: Vec<Player>,
     locked: bool,
@@ -39,6 +40,7 @@ pub struct Snapshot {
     revision: u64,
     expires_at: i64,
     role: &'static str,
+    channel: String,
     locked: bool,
     players: Vec<PlayerView>,
     pending: Vec<PendingView>,
@@ -69,9 +71,10 @@ fn digest(token: &str) -> [u8; 32] {
 }
 
 impl Room {
-    pub fn new(code: String, token: &str, expires_at: i64) -> Self {
+    pub fn new(code: String, instance: String, token: &str, expires_at: i64) -> Self {
         Self {
             code,
+            instance,
             host: digest(token),
             players: Vec::new(),
             locked: false,
@@ -95,6 +98,39 @@ impl Room {
             .iter()
             .position(|player| bool::from(player.credential.ct_eq(&credential)))
             .map(Role::Player)
+    }
+
+    pub fn channel(&self, role: Role) -> String {
+        let admission = match role {
+            Role::Host => "host",
+            Role::Player(index) => self.players[index].id.as_str(),
+        };
+        format!("rooms.{}.{}.{admission}", self.code, self.instance)
+    }
+
+    pub fn player_channel(&self, id: &str) -> Option<String> {
+        self.players
+            .iter()
+            .position(|player| player.id == id)
+            .map(|index| self.channel(Role::Player(index)))
+    }
+
+    pub fn active_channels(&self) -> Vec<String> {
+        let mut channels = vec![self.channel(Role::Host)];
+        channels.extend(
+            self.players
+                .iter()
+                .enumerate()
+                .filter(|(_, player)| player.approved)
+                .map(|(index, _)| self.channel(Role::Player(index))),
+        );
+        channels
+    }
+
+    pub fn all_channels(&self) -> Vec<String> {
+        let mut channels = vec![self.channel(Role::Host)];
+        channels.extend((0..self.players.len()).map(|index| self.channel(Role::Player(index))));
+        channels
     }
 
     pub fn pair_available(&self, pair: &str) -> bool {
@@ -268,6 +304,7 @@ impl Room {
             revision: self.revision,
             expires_at: self.expires_at,
             role: name,
+            channel: self.channel(role),
             locked: self.locked,
             players,
             pending,
@@ -295,7 +332,7 @@ mod tests {
     fn only_approved_players_see_roster_and_no_snapshot_contains_credentials() {
         let host = token('h');
         let guest = token('g');
-        let mut room = Room::new("PLAY".into(), &host, 10_000);
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &host, 10_000);
         assert_eq!(room.role("PLAY"), None);
         let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
         let pending = room.snapshot(role, 0);
@@ -319,7 +356,7 @@ mod tests {
 
     #[test]
     fn rounds_require_approved_players_and_reject_stale_or_unauthorized_input() {
-        let mut room = Room::new("PLAY".into(), &token('h'), 100);
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 100);
         let guest = token('g');
         let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
         assert!(room.start_round("first".into(), 0).is_err());
@@ -346,7 +383,7 @@ mod tests {
 
     #[test]
     fn locked_rooms_and_capacity_are_enforced() {
-        let mut room = Room::new("PLAY".into(), &token('H'), 10_000);
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('H'), 10_000);
         room.set_locked(true);
         assert!(room.join("one".into(), "PAIR01".into(), &token('g')).is_err());
         room.set_locked(false);
@@ -371,7 +408,7 @@ mod tests {
     fn admissions_reject_duplicate_identity_pair_and_credential() {
         let host = token('h');
         let guest = token('g');
-        let mut room = Room::new("PLAY".into(), &host, 10_000);
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &host, 10_000);
         let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
         assert!(room.join("one".into(), "PAIR02".into(), &token('j')).is_err());
         assert!(room.join("two".into(), "PAIR01".into(), &token('j')).is_err());

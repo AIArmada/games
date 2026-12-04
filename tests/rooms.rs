@@ -167,3 +167,41 @@ async fn room_responses_are_never_cacheable(app: Application) {
         .assert_ok()
         .assert_header("cache-control", "private, no-store");
 }
+
+#[laravel::test]
+async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receiving_updates(app: Application) {
+    let broadcasts = laravel::broadcast::fake();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let token = host["token"].as_str().unwrap();
+    let host_channel = format!("private-{}", host["room"]["channel"].as_str().unwrap());
+    let members = format!("{path}/members");
+
+    let joined = app.post(&members).await;
+    joined.assert_ok();
+    let guest: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
+    let guest_channel = format!("private-{}", guest["room"]["channel"].as_str().unwrap());
+    let id = guest["room"]["own_id"].as_str().unwrap();
+    app.post(format!("{members}/{id}/approval"))
+        .token(token)
+        .await
+        .assert_ok();
+    app.delete(format!("{members}/{id}")).token(token).await.assert_ok();
+    app.post(format!("{path}/lock")).token(token).await.assert_ok();
+
+    let records = broadcasts.broadcast_named("RoomChanged");
+    assert_eq!(records.len(), 4);
+    assert_eq!(records[0].channels.as_slice(), std::slice::from_ref(&host_channel));
+    for record in &records[1..3] {
+        assert_eq!(record.channels.len(), 2);
+        assert!(record.channels.contains(&host_channel));
+        assert!(record.channels.contains(&guest_channel));
+    }
+    assert_eq!(records[3].channels, [host_channel]);
+    for record in records {
+        assert_eq!(record.payload, serde_json::json!({}));
+        assert!(!record.queued);
+    }
+}

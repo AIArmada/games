@@ -1,6 +1,7 @@
 export interface Credentials {
     code: string;
     token: string;
+    channel: string;
 }
 
 export interface PartyRound {
@@ -13,6 +14,7 @@ export interface PartyRound {
 export interface Snapshot {
     code: string;
     revision: number;
+    channel: string;
     expires_at: number;
     role: 'host' | 'player' | 'pending';
     locked: boolean;
@@ -24,7 +26,9 @@ export interface Snapshot {
     server_now_ms: number;
 }
 
-export interface Admission extends Credentials {
+export interface Admission {
+    code: string;
+    token: string;
     room: Snapshot;
 }
 
@@ -45,7 +49,14 @@ export async function roomRequest<T>(path: string, method = 'GET', token?: strin
 export function restore(): Credentials | null {
     try {
         const value = JSON.parse(sessionStorage.getItem('party.credentials') ?? 'null') as Credentials | null;
-        return value && /^[A-Z]{4}$/.test(value.code) && /^[A-Za-z0-9]{48}$/.test(value.token) ? value : null;
+        return value &&
+            /^[A-Z]{4}$/.test(value.code) &&
+            /^[A-Za-z0-9]{48}$/.test(value.token) &&
+            typeof value.channel === 'string' &&
+            value.channel.startsWith('rooms.' + value.code + '.') &&
+            /^rooms\.[A-Z]{4}\.[0-9a-f-]{36}\.(?:host|[0-9a-f-]{36})$/.test(value.channel)
+            ? value
+            : null;
     } catch {
         return null;
     }

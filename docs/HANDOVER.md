@@ -19,9 +19,9 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 
 ## Resume order
 
-1. Review measured comparison and get authorization to integrate verified PRs; sync PR #3 with accepted baseline before merge. No engine mandated universally.
+1. Complete PR #6 real Reverb authorization/delivery/reconnect/closure and all locked CI checks. Merge only once verified under user authorization.
 2. Three.js is the preferred first production 3D candidate based on this measured browser workload; retain shared Rust rules. Qualify physical devices and touch before release; evaluate Bevy where workload/ECS value justifies its larger runtime. No production certification.
-3. M-01 credential/abuse hardening and Redis concurrency evidence, then M-02 realtime transport using installed version-matched Laravel Rust docs. Remove replaced gameplay transport cleanly. No server-trusted browser scores.
+3. M-01 remaining production credential/abuse and distributed failure/load tests, plus M-02 realtime certification; no server-trusted browser scores.
 4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
 
 No WebSocket gameplay, production credential redesign, durable results, family accounts, billing, broad locale support or deployment yet. Follow repository rules: no legacy/shims/dead code; avoid unneeded CI cancellations; update handover with actual evidence. No private conversation required.

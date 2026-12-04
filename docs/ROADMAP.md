@@ -11,9 +11,9 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | Handbook and resume checkpoint committed; actual negative fixtures and ownership checks still TODO |
 | E-01 | Bevy isolated probe | VERIFIED 2224537; lockfile verified 29b8e2e | Rules/build/browser completion and metrics passed; not production engine approval |
 | G-03 | Brain Battle solo | VERIFIED 2788221; merged into main 6005c5f | Native/WASM/TS/browser passed on combined revision |
-| E-02 | Optimize Bevy and compare Three.js | VERIFIED 384ea14 CI; device qualification pending | Same scene and shared rules passed; Three.js 431 KB estimated gzip vs Bevy 6.69 MB, 166 vs 941 ms local startup; device/quality/memory and production selection pending |
-| M-01 | Credential/abuse hardening | ACTIVE PR #4; lifecycle CI green | HttpOnly/rotation or reviewed design, CSP/no-store, origin/CSRF, rate limits, Redis concurrency tests |
-| M-02 | Realtime room/event protocol | TODO after M-01 design | Actual private WS, authorization/revocation/reconnect, bounded queue, load and browser tests; remove replaced transport |
+| E-02 | Optimize Bevy and compare Three.js | VERIFIED 4ab64df; merged PR #3; device qualification pending | Same scene and shared rules passed; Three.js 431 KB estimated gzip vs Bevy 6.69 MB, 166 vs 941 ms local startup; device/quality/memory and production selection pending |
+| M-01 | Credential/abuse hardening | ACTIVE; PR #4 merged, shared Redis and no-store verified | HttpOnly/rotation or reviewed design, CSP/no-store, origin/CSRF, rate limits, Redis concurrency tests |
+| M-02 | Realtime room/event protocol | ACTIVE PR #6; Reverb/Echo implemented, CI pending | Actual private WS, authorization/revocation/reconnect, bounded queue, load and browser tests; remove replaced transport |
 | M-03 | Second party game + generic SDK | TODO after G-03/M-02 | Server-only trivia answers, multilingual IDs, round dispatch, two real consumers, no duplicate registry |
 | G-04 | First production 3D cartridge | TODO; Three.js candidate on measured browser evidence | Engine selected by measured evidence, touch/keyboard, lazy load/teardown, real devices, bilingual |
 | EN-02 | Agent cartridge generator and harness discovery | TODO after two runtimes | Scoped build/test/list/verify, new game without editing central registry, negative fixtures |
@@ -25,4 +25,4 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | B-01 | Parent entitlements/payment/monetization | TODO D-01/O-01 | Server prices, signed idempotent webhook, legal review, no child targeting |
 | Q-01 | Physical-device, human playtest, independent audit | TODO continuous | Low-end Android/iOS/desktop/TV reference matrix, accessibility, safety, performance |
 
-Current immediate order: integrate verified PRs after baseline review and user authorization, harden multiplayer, qualify physical devices and implement first production 3D with evidence-selected renderer; second party game and realtime remain priorities. Future priorities may be changed by user; update this ledger rather than silently changing scope.
+Current immediate order: complete Reverb integration and verify PR #6, harden multiplayer, qualify physical devices and implement first production 3D with evidence-selected renderer; second party game and realtime remain priorities. Future priorities may be changed by user; update this ledger rather than silently changing scope.
