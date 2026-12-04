@@ -1,0 +1,23 @@
+# Engineering and product handbook
+
+This handbook is the persistent, agent-independent source of project intent and operational knowledge. Start here, not from chat history. Playroom is a working title. The repository is AIArmada/games; actual GitHub PRs, files, lockfiles and CI logs take precedence over any dated snapshot.
+
+| Document | Purpose |
+|---|---|
+| [Handover](HANDOVER.md) | Exact checkpoints, evidence, blockers and resume order |
+| [Roadmap](ROADMAP.md) | Stable work IDs, dependencies, acceptance and priorities |
+| [Product specification](product/vision.md) | Global product, users, modes, launch, monetization |
+| [Architecture](architecture/system.md) | Current repository map, ownership, future platform boundaries |
+| [Status](architecture/status.md) | Implemented and unimplemented capabilities |
+| [Decisions](architecture/decisions.md) | Adopted decisions and unresolved tradeoffs |
+| [Game development](games/cartridge.md) | End-to-end cartridge implementation and asset/content contract |
+| [Brain Battle](games/brain-battle.md) | Trivia cartridge contract and evidence |
+| [Multiplayer](architecture/multiplayer.md) | Actual HTTP protocol, state and future realtime design |
+| [Security and safety](engineering/security.md) | Threat model, privacy, data and release gates |
+| [Verification](engineering/verification.md) | Commands, CI, browser harness, evidence and benchmarks |
+| [Operations](engineering/operations.md) | Setup, release, configuration, recovery |
+| [Agent workflow](engineering/agents.md) | Parallel work, task ownership, correction loop and handoff |
+
+Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework-specific skills are under .agents/skills. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.
+
+Maintenance: product decisions belong in vision/decisions; current capabilities in status; task sequence in roadmap; exact work state and evidence in handover. Update the affected documents in the same PR. Avoid duplicated mutable status tables outside those files. Links to GitHub runs and commits are evidence, not a promise that the latest revision passes.

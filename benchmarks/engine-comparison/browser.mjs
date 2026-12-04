@@ -39,8 +39,16 @@ try {
     await move('ArrowUp', 'z', -3);
     await move('ArrowRight', 'x', 3);
     await move('ArrowDown', 'z', 3);
-    await move('ArrowLeft', 'x', -3);
-    await page.waitForFunction(() => document.querySelector('#status')?.textContent === '4 / 4');
+    await page.keyboard.down('ArrowLeft');
+    try {
+        await page.waitForFunction(
+            () => document.querySelector('#status')?.textContent === '4 / 4',
+            {},
+            { timeout: 20000 },
+        );
+    } finally {
+        await page.keyboard.up('ArrowLeft');
+    }
     await page.screenshot({ path: output + '/bevy-completed.png', fullPage: true });
     await page.keyboard.press('r');
     await page.waitForFunction(() => document.querySelector('#status')?.textContent === '0 / 4');
@@ -68,6 +76,18 @@ try {
     assert.deepEqual(errors, []);
     await writeFile(output + '/bevy-browser.json', JSON.stringify(metrics, null, 2) + '\n');
     console.log(metrics);
+} catch (error) {
+    const state = await page
+        .locator('#status')
+        .evaluate((element) => ({
+            text: element.textContent,
+            x: element.getAttribute('data-x'),
+            z: element.getAttribute('data-z'),
+        }))
+        .catch(() => null);
+    console.error('Engine probe failure', state, errors);
+    await page.screenshot({ path: output + '/bevy-failure.png', fullPage: true }).catch(() => {});
+    throw error;
 } finally {
     await browser.close();
 }

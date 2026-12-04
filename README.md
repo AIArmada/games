@@ -2,6 +2,10 @@
 
 Global, family-friendly browser games. Malaysia is the first market, with English and Malay at bootstrap. Rust is the backend and shared game logic backbone; renderers are selected per game.
 
+## Project handbook
+
+Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). The repository contains the full product, architecture, game, multiplayer, safety, verification, operations and agent handover documentation. No prior conversation is required.
+
 ## Local development
 
 Requires Rust 1.99+, Node supported by package.json, PostgreSQL and Laravel Rust CLI (or the equivalent Cargo commands).
@@ -15,7 +19,7 @@ laravel migrate
 npm run dev
 ```
 
-Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap or Memory Match, or visit /play/fast-tap or /play/memory-match. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
+Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select Fast Tap, Memory Match or Brain Battle, or visit /play/fast-tap, /play/memory-match or /play/brain-battle. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
 
 ## Verification
 

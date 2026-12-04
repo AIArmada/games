@@ -1,0 +1,38 @@
+# Game development factory
+
+## Current implemented cartridge contract
+
+Create games/<neutral-kebab-slug>/game.json, Game.tsx, thumbnail.svg and when runtime=rust-wasm, rules.rs, wasm.rs, wasm.ts, wasm.test.mjs. Existing Fast Tap and Memory Match are examples. Manifest id equals directory. version, modes, minPlayers/maxPlayers, runtime, renderer, inputs, translations.en/ms {title,description,category}. build.rs validates slug, entrypoint, thumbnail, translation presence and nonempty modes; further schema constraints not yet mechanical. tools/cartridges.mjs verifies ID and WASM files. Vite glob loads Game.tsx on demand; thumbnails discovered separately. No manual catalog edits. Game receives locale via GameProps. Keep private implementation under its directory. Native tests currently add tests/<slug>.rs with path module; WASM tests are automatic. Browser journey currently central tools/browser-smoke.mjs; move to discovery when warranted.
+
+Game development steps:
+1. Define fun loop, win/loss, duration, age/accessibility, supported modes/inputs, difficulty, failure/replay and asset budgets.
+2. Choose smallest runtime based on real requirements, Rust pure rules as useful; explicit seed/time/action/state, deterministic tests, no networking inside pure rules. Browser solo state and correct answers are public/untrusted; never reuse browser-only secrets for competitive play.
+3. Define manifest and localization with neutral IDs. Add original or licensed thumbnail and assets; use SVG/HTML/Canvas for lightweight games; renderers isolated and lazy. No dependency on full 3D engine for simple games.
+4. Implement loading/error/retry, actual play, results/replay, keyboard/touch as declared, focus/accessibility and cleanup of animation/timers/audio/GPU/listeners. No fake UI interactions or placeholder multiplayer labels. Keep game rules in Rust when practical, coarse WASM calls/typed contracts.
+5. Native tests for state transitions, invalid input, boundaries, repeat and reset. WASM test actual exported artifact plus content validation. Real Chromium journey and physical-device/human playtest. Check byte size, cold/warm load, memory, frame timing and teardown. Update documentation and roadmap.
+6. Review safety, cultural accuracy, source/license, translations, independent reviewer. Publish only through verified catalog; no silent incomplete production content.
+
+Commands from root:
+```sh
+npm run games:list
+npm run games:build -- fast-tap
+npm run games:test -- memory-match
+npm run games:test
+cargo test
+npm run check:fix
+npm run types:check
+npm run check
+npm run build
+```
+
+## Future SDK (proposed, do not create unused abstractions)
+
+Versioned manifest with mode-specific device/player/input capabilities, locales/content packs, lifecycle init/start/pause/resume/finish/dispose, semantic action mapping, deterministic game clock, network/storage/assets/localization/audio/accessibility/results/entitlements, explicit sandbox permissions and performance budgets. Typed game-specific payloads, server-only logic excluded from browser. Native and WASM shared crates where real consumers exist. Independently loaded engines, optional quality settings WebGL2 baseline, WebGPU when tested, reduced-motion and accessible alternatives. Unsupported device states must be honest, not broken games. Active sessions pin the rules/content version for correctness; no indefinite compatibility code.
+
+## Content and assets
+
+Separate language from region/culture; stable semantic question/option IDs, correct answer authority not client in competitive games. Regional pack review for cultural accuracy, age fit, translations and licensing. Keep original asset source or provenance (creator/tool/license, allowed use, attribution, revisions), file/hash, poly count/rig/animations, dimensions, quality variants and size. Shared assets only after actual reuse. Optimize glTF/GLB, WebP/AVIF, audio, textures; measure. No third-party trackers or asset services receiving child data. Human playtest is essential: a passing test can prove mechanics but not fun.
+
+## Engine selection
+
+Evaluate Bevy first for substantial 2D/3D; Three.js, PixiJS, Phaser, Canvas, DOM, Macroquad, Babylon.js or other runtime if appropriate. Compare identical challenge rules/assets/camera/mesh counts/resolution/inputs, startup transfer, frame timing, memory, battery, device coverage, compile/development time and teardown. See [engine probe](../../benchmarks/engine-comparison/README.md) and [verification](../engineering/verification.md). A 3D prototype is not a catalog game. First Bevy raw WASM 75,745,270 bytes; gzip 10,460,747 bytes, above initial 5 MB target. Measure optimized output, investigate feature trimming and wasm-opt, compare alternatives; no engine approved for production on compile alone.

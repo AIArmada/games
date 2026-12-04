@@ -6,6 +6,7 @@
 - Catalog discovery at Cargo build time from games/*/game.json; lazy browser cartridge discovery via Vite glob.
 - Fast Tap solo game, Rust rules compiled to WASM, local-only personal record and English/Malay UI.
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
+- Brain Battle third solo cartridge, ten randomized bilingual questions, Rust/WASM rules, answer feedback and replay. Its independent CI passed at e6437af; combined integration CI pending.
 - Native Rust rule tests, HTTP route tests and cartridge-owned Node WASM contract tests wired into CI. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for both games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
@@ -14,8 +15,8 @@
 - Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
-- First full CI milestone at 9b3ca2f: backend, WASM, production frontend build and Chromium gameplay passed, including host/phone party journey.
-- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; build, gameplay and performance measurements pending. It is not in the production game catalog.
+- Foundation main CI at 2224537 passed, including host/phone party journey. See [handover](../HANDOVER.md) for exact evidence.
+- Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; rules, release WASM build and actual Chromium completion/restart passed at 2224537. Gzip size 10.46 MB, startup 837.2 ms, software-GPU animation-frame median 133.4 ms and p95 166.7 ms. Optimization, locked dependencies and physical-device comparison pending. It is not in the production game catalog.
 
 ## Not implemented or certified
 
@@ -25,4 +26,4 @@
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.
 - Startup budget and device compatibility are not certified by a build or a WASM byte-size gate.
 
-Next: obtain green CI and browser journey evidence for both cartridges and the private lobby; then implement WebSocket transport and further game cartridges. QR rendering is implemented; scanning on physical devices is not yet verified.
+See [roadmap](../ROADMAP.md) and [handover](../HANDOVER.md) for current priorities and branch-specific state. QR rendering is implemented; scanning on physical devices is not yet verified.

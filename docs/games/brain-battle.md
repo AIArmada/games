@@ -1,6 +1,6 @@
 # Brain Battle / Cabaran Minda
 
-Work ID G-03 in the foundation roadmap. This is the third solo cartridge, introduced by [PR #2](https://github.com/AIArmada/games/pull/2) on feature/trivia-cartridge, stacked on feature/portal-foundation. Read the foundation handbook after integrating the latest base. Do not merge without authorization.
+Work ID G-03 in the foundation roadmap. This is the third solo cartridge, introduced by [PR #2](https://github.com/AIArmada/games/pull/2) on feature/trivia-cartridge, now targeting main following the authorized foundation merge. Read the foundation handbook.
 
 ## Implementation and verification
 
@@ -8,6 +8,4 @@ games/brain-battle owns manifest, SVG thumbnail, bilingual questions.json, Rust 
 
 The native tests cover valid/invalid answer, duplicate prevention, scoring, uniqueness, progress and completion. WASM tests exercise forty seeds and both locale banks. The real browser driver plays all ten questions, sees results, restarts and switches Malay. Content review by a human and physical devices remain pending.
 
-Observed head 8bd2f49d50c9c37acbfe36d0d997de3a23ba51b8, [CI 47368408981](https://github.com/AIArmada/games/actions/runs/47368408981): Rust format/Clippy/tests, WASM and TypeScript passed, frontend formatting failed in Game.tsx/questions.json. This follow-up applies the exact formatter diff; fetch latest CI before claiming green. Keep documentation updates confined to this file until integrating the foundation handbook; shared README/status changes from the initial trivia commit are reverted to avoid competing snapshots.
-
-Next: verify latest CI; integrate updated foundation with explicit authorization; update canonical status and roadmap after integration. Future multiplayer requires server-only correct answers, pinned content IDs/versions and second-party dispatch contract. Do not reuse client answer bank as authoritative competitive logic.
+Independent CI [47369984911](https://github.com/AIArmada/games/actions/runs/47369984911) passed at e6437af91fedc5ed1e0a86bc1352a748ec486952. Combined main integration requires its own CI. Future multiplayer requires server-only correct answers, pinned content IDs/versions and second-party dispatch contract. Do not reuse client answer bank as authoritative competitive logic.
