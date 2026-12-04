@@ -15,7 +15,7 @@ concurrency:
 jobs:
     rust:
         name: Rust
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         services:
             postgres:
                 image: postgres:18-alpine
@@ -32,7 +32,6 @@ jobs:
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
-            # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
         steps:
@@ -88,7 +87,10 @@ jobs:
                       if ! kill -0 "$server" 2>/dev/null; then cat "$RUNNER_TEMP/games-server.log"; exit 1; fi
                       sleep 2
                   done
-                  curl --fail --silent http://127.0.0.1:8000/up >/dev/null
+                  if ! curl --fail --silent http://127.0.0.1:8000/up >/dev/null; then
+                      cat "$RUNNER_TEMP/games-server.log"
+                      exit 1
+                  fi
                   node tools/browser-smoke.mjs
 
             - name: Browser verification evidence

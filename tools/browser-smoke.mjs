@@ -110,7 +110,9 @@ try {
     await page.getByText('Player 1', { exact: true }).waitFor();
     await guest.reload();
     await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
-    const noToken = await guest.request.get(base + '/api/rooms/' + roomCode);
+    const noToken = await guest.request.get(base + '/api/rooms/' + roomCode, {
+        headers: { Accept: 'application/json' },
+    });
     assert.equal(noToken.status(), 404);
     const guestToken = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).token);
     const unauthorized = await guest.request.delete(base + '/api/rooms/' + roomCode, {
