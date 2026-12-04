@@ -10,13 +10,13 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 ## Evidence
 
 - Foundation [CI 47369870533](https://github.com/AIArmada/games/actions/runs/47369870533) and [Bevy 47369870494](https://github.com/AIArmada/games/actions/runs/47369870494) passed on 2224537. Portal, two solo games, private lobby, QR and host/phone gameplay verified in Chromium. Bevy playable benchmark completed and restarted; startup 837.2 ms on CI, animation-frame median 133.4 ms, p95 166.7 ms; software GPU, not mobile/desktop device certification. WASM gzip 10,460,747 bytes (above target), raw 75,745,270. See decisions.
-- Trivia [CI 47369984911](https://github.com/AIArmada/games/actions/runs/47369984911) passed on e6437af, including actual browser journey, native/WASM and frontend. Combined revision requires new CI.
+- Trivia [CI 47369984911](https://github.com/AIArmada/games/actions/runs/47369984911) passed on e6437af, including actual browser journey, native/WASM and frontend. Combined revision passed and merged.
 - Handbook link audit: 34 relative links, zero missing at 2224537. Physical device, human playtest, independent security review and production deployment remain pending.
 
 ## Resume order
 
-1. Check combined PR #2 CI, fix actual failures, merge if verified under current authorization. Record the resulting main SHA; do not merge unverified follow-up features.
-2. Retrieve Bevy resolved lockfile from successful engine artifact and review/commit it; enforce --locked. Optimize features/wasm-opt and compare the same scene with a lightweight renderer. Do not expose benchmark as catalog game. See E-02.
+1. Check live optimization PR and jobs. Complete exact lockfile transfer and remove one-time import, then verify --locked build and optimized actual browser journey. Report before/after gzip bytes and browser timings; do not claim 5 MB achieved before evidence.
+2. Compare the same scene with a lightweight renderer and physical device tests. Do not expose benchmark as catalog game. See E-02.
 3. M-01 credential/abuse hardening and Redis concurrency evidence, then M-02 realtime transport using installed version-matched Laravel Rust docs. Remove replaced gameplay transport cleanly. No server-trusted browser scores.
 4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
 

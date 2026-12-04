@@ -9,6 +9,7 @@ on:
 
 permissions:
     contents: read
+    actions: read
 
 concurrency:
     group: engine-probe-${{ github.ref }}
@@ -41,10 +42,19 @@ jobs:
                   rustc --edition=2024 --test benchmarks/engine-comparison/rules.rs -o "$RUNNER_TEMP/engine-rules"
                   "$RUNNER_TEMP/engine-rules"
 
+            - name: Restore exact verified dependency resolution
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh run download 47369870494 --repo "${{ github.repository }}" --name bevy-engine-probe --dir "$RUNNER_TEMP/verified-lock"
+                  lock="$RUNNER_TEMP/verified-lock/bevy-Cargo.lock"
+                  echo "646e298ab6525f4ba8078d4de32c7a0318907c5c7908493dac8b673c1bb558d5  $lock" | sha256sum --check
+                  cp "$lock" benchmarks/engine-comparison/bevy/Cargo.lock
+                  base64 -w 4096 "$lock" | sed 's/^/BEVY_LOCK:/'
+
             - name: Build Bevy WebGL2
               working-directory: benchmarks/engine-comparison/bevy
               run: |
-                  if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
                   mkdir -p "$PROBE_OUTPUT"
                   cp Cargo.lock "$PROBE_OUTPUT/bevy-Cargo.lock"
                   cargo build --locked --release --target wasm32-unknown-unknown
@@ -52,6 +62,24 @@ jobs:
                   cargo install wasm-bindgen-cli --locked --version "$version"
                   wasm-bindgen --target web --out-name probe --out-dir pkg "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/bevy_engine_probe.wasm"
                   python3 -c 'import gzip,json,pathlib; paths=list(pathlib.Path("pkg").glob("*")); print(json.dumps({p.name:{"bytes":p.stat().st_size,"gzip_bytes":len(gzip.compress(p.read_bytes(),mtime=0))} for p in paths if p.is_file()},indent=2))' | tee "$PROBE_OUTPUT/bevy-size.json"
+
+            - name: Optimize bound WASM and measure size
+              working-directory: benchmarks/engine-comparison/bevy
+              run: |
+                  base=https://github.com/WebAssembly/binaryen/releases/download/version_133
+                  archive=binaryen-version_133-x86_64-linux.tar.gz
+                  cd "$RUNNER_TEMP"
+                  curl --fail --location --retry 3 --silent --show-error "$base/$archive" --output "$archive"
+                  curl --fail --location --retry 3 --silent --show-error "$base/$archive.sha256" --output "$archive.sha256"
+                  sha256sum --check "$archive.sha256"
+                  tar -xzf "$archive"
+                  optimizer="$RUNNER_TEMP/binaryen-version_133/bin/wasm-opt"
+                  "$optimizer" --version
+                  cd "$GITHUB_WORKSPACE/benchmarks/engine-comparison/bevy"
+                  cp pkg/probe_bg.wasm "$RUNNER_TEMP/bevy-unoptimized.wasm"
+                  "$optimizer" pkg/probe_bg.wasm -Oz --strip-debug -o pkg/probe_bg.optimized.wasm
+                  mv pkg/probe_bg.optimized.wasm pkg/probe_bg.wasm
+                  python3 ../measure-wasm.py "$RUNNER_TEMP/bevy-unoptimized.wasm" pkg/probe_bg.wasm | tee "$PROBE_OUTPUT/bevy-optimization.json"
 
             - uses: actions/setup-node@v7
               with:
