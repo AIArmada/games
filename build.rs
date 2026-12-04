@@ -1,4 +1,4 @@
-use std::{env, fs, path::PathBuf};
+use std::{env, fmt::Write, fs, path::PathBuf};
 
 #[path = "build/game_manifest.rs"]
 mod game_manifest;
@@ -19,6 +19,7 @@ fn main() {
 
     let mut games = Vec::new();
     let mut party = Vec::new();
+    let mut native = String::new();
     for entry in entries {
         let path = entry.path();
         if !path.is_dir() {
@@ -31,6 +32,9 @@ fn main() {
             .unwrap_or_else(|error| panic!("invalid game manifest {id}: {error}"));
         game.verify_files(&path)
             .unwrap_or_else(|error| panic!("invalid game files {id}: {error}"));
+        let module = format!("game_{}", id.replace('-', "_"));
+        let rules = path.join("rules.rs").canonicalize().expect("native rule source");
+        writeln!(native, "#[path = {:?}] mod {module};", rules.to_str().unwrap()).unwrap();
         let supports_party = game.supports_party();
         if supports_party {
             party.push((
@@ -43,6 +47,7 @@ fn main() {
 
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     fs::write(output.join("party.rs"), party_source(&party)).expect("write party dispatch");
+    fs::write(output.join("cartridge_rules.rs"), native).expect("write native cartridge test modules");
     fs::write(
         output.join("catalog.json"),
         serde_json::to_vec(&games).expect("serialize catalog"),
@@ -51,8 +56,6 @@ fn main() {
 }
 
 fn party_source(party: &[(String, PathBuf)]) -> String {
-    use std::fmt::Write;
-
     let mut source = String::new();
     for (index, (_, path)) in party.iter().enumerate() {
         writeln!(source, "#[path = {:?}] mod game_{index};", path.to_str().unwrap()).unwrap();
