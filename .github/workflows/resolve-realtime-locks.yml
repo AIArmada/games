@@ -1,0 +1,37 @@
+name: Resolve realtime lockfiles
+
+on:
+    pull_request:
+        paths:
+            - Cargo.toml
+            - package.json
+            - .github/workflows/resolve-realtime-locks.yml
+
+permissions:
+    contents: read
+
+jobs:
+    resolve:
+        if: github.head_ref == 'feature/private-room-reverb'
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: Resolve exact dependency graphs
+              run: |
+                  cargo metadata --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /dev/null
+                  npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+                  cargo metadata --locked --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /dev/null
+                  sha256sum Cargo.lock package-lock.json
+                  wc -c Cargo.lock package-lock.json
+                  base64 -w 4096 Cargo.lock | sed 's/^/RUST_LOCK:/'
+                  base64 -w 4096 package-lock.json | sed 's/^/NODE_LOCK:/'
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: realtime-lockfiles
+                  path: |
+                      Cargo.lock
+                      package-lock.json
