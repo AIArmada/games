@@ -39,27 +39,23 @@ interface Props {
 
 export default function Party({ room, locale, busy, onStart, onTap }: Props) {
     const copy = translations[locale];
-    const [elapsed, setElapsed] = useState(0);
-    const sync = useRef(performance.now());
+    const [now, setNow] = useState(room.server_now_ms);
+    const clock = useRef({ server: room.server_now_ms, local: performance.now() });
     const pending = useRef(false);
     const sequence = useRef(0);
     const round = room.round;
-    const roundId = round?.id;
     const ownSequence = round?.scores.find((score) => score.id === room.own_id)?.sequence ?? 0;
 
     useEffect(() => {
-        sync.current = performance.now();
-        setElapsed(0);
-        const timer = window.setInterval(() => setElapsed(performance.now() - sync.current), 100);
+        const local = performance.now();
+        const estimated = clock.current.server + local - clock.current.local;
+        clock.current = { server: Math.max(estimated, room.server_now_ms), local };
+        setNow(clock.current.server);
+        const timer = window.setInterval(() => {
+            setNow(clock.current.server + performance.now() - clock.current.local);
+        }, 100);
         return () => window.clearInterval(timer);
     }, [room.server_now_ms]);
-
-    useEffect(() => {
-        sequence.current = 0;
-        pending.current = false;
-    }, [roundId]);
-
-    const now = room.server_now_ms + elapsed;
     const countdown = round && now < round.starts_at;
     const playing = round && now >= round.starts_at && now < round.ends_at;
     const finished = round && now >= round.ends_at;

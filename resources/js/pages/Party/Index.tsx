@@ -3,9 +3,10 @@ import PartyGame from '../../../../games/fast-tap/Party';
 import { useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
-import { remember, restore, RoomError, roomRequest } from '../../features/rooms/client';
+import { newestSnapshot, remember, restore, RoomError, roomRequest } from '../../features/rooms/client';
 import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
+import InviteQr from '../../features/rooms/InviteQr';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
@@ -47,7 +48,7 @@ export default function Index() {
                     controller.signal,
                 );
                 if (controller.signal.aborted || current !== generation.current) return;
-                setRoom((previous) => (!previous || next.revision >= previous.revision ? next : previous));
+                setRoom((previous) => newestSnapshot(previous, next));
                 setError(null);
             } catch (failure) {
                 if (controller.signal.aborted || current !== generation.current) return;
@@ -97,7 +98,7 @@ export default function Index() {
         try {
             const next = await roomRequest<Snapshot | null>('/' + credentials.code + path, method, credentials.token);
             if (current !== generation.current) return;
-            if (next) setRoom((previous) => (!previous || next.revision >= previous.revision ? next : previous));
+            if (next) setRoom((previous) => newestSnapshot(previous, next));
             else forget();
         } catch (failure) {
             if (current === generation.current) setError(failure instanceof RoomError ? failure.status : 0);
@@ -116,7 +117,7 @@ export default function Index() {
                 credentials.token,
             );
             if (current === generation.current) {
-                setRoom((previous) => (!previous || next.revision >= previous.revision ? next : previous));
+                setRoom((previous) => newestSnapshot(previous, next));
             }
         } catch (failure) {
             if (current === generation.current && (!(failure instanceof RoomError) || failure.status !== 409)) {
@@ -125,6 +126,7 @@ export default function Index() {
         }
     }
 
+    const inviteUrl = room && typeof window !== 'undefined' ? window.location.origin + '/party?code=' + room.code : '';
     const errorMessage =
         error === 404 ? copy.lost : error === 409 ? copy.conflict : error === 429 ? copy.rate : copy.error;
 
@@ -194,6 +196,8 @@ export default function Index() {
                             <h2 className="text-2xl font-black">{room.role === 'host' ? copy.host : copy.player}</h2>
                             {room.role === 'host' ? (
                                 <div className="grid gap-3">
+                                    <InviteQr url={inviteUrl} label={copy.scan} />
+                                    <p className="text-center font-bold">{copy.scan}</p>
                                     <label htmlFor="invite-link" className="font-bold">
                                         {copy.invite}
                                     </label>
@@ -201,7 +205,7 @@ export default function Index() {
                                         id="invite-link"
                                         readOnly
                                         className="rounded-xl border border-[#a5b3ad] p-3"
-                                        value={window.location.origin + '/party?code=' + room.code}
+                                        value={inviteUrl}
                                         onFocus={(event) => event.currentTarget.select()}
                                     />
                                     <button
@@ -209,7 +213,7 @@ export default function Index() {
                                         className={secondary}
                                         onClick={() => {
                                             void navigator.clipboard
-                                                .writeText(window.location.origin + '/party?code=' + room.code)
+                                                .writeText(inviteUrl)
                                                 .then(() => setCopied(true))
                                                 .catch(() => setError(0));
                                         }}
@@ -259,6 +263,7 @@ export default function Index() {
                                 <p>{copy.waiting}</p>
                             )}
                             <PartyGame
+                                key={room.round?.id ?? 'lobby'}
                                 room={room}
                                 locale={locale}
                                 busy={busy}

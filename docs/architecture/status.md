@@ -9,17 +9,17 @@
 - Native Rust rule tests, HTTP route tests and Node WASM contract tests wired into CI.
 - Chromium browser smoke journeys for both games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
-- Browser host/player lobby and invitation link, tab-scoped reconnect credentials and two-second lobby polling. This is a low-frequency lobby transport, not gameplay synchronization.
+- Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and two-second lobby polling. This is a low-frequency lobby transport, not gameplay synchronization.
 - Fast Tap party round: host starts a three-second countdown and ten-second challenge; server computes scores from validated receipt times and per-player sequences using the same Rust rules as solo play. Phones send individual input commands, never scores. Room snapshots include a server clock and sorted scores.
 - Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
 
 ## Not implemented or certified
 
-- QR generation, Reverb/private WebSocket authorization, optimized realtime gameplay transport, additional multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Lobby polling is not a high-frequency game transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
+- Reverb/private WebSocket authorization, optimized realtime gameplay transport, additional multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Lobby polling is not a high-frequency game transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
 - Further games, game SDK stabilization, adaptive graphics, family records, regional content, billing and safety controls for online play.
 - Physical device benchmarks, independent review, human playtest and comprehensive enforcement/negative fixtures.
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.
 - Startup budget and device compatibility are not certified by a build or a WASM byte-size gate.
 
-Next: obtain green CI and browser journey evidence for both cartridges and the private lobby; then implement QR joining, WebSocket transport and further game cartridges.
+Next: obtain green CI and browser journey evidence for both cartridges and the private lobby; then implement WebSocket transport and further game cartridges. QR rendering is implemented; scanning on physical devices is not yet verified.

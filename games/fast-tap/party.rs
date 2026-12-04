@@ -4,6 +4,7 @@ mod rules;
 use serde::{Deserialize, Serialize};
 
 const COUNTDOWN_MS: i64 = 3_000;
+pub const TOTAL_DURATION_MS: i64 = COUNTDOWN_MS + rules::DURATION_MS as i64;
 const MAX_SEQUENCE: u32 = 1_000;
 
 #[derive(Serialize, Deserialize)]

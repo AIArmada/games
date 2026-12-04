@@ -87,6 +87,12 @@ try {
     await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
     const roomCode = await page.getByTestId('party-code').textContent();
     assert.match(roomCode, /^[A-Z]{4}$/);
+    const invite = await page.getByLabel('Invite link').inputValue();
+    assert.equal(invite, base + '/party?code=' + roomCode);
+    const qr = page.getByRole('img', { name: 'Scan to request to join' });
+    await qr.waitFor();
+    assert.ok((await qr.locator('path').getAttribute('d')).length > 100);
+    await page.screenshot({ path: output + '/party-invite-qr.png', fullPage: true });
     const guestContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
@@ -94,7 +100,7 @@ try {
     });
     const guest = await guestContext.newPage();
     guest.on('pageerror', (error) => errors.push(error.message));
-    await guest.goto(base + '/party?code=' + roomCode);
+    await guest.goto(invite);
     await guest.getByRole('button', { name: 'Request to join' }).click();
     await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
     const pairing = await guest.getByTestId('pairing-code').textContent();
@@ -113,6 +119,7 @@ try {
     assert.equal(unauthorized.status(), 404);
     await page.getByRole('button', { name: 'Start Fast Tap' }).click();
     await guest.getByRole('button', { name: 'TAP!' }).click();
+    await guest.waitForFunction(() => Number(document.querySelector('[data-testid="party-score-1"]')?.textContent) > 0);
     await guest.getByRole('button', { name: 'TAP!' }).click();
     await page.getByText('Round results', { exact: true }).waitFor({ timeout: 20000 });
     await guest.getByText('Round results', { exact: true }).waitFor();
@@ -123,6 +130,9 @@ try {
     );
     await page.screenshot({ path: output + '/private-party-host.png', fullPage: true });
     await guest.screenshot({ path: output + '/private-party-player.png', fullPage: true });
+    await page.getByRole('button', { name: 'Next round' }).click();
+    await guest.getByText('Get ready!', { exact: true }).waitFor();
+    assert.equal(await guest.getByTestId('party-score-1').textContent(), '0');
     await page.getByRole('button', { name: 'Close room' }).click();
     await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
     await guestContext.close();
