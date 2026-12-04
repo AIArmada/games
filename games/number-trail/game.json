@@ -1,0 +1,22 @@
+{
+    "id": "number-trail",
+    "version": "0.1.0",
+    "modes": ["solo"],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "renderer": "dom",
+    "inputs": ["pointer", "keyboard", "touch"],
+    "translations": {
+        "en": {
+            "title": "Number Trail",
+            "description": "Find the shuffled numbers in order and race your own time.",
+            "category": "Puzzle"
+        },
+        "ms": {
+            "title": "Jejak Nombor",
+            "description": "Cari nombor yang diacak mengikut turutan dan cuba perbaiki masa anda.",
+            "category": "Teka-teki"
+        }
+    },
+    "runtime": "rust-wasm"
+}

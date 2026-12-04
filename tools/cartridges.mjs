@@ -1,5 +1,26 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+
+function isFile(path) {
+    return existsSync(path) && statSync(path).isFile();
+}
+
+export function inspectCartridge(directory, id) {
+    const manifest = JSON.parse(readFileSync(join(directory, 'game.json'), 'utf8'));
+    if (manifest.id !== id) throw new Error('Game ID must match directory: ' + id);
+    if (!Array.isArray(manifest.modes)) throw new Error('Game modes must be an array: ' + id);
+    if (manifest.runtime !== 'rust-wasm') throw new Error('Unsupported runtime: ' + id);
+    const required = ['Game.tsx', 'thumbnail.svg', 'rules.rs', 'wasm.rs', 'wasm.ts', 'wasm.test.mjs', 'browser.test.mjs'];
+    for (const name of required) {
+        if (!isFile(join(directory, name))) throw new Error('Missing ' + name + ': ' + id);
+    }
+    for (const name of ['Party.tsx', 'party.rs', 'party.test.mjs']) {
+        if (isFile(join(directory, name)) !== manifest.modes.includes('party')) {
+            throw new Error('Party entrypoint does not match manifest: ' + name + ': ' + id);
+        }
+    }
+    return { directory, manifest, source: join(directory, 'wasm.rs'), test: join(directory, 'wasm.test.mjs') };
+}
 
 export function cartridges(id) {
     const entries = readdirSync('games', { withFileTypes: true })
@@ -8,20 +29,5 @@ export function cartridges(id) {
     const selected = id ? entries.filter((entry) => entry.name === id) : entries;
     if (!selected.length) throw new Error('No matching game: ' + (id ?? 'all'));
 
-    return selected.map((entry) => {
-        const directory = join('games', entry.name);
-        const manifest = JSON.parse(readFileSync(join(directory, 'game.json'), 'utf8'));
-        if (manifest.id !== entry.name) throw new Error('Game ID must match directory: ' + entry.name);
-        const required = ['Game.tsx', 'thumbnail.svg', 'browser.test.mjs'];
-        if (manifest.modes.includes('party')) required.push('Party.tsx', 'party.rs', 'party.test.mjs');
-        for (const name of required) {
-            if (!existsSync(join(directory, name))) throw new Error('Missing ' + name + ': ' + manifest.id);
-        }
-        const source = join(directory, 'wasm.rs');
-        const test = join(directory, 'wasm.test.mjs');
-        if (manifest.runtime === 'rust-wasm' && (!existsSync(source) || !existsSync(test))) {
-            throw new Error('Rust/WASM cartridge requires wasm.rs and wasm.test.mjs: ' + manifest.id);
-        }
-        return { directory, manifest, source, test };
-    });
+    return selected.map((entry) => inspectCartridge(join('games', entry.name), entry.name));
 }

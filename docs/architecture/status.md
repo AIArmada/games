@@ -22,6 +22,9 @@
 
 - G-04 merged in PR #8: Treasure Island solo 3D cartridge with Three.js 0.187.0, Rust/WASM authority, original procedural environment, keyboard/touch controls and pause/replay; combined CI 47397892686 passed. Physical device qualification remains.
 
+- EN-01 browser ownership gate merged in PR #10 after full CI 47401338602 passed. Static source checks complement the separate production private-asset scan; they are not a runtime sandbox.
+- Number Trail and the complete-source cartridge factory are implemented on their development branch; native/WASM/browser and factory verification pending. Five solo games only after the branch is verified and merged.
+
 ## Not implemented or certified
 
 - Production Reverb deployment/load certification, optimized high-frequency gameplay transport, further multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
