@@ -49,10 +49,7 @@ test('only approved platform adapters may discover public cartridge entrypoints'
         [],
     );
     assert.deepEqual(
-        violations(
-            'resources/js/features/rooms/cartridges.ts',
-            "import.meta.glob('../../../../games/*/Party.tsx');",
-        ),
+        violations('resources/js/features/rooms/cartridges.ts', "import.meta.glob('../../../../games/*/Party.tsx');"),
         [],
     );
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/*.json');").length, 1);

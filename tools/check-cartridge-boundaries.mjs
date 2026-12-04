@@ -28,10 +28,7 @@ function cartridge(path) {
 }
 
 function privateAsset(path) {
-    return (
-        /(?:^|\/)server\//.test(path) ||
-        /(?:\.rs|\/party-[^/]+\.json|\.test\.[cm]?[jt]sx?)$/.test(path)
-    );
+    return /(?:^|\/)server\//.test(path) || /(?:\.rs|\/party-[^/]+\.json|\.test\.[cm]?[jt]sx?)$/.test(path);
 }
 
 export function violations(importer, content) {
