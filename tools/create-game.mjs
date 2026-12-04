@@ -1,4 +1,16 @@
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    constants,
+    copyFileSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -28,7 +40,9 @@ function wasmAdapter(names) {
     if (
         !Array.isArray(names) ||
         !names.length ||
-        names.some((name) => typeof name !== 'string' || !/^[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*$/.test(name) || name === 'then') ||
+        names.some(
+            (name) => typeof name !== 'string' || !/^[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*$/.test(name) || name === 'then',
+        ) ||
         new Set(names).size !== names.length
     ) {
         throw new Error('Provide unique snake_case WASM exports, excluding then');
@@ -66,7 +80,7 @@ function copySources(source, destination, topLevel = true) {
             mkdirSync(to);
             copySources(from, to, false);
         } else if (entry.isFile()) {
-            copyFileSync(from, to);
+            copyFileSync(from, to, constants.COPYFILE_EXCL);
         } else {
             throw new Error('Only regular files and directories are supported: ' + from);
         }
@@ -108,7 +122,7 @@ export function createCartridge({ root, id, source, dryRun = false }) {
         if (!dryRun) {
             mkdirSync(destination);
             try {
-                cpSync(stage, destination, { recursive: true, force: false, errorOnExist: true });
+                copySources(stage, destination, false);
             } catch (error) {
                 rmSync(destination, { recursive: true, force: true });
                 throw error;

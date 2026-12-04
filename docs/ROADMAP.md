@@ -16,7 +16,7 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | M-02 | Realtime room/event protocol | VERIFIED 8325fae; PR #6 merged and main CI passed; load/failure qualification pending | Actual private WS, authorization/revocation/reconnect, bounded queue, load and browser tests; remove replaced transport |
 | M-03 | Second party game + generic SDK | VERIFIED 4c072760; PR #7 merged; real browser switch, exact quiz score and private assets passed | Server-only trivia answers, multilingual IDs, round dispatch, two real consumers, no duplicate registry |
 | G-04 | First production 3D cartridge | VERIFIED d7ca8e4; PR #8 merged, Chromium keyboard/touch passed; physical-device gates pending | Engine selected by measured evidence, touch/keyboard, lazy load/teardown, real devices, bilingual |
-| EN-02 | Agent cartridge generator and harness discovery | ACTIVE; PR #9 cartridge-owned solo/party/asset harness discovery verified c58a5424; native rule discovery PR #11 active; factory and Number Trail consumer implemented on stacked branch, CI pending | Scoped build/test/list/verify, new game without editing central registry, negative fixtures |
+| EN-02 | Agent cartridge generator and harness discovery | ACTIVE; PR #9 cartridge-owned solo/party/asset harness discovery verified c58a5424; native rule discovery verified d6af909e and PR #11 merged; factory and Number Trail consumer PR #12 active, CI pending | Scoped build/test/list/verify, new game without editing central registry, negative fixtures |
 | I-01 | Global localization/content architecture | TODO | Separate locale/region, versioned content, reviewed Chinese/Tamil, pseudolocale/RTL |
 | UX-01 | Party Director/playlists, accessible adaptive controllers | TODO M-03 | Session length/player constraints, seamless transitions, real user testing |
 | D-01 | Family accounts/achievements/durable results | TODO | Privacy review, Postgres ownership/transactions, untrusted solo records isolated |
@@ -25,4 +25,4 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | B-01 | Parent entitlements/payment/monetization | TODO D-01/O-01 | Server prices, signed idempotent webhook, legal review, no child targeting |
 | Q-01 | Physical-device, human playtest, independent audit | TODO continuous | Low-end Android/iOS/desktop/TV reference matrix, accessibility, safety, performance |
 
-Current immediate order: complete PR #11 native discovery verification, then factory/Number Trail, multiplayer production hardening and physical-device qualification. Future priorities may be changed by user; update this ledger rather than silently changing scope.
+Current immediate order: complete PR #12 factory/Number Trail verification, multiplayer production hardening and physical-device qualification. Future priorities may be changed by user; update this ledger rather than silently changing scope.

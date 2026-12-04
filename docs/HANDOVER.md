@@ -16,6 +16,7 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 | [#8 Treasure Island](https://github.com/AIArmada/games/pull/8) | 4d22cbd291adb8589d00dabb2c47655a8f25edac | d7ca8e4, CI 47397892686 passed |
 | [#9 typed manifests and discovered harness](https://github.com/AIArmada/games/pull/9) | b75f2263d242eec2f25487802723e3af58ebe8b0 | c58a5424, CI [47399750688](https://github.com/AIArmada/games/actions/runs/47399750688) both jobs passed |
 | [#10 browser ownership](https://github.com/AIArmada/games/pull/10) | 6d071b4c1d813e6709b183988a3ff71cd7efcf74 | 2de64ab2, CI [47401338602](https://github.com/AIArmada/games/actions/runs/47401338602) both jobs passed |
+| [#11 native discovery](https://github.com/AIArmada/games/pull/11) | 1c8f00ea18bd9d63e73357114ba2538513ea58d1 | d6af909e, CI [47401950665](https://github.com/AIArmada/games/actions/runs/47401950665) both jobs passed |
 
 Main has native Reverb/Echo, private per-admission invalidations, signed auth, shared Redis two-process integration and no recurring room polling. CI verifies exact installed v0.2.0 docs. Framework CORS and supported capabilities retained, user/session UUIDv7 baseline. Engine comparison favors Three.js for first browser 3D workload (see decisions); no production certification.
 
@@ -34,16 +35,16 @@ Main has native Reverb/Echo, private per-admission invalidations, signed auth, s
 
 ## EN-02 native test discovery follow-up
 
-Branch feature/discovered-native-cartridge-tests is stacked on PR #10 exact head 2de64ab2cb42df5496ec7ea800e3af58ebe8b0. CI 47401338602 frontend passed at that predecessor; full browser job pending when this branch was created. Build-time manifest discovery now generates native rule test modules, replacing the four one-line per-game test wrappers. The catalog HTTP test iterates every discovered game. Existing rule and browser tests are unchanged. No new dependencies or framework API changes; the HTTP test uses the existing Application.get and Inertia assertion pattern. Local Cargo unavailable; full CI required. Merge #10 first, retarget follow-up to main, then verify exact combined CI. Generator remains a separate next task.
+Branch feature/discovered-native-cartridge-tests is stacked on PR #10 exact head 2de64ab2cb42df5496ec7ea800e3af58ebe8b0. CI 47401338602 frontend passed at that predecessor; full browser job pending when this branch was created. Build-time manifest discovery now generates native rule test modules, replacing the four one-line per-game test wrappers. The catalog HTTP test iterates every discovered game. Existing rule and browser tests are unchanged. No new dependencies or framework API changes; the HTTP test uses the existing Application.get and Inertia assertion pattern. Combined CI 47401950665 passed at d6af909e; merged into main 1c8f00ea. Generator remains a separate next task.
 
 ## EN-02 factory and Number Trail
 
-Branch feature/cartridge-factory-number-trail is stacked on PR #11 exact head d6af909ef33aa5d6b56346aae6a8b1d0a791dfb5 to preserve CI. Implements a complete-source cartridge generator with dry-run, generated manifest and WASM adapter, staged preflight, no overwrite and no catalog placeholders. Factory tests reconstruct the actual fifth solo game Number Trail in a temporary directory and compare generated files. Number Trail owns pure Rust sequence/mistake rules, WASM tests, bilingual DOM UI, original SVG and real keyboard/touch/mobile browser journey. No new dependency versions. Local complete Rust build unavailable; factory, native/WASM and real browser checks must pass before merge. Retarget to main after PR #11 is verified and merged.
+[PR #12](https://github.com/AIArmada/games/pull/12), feature/cartridge-factory-number-trail, targets main 1c8f00ea after #11 merged. Implements a complete-source cartridge generator with dry-run, generated manifest and WASM adapter, staged preflight, no overwrite and no catalog placeholders. Factory tests reconstruct the actual fifth solo game Number Trail in a temporary directory and compare generated files. Number Trail owns pure Rust sequence/mistake rules, WASM tests, bilingual DOM UI, original SVG and real keyboard/touch/mobile browser journey. No new dependency versions. Local complete Rust build unavailable; factory, native/WASM and real browser checks must pass before merge. Initial run [47403089049](https://github.com/AIArmada/games/actions/runs/47403089049) at 3acd076f passed ownership and two negative factory groups; positive regeneration failed because Node 24 rejects cpSync into a reserved directory with errorOnExist, unlike the local Node 22 probe. Fixed structurally using exclusive per-file copies into the newly reserved directory, preserving overwrite protection and cleanup. Full CI pending.
 
 ## Resume order
 
-1. Verify and merge PR #11 native test discovery and generic route coverage, then retarget the factory branch to main.
-2. Verify the factory and Number Trail with full CI and actual browser journeys; qualify Treasure Island on physical devices.
+1. Verify and merge PR #12 factory and Number Trail with full CI and actual browser journeys.
+2. Continue the roadmap and qualify Treasure Island on physical devices; qualify Treasure Island on physical devices.
 3. M-01 credential/abuse hardening and M-02 load/failure recovery remain.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 
