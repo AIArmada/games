@@ -1,9 +1,9 @@
 {
     "id": "brain-battle",
     "version": "0.1.0",
-    "modes": ["solo"],
+    "modes": ["solo", "party"],
     "minPlayers": 1,
-    "maxPlayers": 1,
+    "maxPlayers": 8,
     "runtime": "rust-wasm",
     "renderer": "dom",
     "inputs": ["pointer", "keyboard", "touch"],

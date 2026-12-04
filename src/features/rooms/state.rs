@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::fast_tap::{PartyRound, RoundView, TOTAL_DURATION_MS};
+use super::rounds::{PartyRound, RoundView};
 
 const MAX_PLAYERS: usize = 8;
 const MAX_PENDING: usize = 8;
@@ -219,9 +219,10 @@ impl Room {
         }
     }
 
-    pub fn start_round(&mut self, id: String, now: i64) -> Result<(), ()> {
+    pub fn start_round(&mut self, game: &str, id: String, now: i64, seed: u32) -> Result<(), ()> {
+        let duration = PartyRound::duration(game).ok_or(())?;
         if self.round.as_ref().is_some_and(|round| round.active(now))
-            || now + TOTAL_DURATION_MS >= self.expires_at * 1_000
+            || now + duration >= self.expires_at * 1_000
         {
             return Err(());
         }
@@ -236,12 +237,12 @@ impl Room {
             return Err(());
         }
 
-        self.round = Some(PartyRound::new(id, now, players));
+        self.round = Some(PartyRound::new(game, id, now, players, seed).ok_or(())?);
         self.revision += 1;
         Ok(())
     }
 
-    pub fn tap(&mut self, role: Role, id: &str, sequence: u32, now: i64) -> bool {
+    pub fn input(&mut self, role: Role, id: &str, sequence: u32, value: u32, now: i64) -> bool {
         let Role::Player(index) = role else {
             return false;
         };
@@ -253,7 +254,7 @@ impl Room {
         let accepted = self
             .round
             .as_mut()
-            .is_some_and(|round| round.tap(id, &player.id, sequence, now));
+            .is_some_and(|round| round.input(id, &player.id, sequence, value, now));
         if accepted {
             self.revision += 1;
         }
@@ -313,7 +314,10 @@ impl Room {
             round: if name == "pending" {
                 None
             } else {
-                self.round.as_ref().map(PartyRound::view)
+                self.round.as_ref().map(|round| round.view(now, match role {
+                    Role::Host => None,
+                    Role::Player(index) => Some(self.players[index].id.as_str()),
+                }))
             },
             server_now_ms: now,
         }
@@ -359,26 +363,26 @@ mod tests {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 100);
         let guest = token('g');
         let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
-        assert!(room.start_round("first".into(), 0).is_err());
-        assert!(!room.tap(role, "first", 1, 4_000));
+        assert!(room.start_round("fast-tap", "first".into(), 0, 0).is_err());
+        assert!(!room.input(role, "first", 1, 0, 4_000));
         room.approve("one").unwrap();
-        room.start_round("first".into(), 0).unwrap();
-        assert!(room.start_round("second".into(), 1_000).is_err());
-        assert!(!room.tap(Role::Host, "first", 1, 3_000));
-        assert!(!room.tap(role, "first", 1, 2_999));
-        assert!(room.tap(role, "first", 1, 3_000));
-        assert!(!room.tap(role, "first", 1, 3_100));
+        room.start_round("fast-tap", "first".into(), 0, 0).unwrap();
+        assert!(room.start_round("fast-tap", "second".into(), 1_000, 0).is_err());
+        assert!(!room.input(Role::Host, "first", 1, 0, 3_000));
+        assert!(!room.input(role, "first", 1, 0, 2_999));
+        assert!(room.input(role, "first", 1, 0, 3_000));
+        assert!(!room.input(role, "first", 1, 0, 3_100));
         let pending = room.join("two".into(), "PAIR02".into(), &token('j')).unwrap();
         assert!(room.snapshot(pending, 4_000).round.is_none());
         room.approve("two").unwrap();
-        assert!(!room.tap(pending, "first", 1, 4_000));
-        assert!(!room.tap(role, "first", 2, 13_000));
-        room.start_round("second".into(), 13_000).unwrap();
-        assert!(!room.tap(role, "first", 2, 16_000));
-        assert!(room.tap(role, "second", 1, 16_000));
+        assert!(!room.input(pending, "first", 1, 0, 4_000));
+        assert!(!room.input(role, "first", 2, 0, 13_000));
+        room.start_round("fast-tap", "second".into(), 13_000, 0).unwrap();
+        assert!(!room.input(role, "first", 2, 0, 16_000));
+        assert!(room.input(role, "second", 1, 0, 16_000));
         room.remove("one").unwrap();
         assert!(room.role(&guest).is_none());
-        assert!(room.start_round("late".into(), 90_000).is_err());
+        assert!(room.start_round("fast-tap", "late".into(), 90_000, 0).is_err());
     }
 
     #[test]

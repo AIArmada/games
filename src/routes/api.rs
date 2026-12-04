@@ -41,11 +41,11 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(60).bucket("room-manage"));
 
         route
-            .post("/rooms/{code}/rounds", rooms::start_round)
+            .post("/rooms/{code}/rounds/{game}", rooms::start_round)
             .middleware(Throttle::per_minute(60).bucket("room-manage"));
         route
-            .post("/rooms/{code}/rounds/{id}/taps/{sequence}", rooms::tap)
-            .middleware(Throttle::per_minute(2_400).bucket("room-tap"));
+            .post("/rooms/{code}/rounds/{id}/inputs/{sequence}/{value}", rooms::input)
+            .middleware(Throttle::per_minute(2_400).bucket("room-input"));
     });
 
     route.fallback(async || laravel::abort(404));
