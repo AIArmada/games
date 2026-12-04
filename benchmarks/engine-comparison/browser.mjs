@@ -12,14 +12,17 @@ page.on('pageerror', (error) => errors.push(error.message));
 try {
     const started = performance.now();
     await page.goto('http://127.0.0.1:8010');
-    await page.waitForFunction(() => document.querySelector('#status')?.textContent === '0 / 4', {
-    }, { timeout: 120000 });
+    await page.waitForFunction(
+        () => document.querySelector('#status')?.textContent === '0 / 4',
+        {},
+        { timeout: 120000 },
+    );
     const startupMs = performance.now() - started;
     await page.locator('#arena').click();
-    const status = page.locator('#status');
     const waitPosition = async (axis, value) => {
         await page.waitForFunction(
-            ({ axis, value }) => Math.abs(Number(document.querySelector('#status')?.getAttribute('data-' + axis)) - value) < 0.25,
+            ({ axis, value }) =>
+                Math.abs(Number(document.querySelector('#status')?.getAttribute('data-' + axis)) - value) < 0.25,
             { axis, value },
             { timeout: 20000 },
         );
@@ -41,17 +44,20 @@ try {
     await page.screenshot({ path: output + '/bevy-completed.png', fullPage: true });
     await page.keyboard.press('r');
     await page.waitForFunction(() => document.querySelector('#status')?.textContent === '0 / 4');
-    const frames = await page.evaluate(() => new Promise((resolve) => {
-        const times = [];
-        let previous = performance.now();
-        function frame(now) {
-            times.push(now - previous);
-            previous = now;
-            if (times.length === 180) resolve(times);
-            else requestAnimationFrame(frame);
-        }
-        requestAnimationFrame(frame);
-    }));
+    const frames = await page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                const times = [];
+                let previous = performance.now();
+                function frame(now) {
+                    times.push(now - previous);
+                    previous = now;
+                    if (times.length === 180) resolve(times);
+                    else requestAnimationFrame(frame);
+                }
+                requestAnimationFrame(frame);
+            }),
+    );
     const ordered = [...frames].sort((a, b) => a - b);
     const metrics = {
         startupMs,
