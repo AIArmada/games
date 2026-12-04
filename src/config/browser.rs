@@ -27,7 +27,9 @@ impl BrowserRealtime {
         let host = if let Ok(ip) = address.parse::<Ipv6Addr>() {
             format!("[{ip}]")
         } else if !host.is_empty()
-            && host.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+            && host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
         {
             host.to_owned()
         } else {
