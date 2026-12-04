@@ -10,7 +10,7 @@
 - Native Rust rule tests, HTTP route tests and cartridge-owned Node WASM contract tests wired into CI. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for all three solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
-- Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and native Reverb/Echo admission notifications in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.
+- Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and native Reverb/Echo admission notifications merged in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.
 - Fast Tap party round: host starts a three-second countdown and ten-second challenge; server computes scores from validated receipt times and per-player sequences using the same Rust rules as solo play. Phones send individual input commands, never scores. Room snapshots include a server clock and sorted scores.
 - Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
@@ -18,9 +18,11 @@
 - Foundation main CI at 2224537 passed, including host/phone party journey. See [handover](../HANDOVER.md) for exact evidence.
 - Independent Bevy 0.20.1 WebGL2 collect-challenge pilot and isolated benchmark workflow added; rules, release WASM build and actual Chromium completion/restart passed at 2224537. Gzip size 10.46 MB, startup 837.2 ms, software-GPU animation-frame median 133.4 ms and p95 166.7 ms. Binaryen optimization passed at 87e26c5 (6,552,113 gzip bytes, 37.36% reduction; startup 919.5 ms, median 133.3 ms, p95 150 ms on CI software rendering). Exact Cargo.lock committed and locked CI passed. Both engines passed same-scene Chromium comparison at 384ea14: Three.js 431,155 estimated gzip bytes vs Bevy 6,692,851, startup 166 vs 941 ms, median frame 16.7 vs 133.3 ms on software GPU. Three.js is preferred first 3D candidate; physical-device verification pending. It is not in the production game catalog.
 
+- M-03 in PR #7: manifest-discovered party games, Fast Tap and timed server-authoritative Brain Battle, generic input/round routes, lazy UI, phase deadlines and private quiz answers; combined CI pending.
+
 ## Not implemented or certified
 
-- Production Reverb deployment/load certification, optimized high-frequency gameplay transport, additional multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
+- Production Reverb deployment/load certification, optimized high-frequency gameplay transport, further multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
 - Further games, game SDK stabilization, adaptive graphics, family records, regional content, billing and safety controls for online play.
 - Physical device benchmarks, independent review, human playtest and comprehensive enforcement/negative fixtures.
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.

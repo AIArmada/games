@@ -17,7 +17,15 @@ pub fn channels() -> laravel::broadcast::Channels {
 }
 
 pub async fn page() -> Page {
-    inertia::render("Party/Index", props! {})
+    let games: Vec<_> = crate::features::catalog::games()
+        .iter()
+        .filter(|game| {
+            game["modes"]
+                .as_array()
+                .is_some_and(|modes| modes.iter().any(|mode| mode == "party"))
+        })
+        .collect();
+    inertia::render("Party/Index", props! { games })
 }
 
 pub async fn create() -> laravel::Result<Json<Value>> {
@@ -58,16 +66,19 @@ async fn manage(code: &str, request: &Request, action: HostAction) -> laravel::R
     Ok(Json(json!(rooms::manage(code, token, action).await?)))
 }
 
-pub async fn start_round(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
-    manage(&code, &request, HostAction::StartRound).await
+pub async fn start_round(
+    Params((code, game)): Params<(String, String)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StartRound(game)).await
 }
 
-pub async fn tap(
-    Params((code, id, sequence)): Params<(String, String, u32)>,
+pub async fn input(
+    Params((code, id, sequence, value)): Params<(String, String, u32, u32)>,
     request: Request,
 ) -> laravel::Result<Json<Value>> {
     let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
-    Ok(Json(json!(rooms::tap(&code, token, &id, sequence).await?)))
+    Ok(Json(json!(rooms::input(&code, token, &id, sequence, value).await?)))
 }
 
 pub async fn leave(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {

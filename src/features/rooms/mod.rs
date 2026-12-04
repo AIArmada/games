@@ -1,7 +1,6 @@
-#[path = "../../../games/fast-tap/party.rs"]
-mod fast_tap;
 pub mod http;
 mod realtime;
+mod rounds;
 mod state;
 
 use laravel::cache;
@@ -131,7 +130,7 @@ enum HostAction {
     Remove(String),
     Lock(bool),
     Close,
-    StartRound,
+    StartRound(String),
 }
 
 async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
@@ -155,8 +154,13 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
                     room.remove(&id).map_err(|_| laravel::abort(404))?;
                 }
                 HostAction::Lock(value) => room.set_locked(value),
-                HostAction::StartRound => room
-                    .start_round(str::uuid7().to_string(), now_ms())
+                HostAction::StartRound(game) => room
+                    .start_round(
+                        &game,
+                        str::uuid7().to_string(),
+                        now_ms(),
+                        u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
+                    )
                     .map_err(|_| laravel::abort(409))?,
                 HostAction::Close => {
                     cache::forget(&key).await?;
@@ -173,14 +177,14 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
     Ok(snapshot)
 }
 
-async fn tap(code: &str, token: &str, id: &str, sequence: u32) -> laravel::Result<state::Snapshot> {
+async fn input(code: &str, token: &str, id: &str, sequence: u32, value: u32) -> laravel::Result<state::Snapshot> {
     let key = key(code)?;
     let (snapshot, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
             let role = room.role(token).ok_or_else(|| laravel::abort(404))?;
-            if !room.tap(role, id, sequence, now_ms()) {
+            if !room.input(role, id, sequence, value, now_ms()) {
                 return Err(laravel::abort(409));
             }
             save(&key, &room).await?;

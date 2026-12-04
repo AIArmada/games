@@ -5,9 +5,12 @@ export interface Credentials {
 }
 
 export interface PartyRound {
+    game: string;
     id: string;
     starts_at: number;
     ends_at: number;
+    next_refresh_at: number | null;
+    data: unknown;
     scores: { id: string; number: number; score: number; sequence: number }[];
 }
 

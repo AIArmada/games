@@ -3,6 +3,8 @@ mod rules;
 
 use serde::{Deserialize, Serialize};
 
+use super::{RoundView, Score};
+
 const COUNTDOWN_MS: i64 = 3_000;
 pub const TOTAL_DURATION_MS: i64 = COUNTDOWN_MS + rules::DURATION_MS as i64;
 const MAX_SEQUENCE: u32 = 1_000;
@@ -23,24 +25,8 @@ struct Participant {
     round: rules::Round,
 }
 
-#[derive(Serialize)]
-pub struct RoundView {
-    id: String,
-    starts_at: i64,
-    ends_at: i64,
-    scores: Vec<Score>,
-}
-
-#[derive(Serialize)]
-struct Score {
-    id: String,
-    number: u32,
-    score: u32,
-    sequence: u32,
-}
-
 impl PartyRound {
-    pub fn new(id: String, now: i64, players: Vec<(String, u32)>) -> Self {
+    pub fn new(id: String, now: i64, players: Vec<(String, u32)>, _seed: u32) -> Self {
         let starts_at = now + COUNTDOWN_MS;
 
         Self {
@@ -63,8 +49,8 @@ impl PartyRound {
         now < self.ends_at
     }
 
-    pub fn tap(&mut self, id: &str, player_id: &str, sequence: u32, now: i64) -> bool {
-        if id != self.id || now < self.starts_at || now >= self.ends_at || sequence > MAX_SEQUENCE {
+    pub fn input(&mut self, id: &str, player_id: &str, sequence: u32, value: u32, now: i64) -> bool {
+        if value != 0 || id != self.id || now < self.starts_at || now >= self.ends_at || sequence > MAX_SEQUENCE {
             return false;
         }
 
@@ -81,7 +67,7 @@ impl PartyRound {
         true
     }
 
-    pub fn view(&self) -> RoundView {
+    pub fn view(&self, game: &'static str, now: i64, _viewer: Option<&str>) -> RoundView {
         let mut scores: Vec<_> = self
             .players
             .iter()
@@ -95,10 +81,13 @@ impl PartyRound {
         scores.sort_by_key(|score| (std::cmp::Reverse(score.score), score.number));
 
         RoundView {
+            game,
             id: self.id.clone(),
             starts_at: self.starts_at,
             ends_at: self.ends_at,
             scores,
+            next_refresh_at: (now < self.ends_at).then_some(self.ends_at),
+            data: serde_json::Value::Null,
         }
     }
 }
@@ -109,20 +98,20 @@ mod tests {
 
     #[test]
     fn server_time_and_round_identity_control_scores() {
-        let mut round = PartyRound::new("round".into(), 1_000, vec![("a".into(), 1), ("b".into(), 2)]);
+        let mut round = PartyRound::new("round".into(), 1_000, vec![("a".into(), 1), ("b".into(), 2)], 0);
         assert!(round.active(13_999));
         assert!(!round.active(14_000));
-        assert!(!round.tap("round", "a", 1, 3_999));
-        assert!(!round.tap("old", "a", 1, 4_000));
-        assert!(!round.tap("round", "other", 1, 4_000));
-        assert!(round.tap("round", "a", 1, 4_000));
-        assert!(!round.tap("round", "a", 1, 4_100));
-        assert!(round.tap("round", "a", 2, 4_010));
-        assert!(round.tap("round", "b", 1, 4_020));
-        assert!(round.tap("round", "a", 3, 4_035));
-        assert!(!round.tap("round", "a", 1_001, 4_100));
-        assert!(!round.tap("round", "a", 4, 14_000));
-        let view = round.view();
+        assert!(!round.input("round", "a", 1, 0, 3_999));
+        assert!(!round.input("old", "a", 1, 0, 4_000));
+        assert!(!round.input("round", "other", 1, 0, 4_000));
+        assert!(round.input("round", "a", 1, 0, 4_000));
+        assert!(!round.input("round", "a", 1, 0, 4_100));
+        assert!(round.input("round", "a", 2, 0, 4_010));
+        assert!(round.input("round", "b", 1, 0, 4_020));
+        assert!(round.input("round", "a", 3, 0, 4_035));
+        assert!(!round.input("round", "a", 1_001, 0, 4_100));
+        assert!(!round.input("round", "a", 4, 0, 14_000));
+        let view = round.view("fast-tap", 14_000, None);
         assert_eq!(view.scores[0].id, "a");
         assert_eq!(view.scores[0].score, 2);
         assert_eq!(view.scores[1].score, 1);

@@ -25,6 +25,12 @@ npm run check
 npm run build
 ```
 
+## Party contract (M-03)
+
+A manifest declaring party mode must own party.rs and Party.tsx; build.rs validates presence and generates typed Rust dispatch from the same discovered manifests, using stable slug serialization. Browser discovers lazy party UI via Vite glob. The party page receives only eligible catalog manifests and uses the common PartyStage for host game selection and server clock. No manually maintained game registry.
+
+Server party.rs exposes PartyRound::new(id, now_ms, frozen_players, seed), TOTAL_DURATION_MS, active(now_ms), input(round_id, player_id, sequence, value, now_ms), and view(game, now_ms, viewer). View contains game slug, round identity, start/end times, next_refresh_at, scores and game-owned data; all inputs and private fields must be filtered by the cartridge. Use server-only content for competitive answers. The input value and sequence are interpreted by the selected game (Fast Tap value zero; Brain Battle question position and option). The room owns authorization, leases, revisions, credentials and Reverb. The browser PartyProps supplies room, locale, estimated server time and onInput; do not implement independent sockets or credentials. Use next_refresh_at only for meaningful server phase boundaries, not background polling.
+
 ## Future SDK (proposed, do not create unused abstractions)
 
 Versioned manifest with mode-specific device/player/input capabilities, locales/content packs, lifecycle init/start/pause/resume/finish/dispose, semantic action mapping, deterministic game clock, network/storage/assets/localization/audio/accessibility/results/entitlements, explicit sandbox permissions and performance budgets. Typed game-specific payloads, server-only logic excluded from browser. Native and WASM shared crates where real consumers exist. Independently loaded engines, optional quality settings WebGL2 baseline, WebGPU when tested, reduced-motion and accessible alternatives. Unsupported device states must be honest, not broken games. Active sessions pin the rules/content version for correctness; no indefinite compatibility code.
