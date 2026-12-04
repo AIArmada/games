@@ -29,6 +29,7 @@ test('rejects sibling cartridges, private platform internals and server assets',
         "import('@/features/rooms/client');",
         "import questions from './party-questions.json?raw';",
         "import rules from './party.rs?raw';",
+        "import './party-assets.test.mjs';",
         "new URL('./server/answers.json', import.meta.url);",
         "import.meta.glob('./**/*.json', { eager: true });",
         'import(variable);',
@@ -55,6 +56,9 @@ test('only approved platform adapters may discover public cartridge entrypoints'
         [],
     );
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/*.json');").length, 1);
+    assert.equal(violations(adapter, "import.meta.glob('../../../../**/*.json');").length, 1);
+    assert.equal(violations(adapter, "import.meta.glob('../../../../game?/*/*.json');").length, 1);
+    assert.deepEqual(violations('resources/js/app.tsx', "import.meta.glob('./pages/**/*.tsx');"), []);
     assert.equal(
         violations('resources/js/pages/Games/Play.tsx', "import.meta.glob('../../../../games/*/Game.tsx');").length,
         1,

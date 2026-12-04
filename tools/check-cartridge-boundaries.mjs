@@ -15,8 +15,8 @@ const discovery = new Map([
     ['resources/js/features/rooms/cartridges.ts', 'games/*/Party.tsx'],
 ]);
 
-function targetPath(importer, specifier) {
-    const path = specifier.split(/[?#]/, 1)[0];
+function targetPath(importer, specifier, glob = false) {
+    const path = glob ? specifier : specifier.split(/[?#]/, 1)[0];
     if (path.startsWith('@/')) return posix.normalize('resources/js/' + path.slice(2));
     if (path.startsWith('/')) return posix.normalize(path.slice(1));
     if (path.startsWith('.')) return posix.normalize(posix.join(posix.dirname(importer), path));
@@ -28,7 +28,10 @@ function cartridge(path) {
 }
 
 function privateAsset(path) {
-    return /(?:^|\/)server\//.test(path) || /(?:\.rs|\/party-[^/]+\.json)$/.test(path);
+    return (
+        /(?:^|\/)server\//.test(path) ||
+        /(?:\.rs|\/party-[^/]+\.json|\.test\.[cm]?[jt]sx?)$/.test(path)
+    );
 }
 
 export function violations(importer, content) {
@@ -47,12 +50,12 @@ export function violations(importer, content) {
             return;
         }
 
-        const target = targetPath(importer, specifier.text);
+        const target = targetPath(importer, specifier.text, glob);
         if (glob) {
-            if (target?.startsWith('games/') && discovery.get(importer) !== target) {
-                reject(node, 'Only the catalog adapters may discover cartridge entrypoints');
-            } else if (owner) {
+            if (owner) {
                 reject(node, 'Cartridges cannot use module globs');
+            } else if (!target?.startsWith('resources/js/') && discovery.get(importer) !== target) {
+                reject(node, 'Only the catalog adapters may discover cartridge entrypoints');
             }
             return;
         }
@@ -104,6 +107,7 @@ export function violations(importer, content) {
 function* browserSources(directory) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = posix.join(directory, entry.name);
+        if (entry.isSymbolicLink()) throw new Error('Browser source symlink is not supported: ' + path);
         if (entry.isDirectory()) {
             if (entry.name !== 'server') yield* browserSources(path);
         } else if (entry.isFile() && /\.[cm]?[jt]sx?$/.test(path) && !/\.test\.[cm]?[jt]sx?$/.test(path)) {
