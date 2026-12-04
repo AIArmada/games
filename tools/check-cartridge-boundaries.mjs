@@ -1,0 +1,129 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { posix } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const shared = new Set([
+    'resources/js/features/games/contracts',
+    'resources/js/features/games/loadWasm',
+    'resources/js/features/rooms/cartridges',
+]);
+
+const discovery = new Map([
+    ['resources/js/features/games/cartridges.ts', 'games/*/Game.tsx'],
+    ['resources/js/features/games/thumbnails.ts', 'games/*/thumbnail.svg'],
+    ['resources/js/features/rooms/cartridges.ts', 'games/*/Party.tsx'],
+]);
+
+function targetPath(importer, specifier, glob = false) {
+    const path = glob ? specifier : specifier.split(/[?#]/, 1)[0];
+    if (path.startsWith('@/')) return posix.normalize('resources/js/' + path.slice(2));
+    if (path.startsWith('/')) return posix.normalize(path.slice(1));
+    if (path.startsWith('.')) return posix.normalize(posix.join(posix.dirname(importer), path));
+    return null;
+}
+
+function cartridge(path) {
+    return path.match(/^games\/([^/]+)\//)?.[1];
+}
+
+function privateAsset(path) {
+    return /(?:^|\/)server\//.test(path) || /(?:\.rs|\/party-[^/]+\.json|\.test\.[cm]?[jt]sx?)$/.test(path);
+}
+
+export function violations(importer, content) {
+    const source = ts.createSourceFile(importer, content, ts.ScriptTarget.Latest, true);
+    const owner = cartridge(importer);
+    const errors = [];
+
+    function reject(node, reason) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+        errors.push(importer + ':' + (line + 1) + ': ' + reason);
+    }
+
+    function inspect(node, specifier, glob = false) {
+        if (!specifier || !ts.isStringLiteralLike(specifier)) {
+            if (owner || glob) reject(node, 'Cartridge dependencies must be statically identifiable');
+            return;
+        }
+
+        const target = targetPath(importer, specifier.text, glob);
+        if (glob) {
+            if (owner) {
+                reject(node, 'Cartridges cannot use module globs');
+            } else if (!target?.startsWith('resources/js/') && discovery.get(importer) !== target) {
+                reject(node, 'Only the catalog adapters may discover cartridge entrypoints');
+            }
+            return;
+        }
+
+        if (!target) return;
+        const targetOwner = cartridge(target);
+        if (targetOwner && privateAsset(target)) {
+            reject(node, 'Server-only cartridge source cannot enter the browser: ' + target);
+        } else if (owner && targetOwner === owner) {
+            return;
+        } else if (owner && !shared.has(target.replace(/\.tsx?$/, ''))) {
+            reject(node, 'Cartridge may only import its own files or public platform contracts: ' + target);
+        } else if (!owner && targetOwner) {
+            reject(node, 'Platform must discover cartridges through their entrypoint adapters: ' + target);
+        }
+    }
+
+    function visit(node) {
+        if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+            if (node.moduleSpecifier) inspect(node, node.moduleSpecifier);
+        } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+            inspect(node, node.argument.literal);
+        } else if (ts.isCallExpression(node)) {
+            const expression = node.expression.getText(source);
+            if (node.expression.kind === ts.SyntaxKind.ImportKeyword || expression === 'require') {
+                inspect(node, node.arguments[0]);
+            } else if (expression === 'import.meta.glob') {
+                const pattern = node.arguments[0];
+                if (pattern && ts.isArrayLiteralExpression(pattern)) {
+                    for (const element of pattern.elements) inspect(node, element, true);
+                } else {
+                    inspect(node, pattern, true);
+                }
+            }
+        } else if (
+            ts.isNewExpression(node) &&
+            node.expression.getText(source) === 'URL' &&
+            node.arguments?.[1]?.getText(source) === 'import.meta.url'
+        ) {
+            inspect(node, node.arguments[0]);
+        }
+        ts.forEachChild(node, visit);
+    }
+
+    visit(source);
+    return errors;
+}
+
+function* browserSources(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = posix.join(directory, entry.name);
+        if (entry.isSymbolicLink()) throw new Error('Browser source symlink is not supported: ' + path);
+        if (entry.isDirectory()) {
+            if (entry.name !== 'server') yield* browserSources(path);
+        } else if (entry.isFile() && /\.[cm]?[jt]sx?$/.test(path) && !/\.test\.[cm]?[jt]sx?$/.test(path)) {
+            yield path;
+        }
+    }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+    const errors = [];
+    for (const directory of ['games', 'resources/js']) {
+        for (const path of browserSources(directory)) {
+            errors.push(...violations(path, readFileSync(path, 'utf8')));
+        }
+    }
+    if (errors.length) {
+        console.error(errors.join('\n'));
+        process.exitCode = 1;
+    } else {
+        console.log('Verified browser cartridge import ownership');
+    }
+}

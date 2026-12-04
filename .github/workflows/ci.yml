@@ -176,6 +176,9 @@ jobs:
               with:
                   targets: wasm32-unknown-unknown
 
+            - name: Verify cartridge import ownership
+              run: npm run games:boundaries
+
             - name: Build and test game WASM
               run: npm run games:test
 
