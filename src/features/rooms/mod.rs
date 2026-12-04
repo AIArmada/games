@@ -1,6 +1,7 @@
 #[path = "../../../games/fast-tap/party.rs"]
 mod fast_tap;
 pub mod http;
+mod realtime;
 mod state;
 
 use laravel::cache;
@@ -71,7 +72,7 @@ async fn create() -> laravel::Result<Admission> {
         let admission = cache::lock(&format!("{key}:lock"), 30.seconds())?
             .block(2.seconds())
             .get(async || {
-                let room = Room::new(code.clone(), &token, now() + MAX_ROOM_AGE);
+                let room = Room::new(code.clone(), str::uuid7().to_string(), &token, now() + MAX_ROOM_AGE);
                 if cache::add(&key, &room, MAX_ROOM_AGE.seconds()).await? {
                     return Ok(Some(Admission {
                         code: code.clone(),
@@ -92,7 +93,7 @@ async fn create() -> laravel::Result<Admission> {
 
 async fn join(code: &str) -> laravel::Result<Admission> {
     let key = key(code)?;
-    cache::lock(&format!("{key}:lock"), 30.seconds())?
+    let (admission, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
@@ -105,13 +106,15 @@ async fn join(code: &str) -> laravel::Result<Admission> {
             let role = room.join(id, pair, &token).map_err(|_| laravel::abort(409))?;
             save(&key, &room).await?;
 
-            Ok(Admission {
+            Ok((Admission {
                 code: code.to_owned(),
                 token,
                 room: room.snapshot(role, now_ms()),
-            })
+            }, vec![room.channel(Role::Host)]))
         })
-        .await
+        .await?;
+    realtime::notify(channels).await;
+    Ok(admission)
 }
 
 async fn snapshot(code: &str, token: &str) -> laravel::Result<state::Snapshot> {
@@ -130,7 +133,7 @@ enum HostAction {
 
 async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
-    cache::lock(&format!("{key}:lock"), 30.seconds())?
+    let (snapshot, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
@@ -138,28 +141,38 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
                 return Err(laravel::abort(404));
             }
 
+            let mut channels = room.active_channels();
             match action {
-                HostAction::Approve(id) => room.approve(&id).map_err(|_| laravel::abort(409))?,
-                HostAction::Remove(id) => room.remove(&id).map_err(|_| laravel::abort(404))?,
+                HostAction::Approve(id) => {
+                    channels.extend(room.player_channel(&id));
+                    room.approve(&id).map_err(|_| laravel::abort(409))?;
+                }
+                HostAction::Remove(id) => {
+                    channels.extend(room.player_channel(&id));
+                    room.remove(&id).map_err(|_| laravel::abort(404))?;
+                }
                 HostAction::Lock(value) => room.set_locked(value),
                 HostAction::StartRound => room
                     .start_round(str::uuid7().to_string(), now_ms())
                     .map_err(|_| laravel::abort(409))?,
                 HostAction::Close => {
                     cache::forget(&key).await?;
-                    return Ok(None);
+                    return Ok((None, room.all_channels()));
                 }
             }
 
             save(&key, &room).await?;
-            Ok(Some(room.snapshot(Role::Host, now_ms())))
+            channels.extend(room.active_channels());
+            Ok((Some(room.snapshot(Role::Host, now_ms())), channels))
         })
-        .await
+        .await?;
+    realtime::notify(channels).await;
+    Ok(snapshot)
 }
 
 async fn tap(code: &str, token: &str, id: &str, sequence: u32) -> laravel::Result<state::Snapshot> {
     let key = key(code)?;
-    cache::lock(&format!("{key}:lock"), 30.seconds())?
+    let (snapshot, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
@@ -168,14 +181,16 @@ async fn tap(code: &str, token: &str, id: &str, sequence: u32) -> laravel::Resul
                 return Err(laravel::abort(409));
             }
             save(&key, &room).await?;
-            Ok(room.snapshot(role, now_ms()))
+            Ok((room.snapshot(role, now_ms()), room.active_channels()))
         })
-        .await
+        .await?;
+    realtime::notify(channels).await;
+    Ok(snapshot)
 }
 
 async fn leave(code: &str, token: &str) -> laravel::Result<()> {
     let key = key(code)?;
-    cache::lock(&format!("{key}:lock"), 30.seconds())?
+    let channels = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
@@ -183,13 +198,19 @@ async fn leave(code: &str, token: &str) -> laravel::Result<()> {
             match role {
                 Role::Host => {
                     cache::forget(&key).await?;
+                    Ok(room.all_channels())
                 }
                 Role::Player(_) => {
+                    let departed = room.channel(role);
                     room.leave(role).map_err(|_| laravel::abort(404))?;
                     save(&key, &room).await?;
+                    let mut channels = room.active_channels();
+                    channels.push(departed);
+                    Ok(channels)
                 }
             }
-            Ok(())
         })
-        .await
+        .await?;
+    realtime::notify(channels).await;
+    Ok(())
 }

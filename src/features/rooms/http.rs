@@ -12,6 +12,10 @@ pub async fn private_response(request: Request, next: Next) -> Response {
         .with_header("cache-control", "private, no-store")
 }
 
+pub fn channels() -> laravel::broadcast::Channels {
+    super::realtime::channels()
+}
+
 pub async fn page() -> Page {
     inertia::render("Party/Index", props! {})
 }
