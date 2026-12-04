@@ -6,6 +6,7 @@ use super::rounds::{PartyRound, RoundView};
 
 const MAX_PLAYERS: usize = 8;
 const MAX_PENDING: usize = 8;
+const PENDING_LIFETIME_MS: i64 = 300_000;
 
 #[derive(Serialize, Deserialize)]
 pub struct Room {
@@ -22,10 +23,34 @@ pub struct Room {
 #[derive(Serialize, Deserialize)]
 struct Player {
     id: String,
-    pair: String,
     credential: [u8; 32],
-    approved: bool,
-    number: u32,
+    admission: AdmissionState,
+}
+
+#[derive(Serialize, Deserialize)]
+enum AdmissionState {
+    Pending { pair: String, expires_at_ms: i64 },
+    Approved { number: u32 },
+}
+
+impl Player {
+    fn number(&self) -> Option<u32> {
+        match self.admission {
+            AdmissionState::Approved { number } => Some(number),
+            AdmissionState::Pending { .. } => None,
+        }
+    }
+
+    fn pending(&self, now: i64) -> Option<(&str, i64)> {
+        match &self.admission {
+            AdmissionState::Pending { pair, expires_at_ms } if now < *expires_at_ms => Some((pair, *expires_at_ms)),
+            _ => None,
+        }
+    }
+
+    fn authorized(&self, now: i64) -> bool {
+        self.number().is_some() || self.pending(now).is_some()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,6 +73,7 @@ pub struct Snapshot {
     pair: Option<String>,
     round: Option<RoundView>,
     server_now_ms: i64,
+    next_admission_expiry_at: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -84,8 +110,8 @@ impl Room {
         }
     }
 
-    pub fn role(&self, token: &str) -> Option<Role> {
-        if !valid_token(token) {
+    pub fn role(&self, token: &str, now: i64) -> Option<Role> {
+        if now >= self.expires_at * 1_000 || !valid_token(token) {
             return None;
         }
 
@@ -96,7 +122,7 @@ impl Room {
 
         self.players
             .iter()
-            .position(|player| bool::from(player.credential.ct_eq(&credential)))
+            .position(|player| player.authorized(now) && bool::from(player.credential.ct_eq(&credential)))
             .map(Role::Player)
     }
 
@@ -121,28 +147,48 @@ impl Room {
             self.players
                 .iter()
                 .enumerate()
-                .filter(|(_, player)| player.approved)
+                .filter(|(_, player)| player.number().is_some())
                 .map(|(index, _)| self.channel(Role::Player(index))),
         );
         channels
     }
 
-    pub fn all_channels(&self) -> Vec<String> {
+    pub fn all_channels(&self, now: i64) -> Vec<String> {
         let mut channels = vec![self.channel(Role::Host)];
-        channels.extend((0..self.players.len()).map(|index| self.channel(Role::Player(index))));
+        channels.extend(
+            self.players
+                .iter()
+                .enumerate()
+                .filter(|(_, player)| player.authorized(now))
+                .map(|(index, _)| self.channel(Role::Player(index))),
+        );
         channels
     }
 
-    pub fn pair_available(&self, pair: &str) -> bool {
+    pub fn pair_available(&self, pair: &str, now: i64) -> bool {
         !self
             .players
             .iter()
-            .any(|player| !player.approved && player.pair == pair)
+            .any(|player| player.pending(now).is_some_and(|(current, _)| current == pair))
     }
 
-    pub fn join(&mut self, id: String, pair: String, token: &str) -> Result<Role, ()> {
-        let pending = self.players.iter().filter(|player| !player.approved).count();
-        if self.locked
+    pub fn prune_expired_pending(&mut self, now: i64) {
+        let before = self.players.len();
+        self.players.retain(|player| player.authorized(now));
+        if self.players.len() != before {
+            self.revision += 1;
+        }
+    }
+
+    pub fn join(&mut self, id: String, pair: String, token: &str, now: i64) -> Result<Role, ()> {
+        self.prune_expired_pending(now);
+        let pending = self
+            .players
+            .iter()
+            .filter(|player| player.pending(now).is_some())
+            .count();
+        if now >= self.expires_at * 1_000
+            || self.locked
             || pending >= MAX_PENDING
             || self.players.len() - pending >= MAX_PLAYERS
             || id.is_empty()
@@ -151,44 +197,41 @@ impl Room {
             || !pair
                 .bytes()
                 .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
-            || !self.pair_available(&pair)
+            || !self.pair_available(&pair, now)
             || !valid_token(token)
-            || self.role(token).is_some()
+            || self.role(token, now).is_some()
         {
             return Err(());
         }
 
         self.players.push(Player {
             id,
-            pair,
             credential: digest(token),
-            approved: false,
-            number: 0,
+            admission: AdmissionState::Pending {
+                pair,
+                expires_at_ms: (now + PENDING_LIFETIME_MS).min(self.expires_at * 1_000),
+            },
         });
         self.revision += 1;
         Ok(Role::Player(self.players.len() - 1))
     }
 
-    pub fn approve(&mut self, id: &str) -> Result<(), ()> {
+    pub fn approve(&mut self, id: &str, now: i64) -> Result<(), ()> {
         let index = self.players.iter().position(|player| player.id == id).ok_or(())?;
-        if self.players[index].approved {
+        if now >= self.expires_at * 1_000 {
+            return Err(());
+        }
+        if self.players[index].number().is_some() {
             return Ok(());
         }
-
-        if self.players.iter().filter(|player| player.approved).count() >= MAX_PLAYERS {
+        if self.players[index].pending(now).is_none() {
             return Err(());
         }
 
         let number = (1..=MAX_PLAYERS as u32)
-            .find(|number| {
-                !self
-                    .players
-                    .iter()
-                    .any(|player| player.approved && player.number == *number)
-            })
+            .find(|number| !self.players.iter().any(|player| player.number() == Some(*number)))
             .ok_or(())?;
-        self.players[index].approved = true;
-        self.players[index].number = number;
+        self.players[index].admission = AdmissionState::Approved { number };
         self.revision += 1;
         Ok(())
     }
@@ -228,8 +271,7 @@ impl Room {
         let players: Vec<_> = self
             .players
             .iter()
-            .filter(|player| player.approved)
-            .map(|player| (player.id.clone(), player.number))
+            .filter_map(|player| player.number().map(|number| (player.id.clone(), number)))
             .collect();
         if players.is_empty() {
             return Err(());
@@ -245,7 +287,7 @@ impl Room {
             return false;
         };
         let player = &self.players[index];
-        if !player.approved {
+        if player.number().is_none() {
             return false;
         }
 
@@ -260,14 +302,26 @@ impl Room {
     }
 
     pub fn snapshot(&self, role: Role, now: i64) -> Snapshot {
-        let (name, own_id, pair) = match role {
-            Role::Host => ("host", None, None),
+        let (name, own_id, pair, next_admission_expiry_at) = match role {
+            Role::Host => (
+                "host",
+                None,
+                None,
+                self.players
+                    .iter()
+                    .filter_map(|player| player.pending(now).map(|(_, expiry)| expiry))
+                    .min(),
+            ),
             Role::Player(index) => {
                 let player = &self.players[index];
-                if player.approved {
-                    ("player", Some(player.id.clone()), None)
-                } else {
-                    ("pending", Some(player.id.clone()), Some(player.pair.clone()))
+                match &player.admission {
+                    AdmissionState::Pending { pair, expires_at_ms } => (
+                        "pending",
+                        Some(player.id.clone()),
+                        Some(pair.clone()),
+                        Some(*expires_at_ms),
+                    ),
+                    AdmissionState::Approved { .. } => ("player", Some(player.id.clone()), None, None),
                 }
             }
         };
@@ -277,10 +331,11 @@ impl Room {
         } else {
             self.players
                 .iter()
-                .filter(|player| player.approved)
-                .map(|player| PlayerView {
-                    id: player.id.clone(),
-                    number: player.number,
+                .filter_map(|player| {
+                    player.number().map(|number| PlayerView {
+                        id: player.id.clone(),
+                        number,
+                    })
                 })
                 .collect()
         };
@@ -288,10 +343,11 @@ impl Room {
         let pending = if role == Role::Host {
             self.players
                 .iter()
-                .filter(|player| !player.approved)
-                .map(|player| PendingView {
-                    id: player.id.clone(),
-                    pair: player.pair.clone(),
+                .filter_map(|player| {
+                    player.pending(now).map(|(pair, _)| PendingView {
+                        id: player.id.clone(),
+                        pair: pair.to_owned(),
+                    })
                 })
                 .collect()
         } else {
@@ -323,6 +379,7 @@ impl Room {
                 })
             },
             server_now_ms: now,
+            next_admission_expiry_at,
         }
     }
 }
@@ -340,15 +397,15 @@ mod tests {
         let host = token('h');
         let guest = token('g');
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &host, 10_000);
-        assert_eq!(room.role("PLAY"), None);
-        let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
+        assert_eq!(room.role("PLAY", 0), None);
+        let role = room.join("one".into(), "PAIR01".into(), &guest, 0).unwrap();
         let pending = room.snapshot(role, 0);
         assert_eq!(pending.role, "pending");
         assert!(pending.players.is_empty());
         assert!(pending.pending.is_empty());
         assert_eq!(pending.pair.as_deref(), Some("PAIR01"));
         assert_eq!(room.snapshot(Role::Host, 0).pending.len(), 1);
-        room.approve("one").unwrap();
+        room.approve("one", 0).unwrap();
         let approved = room.snapshot(role, 0);
         assert_eq!(approved.role, "player");
         assert_eq!(approved.players.len(), 1);
@@ -358,33 +415,33 @@ mod tests {
         assert!(!json.contains(&host));
         assert!(!json.contains(&guest));
         room.remove("one").unwrap();
-        assert_eq!(room.role(&guest), None);
+        assert_eq!(room.role(&guest, 0), None);
     }
 
     #[test]
     fn rounds_require_approved_players_and_reject_stale_or_unauthorized_input() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 100);
         let guest = token('g');
-        let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
+        let role = room.join("one".into(), "PAIR01".into(), &guest, 0).unwrap();
         assert!(room.start_round("fast-tap", "first".into(), 0, 0).is_err());
         assert!(!room.input(role, "first", 1, 0, 4_000));
-        room.approve("one").unwrap();
+        room.approve("one", 0).unwrap();
         room.start_round("fast-tap", "first".into(), 0, 0).unwrap();
         assert!(room.start_round("fast-tap", "second".into(), 1_000, 0).is_err());
         assert!(!room.input(Role::Host, "first", 1, 0, 3_000));
         assert!(!room.input(role, "first", 1, 0, 2_999));
         assert!(room.input(role, "first", 1, 0, 3_000));
         assert!(!room.input(role, "first", 1, 0, 3_100));
-        let pending = room.join("two".into(), "PAIR02".into(), &token('j')).unwrap();
+        let pending = room.join("two".into(), "PAIR02".into(), &token('j'), 0).unwrap();
         assert!(room.snapshot(pending, 4_000).round.is_none());
-        room.approve("two").unwrap();
+        room.approve("two", 0).unwrap();
         assert!(!room.input(pending, "first", 1, 0, 4_000));
         assert!(!room.input(role, "first", 2, 0, 13_000));
         room.start_round("fast-tap", "second".into(), 13_000, 0).unwrap();
         assert!(!room.input(role, "first", 2, 0, 16_000));
         assert!(room.input(role, "second", 1, 0, 16_000));
         room.remove("one").unwrap();
-        assert!(room.role(&guest).is_none());
+        assert!(room.role(&guest, 0).is_none());
         assert!(room.start_round("fast-tap", "late".into(), 90_000, 0).is_err());
     }
 
@@ -392,23 +449,72 @@ mod tests {
     fn locked_rooms_and_capacity_are_enforced() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('H'), 10_000);
         room.set_locked(true);
-        assert!(room.join("one".into(), "PAIR01".into(), &token('g')).is_err());
+        assert!(room.join("one".into(), "PAIR01".into(), &token('g'), 0).is_err());
         room.set_locked(false);
         for index in 0..MAX_PENDING {
             room.join(
                 index.to_string(),
                 format!("PAIR{index:02}"),
                 &token((b'a' + index as u8) as char),
+                0,
             )
             .unwrap();
         }
-        assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_err());
+        assert!(room.join("extra".into(), "PAIR99".into(), &token('z'), 0).is_err());
         for index in 0..MAX_PLAYERS {
-            room.approve(&index.to_string()).unwrap();
+            room.approve(&index.to_string(), 0).unwrap();
         }
-        assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_err());
+        assert!(room.join("extra".into(), "PAIR99".into(), &token('z'), 0).is_err());
         room.remove("0").unwrap();
-        assert!(room.join("extra".into(), "PAIR99".into(), &token('z')).is_ok());
+        assert!(room.join("extra".into(), "PAIR99".into(), &token('z'), 0).is_ok());
+    }
+
+    #[test]
+    fn pending_admissions_expire_without_expiring_approved_players() {
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 10_000);
+        let pending = room.join("one".into(), "PAIR01".into(), &token('g'), 0).unwrap();
+        let approved = room.join("two".into(), "PAIR02".into(), &token('j'), 0).unwrap();
+        room.approve("two", PENDING_LIFETIME_MS - 1).unwrap();
+
+        let before = PENDING_LIFETIME_MS - 1;
+        assert_eq!(room.role(&token('g'), before), Some(pending));
+        assert_eq!(
+            room.snapshot(Role::Host, before).next_admission_expiry_at,
+            Some(PENDING_LIFETIME_MS)
+        );
+        assert_eq!(
+            room.snapshot(pending, before).next_admission_expiry_at,
+            Some(PENDING_LIFETIME_MS)
+        );
+        assert!(room.snapshot(approved, before).next_admission_expiry_at.is_none());
+
+        let expiry = PENDING_LIFETIME_MS;
+        let channel = room.channel(pending);
+        assert!(room.role(&token('g'), expiry).is_none());
+        assert_eq!(room.snapshot(pending, expiry).role, "pending");
+        assert!(room.snapshot(pending, expiry).players.is_empty());
+        assert_eq!(room.role(&token('j'), expiry), Some(approved));
+        assert!(room.approve("one", expiry).is_err());
+        assert!(room.pair_available("PAIR01", expiry));
+        assert!(room.snapshot(Role::Host, expiry).pending.is_empty());
+        assert!(room.snapshot(Role::Host, expiry).next_admission_expiry_at.is_none());
+        assert!(!room.all_channels(expiry).contains(&channel));
+
+        room.join("three".into(), "PAIR01".into(), &token('k'), expiry).unwrap();
+        assert_eq!(room.players.len(), 2);
+        assert!(room.role(&token('g'), expiry).is_none());
+        assert!(room.role(&token('j'), expiry).is_some());
+        assert_eq!(room.snapshot(Role::Host, expiry).pending.len(), 1);
+    }
+
+    #[test]
+    fn pending_deadline_never_exceeds_room_lifetime() {
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 20);
+        let role = room.join("one".into(), "PAIR01".into(), &token('g'), 19_000).unwrap();
+        assert_eq!(room.snapshot(role, 19_000).next_admission_expiry_at, Some(20_000));
+        assert!(room.role(&token('g'), 20_000).is_none());
+        assert!(room.role(&token('h'), 20_000).is_none());
+        assert!(room.join("two".into(), "PAIR02".into(), &token('j'), 20_000).is_err());
     }
 
     #[test]
@@ -416,17 +522,17 @@ mod tests {
         let host = token('h');
         let guest = token('g');
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &host, 10_000);
-        let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
-        assert!(room.join("one".into(), "PAIR02".into(), &token('j')).is_err());
-        assert!(room.join("two".into(), "PAIR01".into(), &token('j')).is_err());
-        assert!(room.join("two".into(), "PAIR02".into(), &guest).is_err());
-        assert!(room.join("two".into(), "PAIR02".into(), &host).is_err());
-        assert!(room.join("two".into(), "PAIR02".into(), "bad").is_err());
-        assert!(room.join("two".into(), "bad".into(), &token('j')).is_err());
+        let role = room.join("one".into(), "PAIR01".into(), &guest, 0).unwrap();
+        assert!(room.join("one".into(), "PAIR02".into(), &token('j'), 0).is_err());
+        assert!(room.join("two".into(), "PAIR01".into(), &token('j'), 0).is_err());
+        assert!(room.join("two".into(), "PAIR02".into(), &guest, 0).is_err());
+        assert!(room.join("two".into(), "PAIR02".into(), &host, 0).is_err());
+        assert!(room.join("two".into(), "PAIR02".into(), "bad", 0).is_err());
+        assert!(room.join("two".into(), "bad".into(), &token('j'), 0).is_err());
         assert_eq!(room.snapshot(Role::Host, 0).pending.len(), 1);
         room.leave(role).unwrap();
-        assert!(room.role(&guest).is_none());
+        assert!(room.role(&guest, 0).is_none());
         assert!(room.snapshot(Role::Host, 0).pending.is_empty());
-        assert!(room.join("two".into(), "PAIR01".into(), &token('j')).is_ok());
+        assert!(room.join("two".into(), "PAIR01".into(), &token('j'), 0).is_ok());
     }
 }

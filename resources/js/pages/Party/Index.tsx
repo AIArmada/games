@@ -44,7 +44,6 @@ export default function Index({ games }: { games: GameManifest[] }) {
         let pending = false;
         let running = false;
         let timer: number | undefined;
-        let expiry: number | undefined;
 
         function active() {
             return !controller.signal.aborted && current === generation.current;
@@ -74,8 +73,6 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 if (!active()) return;
                 setRoom((previous) => newestSnapshot(previous, next));
                 setError(null);
-                window.clearTimeout(expiry);
-                expiry = window.setTimeout(invalidate, Math.max(0, next.expires_at * 1000 - next.server_now_ms + 200));
             } catch (failure) {
                 if (!active()) return;
                 if (failure instanceof RoomError && failure.status === 404) {
@@ -103,20 +100,23 @@ export default function Index({ games }: { games: GameManifest[] }) {
             invalidateRef.current = null;
             unsubscribe();
             window.clearTimeout(timer);
-            window.clearTimeout(expiry);
             setConnected(false);
         };
     }, [credentials, connectionAttempt]);
 
     useEffect(() => {
-        const boundary = room?.round?.next_refresh_at;
-        if (!room || boundary === null || boundary === undefined) return;
+        if (!room) return;
+        const boundary = Math.min(
+            room.expires_at * 1000,
+            room.next_admission_expiry_at ?? Infinity,
+            room.round?.next_refresh_at ?? Infinity,
+        );
         const timer = window.setTimeout(
             () => invalidateRef.current?.(),
-            Math.max(0, boundary - room.server_now_ms + 100),
+            Math.max(0, boundary - room.server_now_ms + 200),
         );
         return () => window.clearTimeout(timer);
-    }, [room?.round?.next_refresh_at, room?.server_now_ms]);
+    }, [room?.expires_at, room?.next_admission_expiry_at, room?.round?.next_refresh_at, room?.server_now_ms]);
 
     async function admit(path: string) {
         setBusy(true);

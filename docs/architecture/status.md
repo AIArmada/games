@@ -8,7 +8,7 @@
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
 - Brain Battle third solo cartridge, ten randomized bilingual questions, Rust/WASM rules, answer feedback and replay. Combined CI passed at 2788221, merged into main 6005c5f.
 - Native Rust rule tests are discovered from manifests into a single integration target; HTTP route tests cover every catalog entry. Cartridge-owned Node WASM contract tests are wired into CI. Native discovery verified on d6af909e, PR #11 merged. Build/test/list commands accept a game ID for targeted agent work.
-- Chromium browser smoke journeys for all four solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
+- Chromium browser smoke journeys for all five solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
 - Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and native Reverb/Echo admission notifications merged in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.
 - Fast Tap party round: host starts a three-second countdown and ten-second challenge; server computes scores from validated receipt times and per-player sequences using the same Rust rules as solo play. Phones send individual input commands, never scores. Room snapshots include a server clock and sorted scores.
@@ -23,7 +23,9 @@
 - G-04 merged in PR #8: Treasure Island solo 3D cartridge with Three.js 0.187.0, Rust/WASM authority, original procedural environment, keyboard/touch controls and pause/replay; combined CI 47397892686 passed. Physical device qualification remains.
 
 - EN-01 browser ownership gate merged in PR #10 after full CI 47401338602 passed. Static source checks complement the separate production private-asset scan; they are not a runtime sandbox.
-- Number Trail and the complete-source cartridge factory are implemented on their development branch; native/WASM/browser and factory verification pending. Five solo games only after the branch is verified and merged.
+- Number Trail and the complete-source cartridge factory merged in PR #12; combined CI 47403683605 passed at 8ce1365, including native/WASM/browser and factory verification. Five solo games.
+
+- M-01 follow-up adds time-limited pending requests, expired credential rejection and slot recovery; verification pending on its branch.
 
 ## Not implemented or certified
 

@@ -2,7 +2,7 @@ use laravel::broadcast::{Broadcast, Channel, Channels};
 use laravel::event::Event;
 use laravel::prelude::*;
 
-use super::{key, now, state::Room};
+use super::{key, now_ms, state::Room};
 
 #[derive(Event)]
 #[event(broadcast(immediately))]
@@ -43,10 +43,8 @@ async fn authorize(
     let Some(room): Option<Room> = laravel::cache::get(&key).await? else {
         return Ok(false);
     };
-    if room.expires_at <= now() {
-        return Ok(false);
-    }
+    let at = now_ms();
     Ok(room
-        .role(token)
+        .role(token, at)
         .is_some_and(|role| room.channel(role) == format!("rooms.{code}.{instance}.{admission}")))
 }

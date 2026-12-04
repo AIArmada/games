@@ -27,6 +27,7 @@ export interface Snapshot {
     pair: string | null;
     round: PartyRound | null;
     server_now_ms: number;
+    next_admission_expiry_at: number | null;
 }
 
 export interface Admission {

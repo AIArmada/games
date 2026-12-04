@@ -278,3 +278,74 @@ async fn party_dispatch_rejects_unsupported_games_and_invalid_quiz_inputs(app: A
         .assert_json_path("round.game", "fast-tap");
     app.post(&first).token(guest_token).await.assert_status(409);
 }
+
+#[laravel::test]
+async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = created.json();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let token = host["token"].as_str().unwrap();
+    let members = format!("{path}/members");
+
+    let joined = app.post(&members).await;
+    joined.assert_ok();
+    let approved = joined.json();
+    let approved_token = approved["token"].as_str().unwrap();
+    let approved_id = approved["room"]["own_id"].as_str().unwrap();
+    app.post(format!("{members}/{approved_id}/approval"))
+        .token(token)
+        .await
+        .assert_ok();
+
+    let mut pending = Vec::new();
+    for _ in 0..8 {
+        let joined = app.post(&members).await;
+        joined.assert_ok();
+        pending.push(joined.json());
+    }
+    app.post(&members).await.assert_status(409);
+    let expired = &pending[0];
+    let expired_token = expired["token"].as_str().unwrap();
+    let expired_id = expired["room"]["own_id"].as_str().unwrap();
+
+    app.travel(299.seconds());
+    app.get(&path)
+        .token(expired_token)
+        .await
+        .assert_ok()
+        .assert_json_path("role", "pending");
+    app.get(&path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("pending", 8);
+    app.travel(1.seconds());
+
+    app.get(&path).token(expired_token).await.assert_not_found();
+    app.post(format!("{members}/{expired_id}/approval"))
+        .token(token)
+        .await
+        .assert_status(409);
+    app.get(&path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("pending", 0)
+        .assert_json_count_at("players", 1);
+    app.get(&path)
+        .token(approved_token)
+        .await
+        .assert_ok()
+        .assert_json_path("role", "player");
+
+    let replacement = app.post(&members).await;
+    replacement.assert_ok().assert_json_path("room.role", "pending");
+    app.get(&path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("pending", 1);
+    app.get(&path).token(expired_token).await.assert_not_found();
+}
