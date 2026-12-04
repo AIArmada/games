@@ -4,7 +4,10 @@ import { join } from 'node:path';
 
 const bank = JSON.parse(readFileSync('games/brain-battle/party-questions.json', 'utf8'));
 const assets = readdirSync('public/build', { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-assert.ok(assets.some((entry) => entry.name.endsWith('.js')), 'Production assets were not built');
+assert.ok(
+    assets.some((entry) => entry.name.endsWith('.js')),
+    'Production assets were not built',
+);
 for (const asset of assets) {
     const path = join(asset.parentPath, asset.name);
     const bytes = readFileSync(path);

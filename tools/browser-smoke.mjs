@@ -6,7 +6,9 @@ const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
 const base = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
-const quizBank = JSON.parse(await readFile(new URL('../games/brain-battle/party-questions.json', import.meta.url), 'utf8'));
+const quizBank = JSON.parse(
+    await readFile(new URL('../games/brain-battle/party-questions.json', import.meta.url), 'utf8'),
+);
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch();
