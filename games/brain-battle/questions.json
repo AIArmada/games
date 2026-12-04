@@ -5,21 +5,11 @@
         "correct": 1,
         "en": {
             "question": "How many sides does a hexagon have?",
-            "options": [
-                "Five",
-                "Six",
-                "Seven",
-                "Eight"
-            ]
+            "options": ["Five", "Six", "Seven", "Eight"]
         },
         "ms": {
             "question": "Berapakah bilangan sisi heksagon?",
-            "options": [
-                "Lima",
-                "Enam",
-                "Tujuh",
-                "Lapan"
-            ]
+            "options": ["Lima", "Enam", "Tujuh", "Lapan"]
         }
     },
     {
@@ -28,21 +18,11 @@
         "correct": 1,
         "en": {
             "question": "Which planet is known as the Red Planet?",
-            "options": [
-                "Venus",
-                "Mars",
-                "Jupiter",
-                "Mercury"
-            ]
+            "options": ["Venus", "Mars", "Jupiter", "Mercury"]
         },
         "ms": {
             "question": "Planet manakah dikenali sebagai Planet Merah?",
-            "options": [
-                "Zuhrah",
-                "Marikh",
-                "Musytari",
-                "Utarid"
-            ]
+            "options": ["Zuhrah", "Marikh", "Musytari", "Utarid"]
         }
     },
     {
@@ -51,21 +31,11 @@
         "correct": 1,
         "en": {
             "question": "Which animal is the largest living land animal?",
-            "options": [
-                "Giraffe",
-                "African elephant",
-                "Hippopotamus",
-                "Rhinoceros"
-            ]
+            "options": ["Giraffe", "African elephant", "Hippopotamus", "Rhinoceros"]
         },
         "ms": {
             "question": "Haiwan manakah haiwan darat hidup yang terbesar?",
-            "options": [
-                "Zirafah",
-                "Gajah Afrika",
-                "Badak air",
-                "Badak sumbu"
-            ]
+            "options": ["Zirafah", "Gajah Afrika", "Badak air", "Badak sumbu"]
         }
     },
     {
@@ -74,21 +44,11 @@
         "correct": 3,
         "en": {
             "question": "Which ocean is the largest?",
-            "options": [
-                "Indian",
-                "Atlantic",
-                "Arctic",
-                "Pacific"
-            ]
+            "options": ["Indian", "Atlantic", "Arctic", "Pacific"]
         },
         "ms": {
             "question": "Lautan manakah yang terbesar?",
-            "options": [
-                "Hindi",
-                "Atlantik",
-                "Artik",
-                "Pasifik"
-            ]
+            "options": ["Hindi", "Atlantik", "Artik", "Pasifik"]
         }
     },
     {
@@ -97,21 +57,11 @@
         "correct": 2,
         "en": {
             "question": "How many minutes are in two hours?",
-            "options": [
-                "60",
-                "90",
-                "120",
-                "150"
-            ]
+            "options": ["60", "90", "120", "150"]
         },
         "ms": {
             "question": "Berapakah minit dalam dua jam?",
-            "options": [
-                "60",
-                "90",
-                "120",
-                "150"
-            ]
+            "options": ["60", "90", "120", "150"]
         }
     },
     {
@@ -120,21 +70,11 @@
         "correct": 2,
         "en": {
             "question": "Which instrument has black and white keys?",
-            "options": [
-                "Violin",
-                "Trumpet",
-                "Piano",
-                "Drum"
-            ]
+            "options": ["Violin", "Trumpet", "Piano", "Drum"]
         },
         "ms": {
             "question": "Alat muzik manakah mempunyai kekunci hitam dan putih?",
-            "options": [
-                "Biola",
-                "Trompet",
-                "Piano",
-                "Dram"
-            ]
+            "options": ["Biola", "Trompet", "Piano", "Dram"]
         }
     },
     {
@@ -143,21 +83,11 @@
         "correct": 0,
         "en": {
             "question": "What do caterpillars of butterflies become?",
-            "options": [
-                "Butterflies",
-                "Bees",
-                "Ants",
-                "Dragonflies"
-            ]
+            "options": ["Butterflies", "Bees", "Ants", "Dragonflies"]
         },
         "ms": {
             "question": "Ulat beluncas rama-rama berubah menjadi apa?",
-            "options": [
-                "Rama-rama",
-                "Lebah",
-                "Semut",
-                "Pepatung"
-            ]
+            "options": ["Rama-rama", "Lebah", "Semut", "Pepatung"]
         }
     },
     {
@@ -166,21 +96,11 @@
         "correct": 1,
         "en": {
             "question": "Which shape has three sides?",
-            "options": [
-                "Square",
-                "Triangle",
-                "Circle",
-                "Pentagon"
-            ]
+            "options": ["Square", "Triangle", "Circle", "Pentagon"]
         },
         "ms": {
             "question": "Bentuk manakah mempunyai tiga sisi?",
-            "options": [
-                "Segi empat sama",
-                "Segi tiga",
-                "Bulatan",
-                "Pentagon"
-            ]
+            "options": ["Segi empat sama", "Segi tiga", "Bulatan", "Pentagon"]
         }
     },
     {
@@ -189,21 +109,11 @@
         "correct": 2,
         "en": {
             "question": "What is Malaysia's national flower?",
-            "options": [
-                "Orchid",
-                "Rose",
-                "Hibiscus",
-                "Lotus"
-            ]
+            "options": ["Orchid", "Rose", "Hibiscus", "Lotus"]
         },
         "ms": {
             "question": "Apakah bunga kebangsaan Malaysia?",
-            "options": [
-                "Orkid",
-                "Mawar",
-                "Bunga raya",
-                "Teratai"
-            ]
+            "options": ["Orkid", "Mawar", "Bunga raya", "Teratai"]
         }
     },
     {
@@ -212,21 +122,11 @@
         "correct": 1,
         "en": {
             "question": "Which traditional game uses a board with small holes and seeds or marbles?",
-            "options": [
-                "Wau",
-                "Congkak",
-                "Sepak takraw",
-                "Batu seremban"
-            ]
+            "options": ["Wau", "Congkak", "Sepak takraw", "Batu seremban"]
         },
         "ms": {
             "question": "Permainan tradisional manakah menggunakan papan berlubang dan biji atau guli?",
-            "options": [
-                "Wau",
-                "Congkak",
-                "Sepak takraw",
-                "Batu seremban"
-            ]
+            "options": ["Wau", "Congkak", "Sepak takraw", "Batu seremban"]
         }
     },
     {
@@ -235,21 +135,11 @@
         "correct": 2,
         "en": {
             "question": "Which city is home to the Petronas Twin Towers?",
-            "options": [
-                "Kuching",
-                "Johor Bahru",
-                "Kuala Lumpur",
-                "Ipoh"
-            ]
+            "options": ["Kuching", "Johor Bahru", "Kuala Lumpur", "Ipoh"]
         },
         "ms": {
             "question": "Menara Berkembar Petronas terletak di bandar mana?",
-            "options": [
-                "Kuching",
-                "Johor Bahru",
-                "Kuala Lumpur",
-                "Ipoh"
-            ]
+            "options": ["Kuching", "Johor Bahru", "Kuala Lumpur", "Ipoh"]
         }
     },
     {
@@ -258,21 +148,11 @@
         "correct": 0,
         "en": {
             "question": "Which Malaysian state is home to Mount Kinabalu?",
-            "options": [
-                "Sabah",
-                "Perlis",
-                "Selangor",
-                "Melaka"
-            ]
+            "options": ["Sabah", "Perlis", "Selangor", "Melaka"]
         },
         "ms": {
             "question": "Gunung Kinabalu terletak di negeri mana?",
-            "options": [
-                "Sabah",
-                "Perlis",
-                "Selangor",
-                "Melaka"
-            ]
+            "options": ["Sabah", "Perlis", "Selangor", "Melaka"]
         }
     }
 ]

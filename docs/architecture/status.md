@@ -6,7 +6,6 @@
 - Catalog discovery at Cargo build time from games/*/game.json; lazy browser cartridge discovery via Vite glob.
 - Fast Tap solo game, Rust rules compiled to WASM, local-only personal record and English/Malay UI.
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
-- Brain Battle solo trivia cartridge: ten randomized questions from a bilingual global/Malaysia question bank, Rust/WASM scoring and replay. Content and browser checks are added; verification pending.
 - Native Rust rule tests, HTTP route tests and cartridge-owned Node WASM contract tests wired into CI. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for both games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
@@ -26,4 +25,4 @@
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.
 - Startup budget and device compatibility are not certified by a build or a WASM byte-size gate.
 
-Main CI at c314c79 passed; the separate Bevy build was still running when trivia work began. Next: verify trivia and the engine probe, then implement WebSocket transport and further game cartridges. QR rendering is implemented; scanning on physical devices is not yet verified.
+Next: obtain green CI and browser journey evidence for both cartridges and the private lobby; then implement WebSocket transport and further game cartridges. QR rendering is implemented; scanning on physical devices is not yet verified.

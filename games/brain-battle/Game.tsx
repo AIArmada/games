@@ -107,7 +107,12 @@ export default function Game({ locale }: GameProps) {
                         {copy.score}: <span data-testid="quiz-score">{state.score}</span>/{state.total}
                     </p>
                 </div>
-                <progress className="mt-4 h-3 w-full accent-[#ffcf67]" value={state.position} max={state.total} aria-label={copy.progress} />
+                <progress
+                    className="mt-4 h-3 w-full accent-[#ffcf67]"
+                    value={state.position}
+                    max={state.total}
+                    aria-label={copy.progress}
+                />
                 {state.finished ? (
                     <div className="py-10 text-center">
                         <h2 className="text-4xl font-black" role="status">
@@ -144,7 +149,9 @@ export default function Game({ locale }: GameProps) {
                         {selection !== null && (
                             <div className="mt-6 rounded-xl bg-white/10 p-4">
                                 <p role="status" className="font-bold">
-                                    {selection === item.correct ? copy.correct : copy.incorrect + ' ' + question.options[item.correct]}
+                                    {selection === item.correct
+                                        ? copy.correct
+                                        : copy.incorrect + ' ' + question.options[item.correct]}
                                 </p>
                                 <button
                                     type="button"
