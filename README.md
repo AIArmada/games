@@ -6,6 +6,8 @@ Global, family-friendly browser games. Malaysia is the first market, with Englis
 
 Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). The repository contains the full product, architecture, game, multiplayer, safety, verification, operations and agent handover documentation. No prior conversation is required.
 
+Official framework references: [Laravel Rust](https://laravel.com/rust), [installation](https://laravel.com/rust/docs/installation), [development](https://laravel.com/rust/docs/development). See [version-matched framework workflow](docs/engineering/laravel-rust.md) for the mandatory agent procedure.
+
 ## Local development
 
 Requires Rust 1.99+, Node supported by package.json, PostgreSQL and Laravel Rust CLI (or the equivalent Cargo commands).
