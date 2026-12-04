@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Treasure Island">
+  <defs><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#93e7e3"/><stop offset="1" stop-color="#229aa9"/></linearGradient></defs>
+  <path fill="url(#sea)" d="M0 0h640v360H0z"/>
+  <g fill="none" stroke="#d9faf0" stroke-width="4" opacity=".7"><path d="M35 78q45-15 90 0t90 0M430 70q45-15 90 0t90 0M45 296q45-15 90 0t90 0M440 300q45-15 90 0t90 0"/></g>
+  <ellipse cx="320" cy="211" rx="251" ry="116" fill="#1b8294" opacity=".5"/>
+  <ellipse cx="320" cy="193" rx="244" ry="109" fill="#fbd48e"/>
+  <ellipse cx="320" cy="177" rx="202" ry="83" fill="#75ba71"/>
+  <path d="M180 170q60-65 135-9t125 9" fill="none" stroke="#c3d88b" stroke-width="17" stroke-linecap="round"/>
+  <g transform="translate(170 114)"><path d="M0 65q-11-39 8-70" fill="none" stroke="#8e6242" stroke-width="13" stroke-linecap="round"/><path d="M7-8Q-36-34-58 6 0-7 7-8M7-8Q15-50 55-38 33-5 7-8M7-8Q68-19 73 21 36 1 7-8M7-8Q-23-54-51-31-17 3 7-8" fill="#247b5a"/></g>
+  <g transform="translate(460 121) scale(.9)"><path d="M0 65q-11-39 8-70" fill="none" stroke="#8e6242" stroke-width="13" stroke-linecap="round"/><path d="M7-8Q-36-34-58 6 0-7 7-8M7-8Q15-50 55-38 33-5 7-8M7-8Q68-19 73 21 36 1 7-8M7-8Q-23-54-51-31-17 3 7-8" fill="#247b5a"/></g>
+  <g fill="#ffdc65" stroke="#c58726" stroke-width="3"><path d="m261 136 17-22 17 22-17 27z"/><path d="m395 183 17-22 17 22-17 27z"/><path d="m220 222 17-22 17 22-17 27z"/></g>
+  <g transform="translate(320 204)"><ellipse cy="30" rx="21" ry="8" fill="#386e4a" opacity=".4"/><rect x="-14" y="-1" width="28" height="30" rx="10" fill="#236d9a"/><circle cy="-13" r="15" fill="#f3c293"/><ellipse cy="-23" rx="23" ry="8" fill="#f7db97"/><rect x="-12" y="-34" width="24" height="14" rx="6" fill="#edc478"/></g>
+</svg>

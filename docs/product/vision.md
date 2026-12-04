@@ -22,7 +22,7 @@ Game examples: globally familiar racing, puzzles, trivia, drawing, cooking and p
 
 ## Game portfolio
 
-Fast Tap (reaction), Memory Match (puzzle), Brain Battle (trivia, pending stacked PR), 3D collect challenge (benchmark only). Next candidates: Congkak, Turbo Kart, Kitchen Chaos, Treasure Island, drawing/guessing, tower physics, fishing, football, obstacle course, traditional regional games. Prioritize distinct reusable systems and actual fun. One small game every 1–3 days is an aspirational mature-factory cadence, not a guarantee; major 3D games need substantially more playtesting and art. Do not equate catalog count with quality.
+Fast Tap (reaction), Memory Match (puzzle), Brain Battle (solo and private party trivia, PR #7 merged), Treasure Island (first solo 3D candidate, PR #8), 3D collect challenge (isolated benchmark). Next candidates: Congkak, Turbo Kart, Kitchen Chaos, Treasure Island, drawing/guessing, tower physics, fishing, football, obstacle course, traditional regional games. Prioritize distinct reusable systems and actual fun. One small game every 1–3 days is an aspirational mature-factory cadence, not a guarantee; major 3D games need substantially more playtesting and art. Do not equate catalog count with quality.
 
 ## Business hypotheses and success metrics
 

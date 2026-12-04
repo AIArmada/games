@@ -8,15 +8,15 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | F-02 | Fast Tap solo and Memory Match | VERIFIED 2224537 | Native/WASM/browser, replay, localized |
 | F-03 | Private lobby, QR, host approval | VERIFIED 2224537 Chromium | Separate contexts, auth/closure, physical QR pending |
 | F-04 | Fast Tap party | VERIFIED 2224537 Chromium | Server score, sequence/deadline, replay, shared results |
-| EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | Typed build-time manifest and negative fixtures implemented in cartridge validation PR; CI pending; ownership and harness checks remain |
+| EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | PR #9 typed manifest and negative fixtures implemented; CI pending; import ownership gates remain |
 | E-01 | Bevy isolated probe | VERIFIED 2224537; lockfile verified 29b8e2e | Rules/build/browser completion and metrics passed; not production engine approval |
 | G-03 | Brain Battle solo | VERIFIED 2788221; merged into main 6005c5f | Native/WASM/TS/browser passed on combined revision |
 | E-02 | Optimize Bevy and compare Three.js | VERIFIED 4ab64df; merged PR #3; device qualification pending | Same scene and shared rules passed; Three.js 431 KB estimated gzip vs Bevy 6.69 MB, 166 vs 941 ms local startup; device/quality/memory and production selection pending |
 | M-01 | Credential/abuse hardening | ACTIVE; PR #4 merged, shared Redis and no-store verified | HttpOnly/rotation or reviewed design, CSP/no-store, origin/CSRF, rate limits, Redis concurrency tests |
 | M-02 | Realtime room/event protocol | VERIFIED 8325fae; PR #6 merged and main CI passed; load/failure qualification pending | Actual private WS, authorization/revocation/reconnect, bounded queue, load and browser tests; remove replaced transport |
-| M-03 | Second party game + generic SDK | ACTIVE PR #7; two party games implemented; CI pending | Server-only trivia answers, multilingual IDs, round dispatch, two real consumers, no duplicate registry |
-| G-04 | First production 3D cartridge | TODO; Three.js candidate on measured browser evidence | Engine selected by measured evidence, touch/keyboard, lazy load/teardown, real devices, bilingual |
-| EN-02 | Agent cartridge generator and harness discovery | TODO after two runtimes | Scoped build/test/list/verify, new game without editing central registry, negative fixtures |
+| M-03 | Second party game + generic SDK | VERIFIED 4c072760; PR #7 merged; real browser switch, exact quiz score and private assets passed | Server-only trivia answers, multilingual IDs, round dispatch, two real consumers, no duplicate registry |
+| G-04 | First production 3D cartridge | VERIFIED d7ca8e4; PR #8 merged, Chromium keyboard/touch passed; physical-device gates pending | Engine selected by measured evidence, touch/keyboard, lazy load/teardown, real devices, bilingual |
+| EN-02 | Agent cartridge generator and harness discovery | ACTIVE PR #9; cartridge-owned solo/party/asset harness discovery; CI pending; generator remains TODO | Scoped build/test/list/verify, new game without editing central registry, negative fixtures |
 | I-01 | Global localization/content architecture | TODO | Separate locale/region, versioned content, reviewed Chinese/Tamil, pseudolocale/RTL |
 | UX-01 | Party Director/playlists, accessible adaptive controllers | TODO M-03 | Session length/player constraints, seamless transitions, real user testing |
 | D-01 | Family accounts/achievements/durable results | TODO | Privacy review, Postgres ownership/transactions, untrusted solo records isolated |
@@ -25,4 +25,4 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | B-01 | Parent entitlements/payment/monetization | TODO D-01/O-01 | Server prices, signed idempotent webhook, legal review, no child targeting |
 | Q-01 | Physical-device, human playtest, independent audit | TODO continuous | Low-end Android/iOS/desktop/TV reference matrix, accessibility, safety, performance |
 
-Current immediate order: complete PR #7 and verify both party games, harden multiplayer, qualify physical devices and implement first production 3D with evidence-selected renderer; second party game and realtime remain priorities. Future priorities may be changed by user; update this ledger rather than silently changing scope.
+Current immediate order: complete PR #9 manifest/harness verification, then import boundaries/generator, multiplayer production hardening and physical-device qualification. Future priorities may be changed by user; update this ledger rather than silently changing scope.

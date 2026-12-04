@@ -11,7 +11,9 @@ const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
 const selected = cartridges(process.argv[2]);
 await mkdir(output, { recursive: true });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 const errors = [];
@@ -111,18 +113,33 @@ try {
         assert.ok(partyGames.length > 0);
         let previousRound;
         async function startGame(manifest) {
-            const response = page.waitForResponse(
-                (response) =>
-                    response.request().method() === 'POST' &&
-                    response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
-            );
-            await page.getByRole('button', { name: 'Start ' + manifest.translations.en.title, exact: true }).click();
-            const started = await response;
+            const [started, observed] = await Promise.all([
+                page.waitForResponse(
+                    (response) =>
+                        response.request().method() === 'POST' &&
+                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
+                ),
+                guest.waitForResponse(async (response) => {
+                    if (
+                        response.request().method() !== 'GET' ||
+                        !response.url().endsWith('/api/rooms/' + roomCode) ||
+                        !response.ok()
+                    ) {
+                        return false;
+                    }
+                    const snapshot = await response.json();
+                    return snapshot.round?.game === manifest.id && snapshot.round.id !== previousRound;
+                }),
+                page.getByRole('button', { name: 'Start ' + manifest.translations.en.title, exact: true }).click(),
+            ]);
             assert.ok(started.ok());
             const snapshot = await started.json();
             assert.equal(snapshot.round.game, manifest.id);
             assert.notEqual(snapshot.round.id, previousRound);
             assert.ok(snapshot.round.scores.length > 0 && snapshot.round.scores.every((score) => score.score === 0));
+            const playerSnapshot = await observed.json();
+            assert.equal(playerSnapshot.round.id, snapshot.round.id);
+            assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
             previousRound = snapshot.round.id;
         }
 
