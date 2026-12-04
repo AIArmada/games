@@ -243,7 +243,11 @@ impl Room {
             pending,
             own_id,
             pair,
-            round: if name == "pending" { None } else { self.round.as_ref().map(PartyRound::view) },
+            round: if name == "pending" {
+                None
+            } else {
+                self.round.as_ref().map(PartyRound::view)
+            },
             server_now_ms: now,
         }
     }

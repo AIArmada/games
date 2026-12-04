@@ -96,7 +96,8 @@ export default function Party({ room, locale, busy, onStart, onTap }: Props) {
                             type="button"
                             onClick={() => void tap()}
                             onKeyDown={(event) => {
-                                if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+                                if (event.repeat && (event.key === ' ' || event.key === 'Enter'))
+                                    event.preventDefault();
                             }}
                             className="mx-auto size-44 touch-manipulation rounded-full bg-[#ffcf67] text-4xl font-black text-[#174b45] focus-visible:outline-4 focus-visible:outline-white"
                         >

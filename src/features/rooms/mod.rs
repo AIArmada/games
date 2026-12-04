@@ -1,7 +1,7 @@
-pub mod http;
-mod state;
 #[path = "../../../games/fast-tap/party.rs"]
 mod fast_tap;
+pub mod http;
+mod state;
 
 use laravel::cache;
 use laravel::prelude::*;
