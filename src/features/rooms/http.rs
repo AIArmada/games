@@ -17,9 +17,14 @@ pub fn channels() -> laravel::broadcast::Channels {
 }
 
 pub async fn page() -> Page {
-    let games: Vec<_> = crate::features::catalog::games().iter().filter(|game| {
-        game["modes"].as_array().is_some_and(|modes| modes.iter().any(|mode| mode == "party"))
-    }).collect();
+    let games: Vec<_> = crate::features::catalog::games()
+        .iter()
+        .filter(|game| {
+            game["modes"]
+                .as_array()
+                .is_some_and(|modes| modes.iter().any(|mode| mode == "party"))
+        })
+        .collect();
     inertia::render("Party/Index", props! { games })
 }
 
@@ -61,7 +66,10 @@ async fn manage(code: &str, request: &Request, action: HostAction) -> laravel::R
     Ok(Json(json!(rooms::manage(code, token, action).await?)))
 }
 
-pub async fn start_round(Params((code, game)): Params<(String, String)>, request: Request) -> laravel::Result<Json<Value>> {
+pub async fn start_round(
+    Params((code, game)): Params<(String, String)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
     manage(&code, &request, HostAction::StartRound(game)).await
 }
 

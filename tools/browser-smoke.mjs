@@ -186,8 +186,14 @@ try {
     for (let question = 1; question <= 3; question++) {
         const position = guest.getByTestId('party-question-position').filter({ hasText: question + '/3' });
         await position.waitFor({ timeout: 15000 });
-        await page.getByTestId('party-question-position').filter({ hasText: question + '/3' }).waitFor();
-        assert.equal(await page.getByTestId('party-question').textContent(), await guest.getByTestId('party-question').textContent());
+        await page
+            .getByTestId('party-question-position')
+            .filter({ hasText: question + '/3' })
+            .waitFor();
+        assert.equal(
+            await page.getByTestId('party-question').textContent(),
+            await guest.getByTestId('party-question').textContent(),
+        );
         assert.equal(await page.getByTestId('party-quiz-option-0').isEnabled(), false);
         await guest.getByTestId('party-quiz-option-0').click();
         await guest.getByText('Answer recorded', { exact: true }).waitFor();

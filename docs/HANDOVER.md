@@ -1,27 +1,29 @@
 # Current handover — resume here
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Checkpoint records observed revisions before this integration commit. Fetch live heads, PRs and CI; do not assume this snapshot is current. Read [handbook index](README.md), [roadmap](ROADMAP.md) and [AGENTS](../AGENTS.md).
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Read [AGENTS](../AGENTS.md), [handbook](README.md) and [roadmap](ROADMAP.md); fetch current main, open PRs and exact CI. This checkpoint records observed predecessors, not future verification.
 
-## Integration
+## Merged milestones
 
-- [PR #1](https://github.com/AIArmada/games/pull/1) merged into main with user authorization at 0651daeb81e3cf16fa36e5aa021de92cc6bc3914. Verified head 22245372f29a15130e90e60ed35f327c0e76adf3.
-- [PR #2](https://github.com/AIArmada/games/pull/2) retargeted to main; previous verified head e6437af91fedc5ed1e0a86bc1352a748ec486952. This integration incorporates main as a second parent and preserves both the foundation handbook and the twelve trivia-specific files. Combined CI must pass before merging. Check live PR status. User authorized integration of these two PRs; no blanket future merge authorization.
+| PR | Main merge | Verified head / CI |
+|---|---|---|
+| [#1 foundation](https://github.com/AIArmada/games/pull/1) | 0651daeb81e3cf16fa36e5aa021de92cc6bc3914 | 2224537, CI 47369870533 and engine 47369870494 |
+| [#2 solo Brain Battle](https://github.com/AIArmada/games/pull/2) | 6005c5f84ed5315354d38803c02d4e4bedaaa1ac | 2788221, CI 47372204102 |
+| [#5 framework baseline](https://github.com/AIArmada/games/pull/5) | 3431a7be8f7a77dc5a0dc3e3d7a997d77851ea37 | 0a69373, CI 47386498960 |
+| [#4 room hardening](https://github.com/AIArmada/games/pull/4) | 4514dd92361a883e7c8931e7ca05b097a19c5e8b | cf6bac8, CI 47388784882 |
+| [#3 engine comparison](https://github.com/AIArmada/games/pull/3) | 4f5d100f371096aada8c79c673905153044228cf | 4ab64df, CI 47388679639 and engine 47388679618 |
+| [#6 native Reverb](https://github.com/AIArmada/games/pull/6) | ad92d72787936af509d47835f70b80c537f2be4b | 8325fae, CI 47392075221; post-merge main CI [47392594319](https://github.com/AIArmada/games/actions/runs/47392594319) both jobs passed |
 
-- [PR #3](https://github.com/AIArmada/games/pull/3) verified permanent lock at 29b8e2e0657a5db348d0010814866361a1bb440a: [main CI 47374882928](https://github.com/AIArmada/games/actions/runs/47374882928) and [engine CI 47374883378](https://github.com/AIArmada/games/actions/runs/47374883378) green. Same optimized size 6,552,113 gzip bytes; startup 992.7 ms, software GPU median 183.4 ms, p95 200.1 ms, demonstrating timing variability. This follow-up adds Three.js 0.187.0 comparison on same runner, exact Rust rules, actual browser journey, total payload estimates and screenshots. Comparison run 47376683238: shared WASM tests and Bevy journey passed, Three.js startup failed. Artifact 15861019008 HTTP log proves missing /node_modules/three/build/three.module.min.js (404). Main CI 47376683300 Rust passed; one browser.mjs formatting hunk failed. Corrected by resolving the installed package entrypoint at build time, adding request failure diagnostics and applying exact formatter hunk. New CI pending; do not merge without authorization.
+Main has native Reverb/Echo, private per-admission invalidations, signed auth, shared Redis two-process integration and no recurring room polling. CI verifies exact installed v0.2.0 docs. Framework CORS and supported capabilities retained, user/session UUIDv7 baseline. Engine comparison favors Three.js for first browser 3D workload (see decisions); no production certification.
 
-## Evidence
+## Active work
 
-- Foundation [CI 47369870533](https://github.com/AIArmada/games/actions/runs/47369870533) and [Bevy 47369870494](https://github.com/AIArmada/games/actions/runs/47369870494) passed on 2224537. Portal, two solo games, private lobby, QR and host/phone gameplay verified in Chromium. Bevy playable benchmark completed and restarted; startup 837.2 ms on CI, animation-frame median 133.4 ms, p95 166.7 ms; software GPU, not mobile/desktop device certification. WASM gzip 10,460,747 bytes (above target), raw 75,745,270. See decisions.
-- Trivia [CI 47369984911](https://github.com/AIArmada/games/actions/runs/47369984911) passed on e6437af, including actual browser journey, native/WASM and frontend. Combined revision passed and merged.
-- Handbook link audit: 34 relative links, zero missing at 2224537. Physical device, human playtest, independent security review and production deployment remain pending.
-
-- Optimization [run 47372914156](https://github.com/AIArmada/games/actions/runs/47372914156) passed: raw 75,745,270 -> 20,212,108 bytes, gzip 10,460,747 -> 6,552,113 (37.36% reduction). Startup 919.5 ms, software-GPU frame median 133.3 ms, p95 150 ms. Gameplay and replay passed. Target 5 MB not met. Main [CI 47372914163](https://github.com/AIArmada/games/actions/runs/47372914163) passed at same SHA.
+[PR #7](https://github.com/AIArmada/games/pull/7), feature/multiplayer-brain-battle, based on main ad92d72. M-03: both Fast Tap and Brain Battle use manifest-generated Rust dispatch and lazy Party.tsx entrypoints. Generic start and input endpoints replace single-game routes. Quiz uses separate server-only bank and three timed questions, shuffled options, private selected answer, scores only at end. Server phase deadlines trigger bounded one-shot snapshot reads, not recurring idle polling. Native rules and real browser switch/reload journey added. Initial CI [47394087337](https://github.com/AIArmada/games/actions/runs/47394087337) failed formatting; apply exact CI hunks and verify combined head. No new dependencies. See [game contract](games/cartridge.md), [Brain Battle](games/brain-battle.md), [multiplayer](architecture/multiplayer.md). Do not merge until combined CI green. User authorized merging needed verified work; use exact head and live base verification.
 
 ## Resume order
 
-1. Complete PR #6 real Reverb authorization/delivery/reconnect/closure and all locked CI checks. Merge only once verified under user authorization.
-2. Three.js is the preferred first production 3D candidate based on this measured browser workload; retain shared Rust rules. Qualify physical devices and touch before release; evaluate Bevy where workload/ECS value justifies its larger runtime. No production certification.
-3. M-01 remaining production credential/abuse and distributed failure/load tests, plus M-02 realtime certification; no server-trusted browser scores.
-4. M-03 second party game and dispatch after real second consumer; G-04 production 3D only with measured engine/device evidence. Continue remaining roadmap items.
+1. Complete PR #7, verify server dispatch, authorization and actual browser game switching, answer privacy, deadlines, reconnect and both game scores.
+2. G-04 first production 3D cartridge based on Three.js comparison, keep pure shared Rust/WASM rules; actual device/quality tests remain release gates.
+3. EN-01/EN-02 complete mechanical manifest, ownership and harness gates. M-01 credential/abuse hardening and M-02 load/failure recovery remain.
+4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 
-No WebSocket gameplay, production credential redesign, durable results, family accounts, billing, broad locale support or deployment yet. Follow repository rules: no legacy/shims/dead code; avoid unneeded CI cancellations; update handover with actual evidence. No private conversation required.
+No compatibility routes, backfill, legacy transport or speculative frameworks. No production deployment, durable results, billing or physical-device certification yet. Follow repository instructions; preserve official framework capabilities. Update exact evidence here and in roadmap after substantive work.

@@ -62,11 +62,16 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
             <h3 className="text-2xl font-black">{copy.title}</h3>
             {finished ? (
                 <>
-                    <p role="status" className="text-2xl font-black">{copy.results}</p>
+                    <p role="status" className="text-2xl font-black">
+                        {copy.results}
+                    </p>
                     <ol className="grid gap-2">
                         {round.scores.map((score) => (
                             <li key={score.id} className="flex justify-between rounded-xl bg-white/10 p-3 font-bold">
-                                <span>{copy.player} {score.number}{room.own_id === score.id ? ' · ' + copy.you : ''}</span>
+                                <span>
+                                    {copy.player} {score.number}
+                                    {room.own_id === score.id ? ' · ' + copy.you : ''}
+                                </span>
                                 <span data-testid={'party-quiz-score-' + score.number}>{score.score}/3</span>
                             </li>
                         ))}
@@ -75,10 +80,19 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
             ) : open ? (
                 <>
                     <div className="flex justify-between gap-3 font-bold">
-                        <p>{copy.question} <span data-testid="party-question-position">{question.position}/{question.total}</span></p>
-                        <p className="tabular-nums">{Math.ceil(Math.max(0, (round.next_refresh_at ?? now) - now) / 1000)}s</p>
+                        <p>
+                            {copy.question}{' '}
+                            <span data-testid="party-question-position">
+                                {question.position}/{question.total}
+                            </span>
+                        </p>
+                        <p className="tabular-nums">
+                            {Math.ceil(Math.max(0, (round.next_refresh_at ?? now) - now) / 1000)}s
+                        </p>
                     </div>
-                    <h4 data-testid="party-question" className="text-2xl font-black">{question[locale].question}</h4>
+                    <h4 data-testid="party-question" className="text-2xl font-black">
+                        {question[locale].question}
+                    </h4>
                     <div className="grid gap-3 sm:grid-cols-2">
                         {question[locale].options.map((option, index) => (
                             <button
@@ -97,7 +111,9 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                     {!question.can_answer && <p>{room.role === 'host' ? copy.host : copy.watch}</p>}
                 </>
             ) : (
-                <p role="status" className="text-xl font-bold">{now < round.starts_at ? copy.countdown : copy.waiting}</p>
+                <p role="status" className="text-xl font-bold">
+                    {now < round.starts_at ? copy.countdown : copy.waiting}
+                </p>
             )}
         </section>
     );

@@ -51,7 +51,9 @@ jobs:
                   components: rustfmt, clippy
 
             - name: Check formatting
-              run: cargo fmt --check
+              run: |
+                  cargo fmt --check
+                  find games -name party.rs -type f -exec rustfmt --edition 2024 --check {} +
 
             - uses: Swatinem/rust-cache@v2
               with:

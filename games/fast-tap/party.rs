@@ -25,7 +25,6 @@ struct Participant {
     round: rules::Round,
 }
 
-
 impl PartyRound {
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, _seed: u32) -> Self {
         let starts_at = now + COUNTDOWN_MS;

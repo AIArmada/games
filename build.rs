@@ -50,10 +50,21 @@ fn main() {
         }
         assert!(game["modes"].as_array().is_some_and(|modes| !modes.is_empty()));
         let supports_party = game["modes"].as_array().unwrap().iter().any(|mode| mode == "party");
-        assert_eq!(path.join("party.rs").is_file(), supports_party, "party rules must match manifest: {id}");
-        assert_eq!(path.join("Party.tsx").is_file(), supports_party, "party UI must match manifest: {id}");
+        assert_eq!(
+            path.join("party.rs").is_file(),
+            supports_party,
+            "party rules must match manifest: {id}"
+        );
+        assert_eq!(
+            path.join("Party.tsx").is_file(),
+            supports_party,
+            "party UI must match manifest: {id}"
+        );
         if supports_party {
-            party.push((id.to_owned(), path.join("party.rs").canonicalize().expect("party source")));
+            party.push((
+                id.to_owned(),
+                path.join("party.rs").canonicalize().expect("party source"),
+            ));
         }
         games.push(game);
     }
@@ -76,7 +87,11 @@ fn party_source(party: &[(String, PathBuf)]) -> String {
     }
     source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\")] pub enum PartyRound {\n");
     for (index, (id, _)) in party.iter().enumerate() {
-        writeln!(source, "#[serde(rename = {id:?})] Game{index}(game_{index}::PartyRound),").unwrap();
+        writeln!(
+            source,
+            "#[serde(rename = {id:?})] Game{index}(game_{index}::PartyRound),"
+        )
+        .unwrap();
     }
     source.push_str("}\nimpl PartyRound {\n");
     source.push_str("pub fn duration(game: &str) -> Option<i64> { match game {\n");
@@ -86,7 +101,11 @@ fn party_source(party: &[(String, PathBuf)]) -> String {
     source.push_str("_ => None, }}\n");
     source.push_str("pub fn new(game: &str, id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { match game {\n");
     for (index, (id, _)) in party.iter().enumerate() {
-        writeln!(source, "{id:?} => Some(Self::Game{index}(game_{index}::PartyRound::new(id, now, players, seed))),").unwrap();
+        writeln!(
+            source,
+            "{id:?} => Some(Self::Game{index}(game_{index}::PartyRound::new(id, now, players, seed))),"
+        )
+        .unwrap();
     }
     source.push_str("_ => None, }}\n");
     source.push_str("pub fn active(&self, now: i64) -> bool { match self {\n");
@@ -94,9 +113,15 @@ fn party_source(party: &[(String, PathBuf)]) -> String {
         writeln!(source, "Self::Game{index}(round) => round.active(now),").unwrap();
     }
     source.push_str("}}\n");
-    source.push_str("pub fn input(&mut self, id: &str, player: &str, sequence: u32, value: u32, now: i64) -> bool { match self {\n");
+    source.push_str(
+        "pub fn input(&mut self, id: &str, player: &str, sequence: u32, value: u32, now: i64) -> bool { match self {\n",
+    );
     for index in 0..party.len() {
-        writeln!(source, "Self::Game{index}(round) => round.input(id, player, sequence, value, now),").unwrap();
+        writeln!(
+            source,
+            "Self::Game{index}(round) => round.input(id, player, sequence, value, now),"
+        )
+        .unwrap();
     }
     source.push_str("}}\n");
     source.push_str("pub fn view(&self, now: i64, viewer: Option<&str>) -> RoundView { match self {\n");

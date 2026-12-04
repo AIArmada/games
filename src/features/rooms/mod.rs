@@ -155,7 +155,12 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
                 }
                 HostAction::Lock(value) => room.set_locked(value),
                 HostAction::StartRound(game) => room
-                    .start_round(&game, str::uuid7().to_string(), now_ms(), u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"))
+                    .start_round(
+                        &game,
+                        str::uuid7().to_string(),
+                        now_ms(),
+                        u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
+                    )
                     .map_err(|_| laravel::abort(409))?,
                 HostAction::Close => {
                     cache::forget(&key).await?;

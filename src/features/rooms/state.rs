@@ -221,9 +221,7 @@ impl Room {
 
     pub fn start_round(&mut self, game: &str, id: String, now: i64, seed: u32) -> Result<(), ()> {
         let duration = PartyRound::duration(game).ok_or(())?;
-        if self.round.as_ref().is_some_and(|round| round.active(now))
-            || now + duration >= self.expires_at * 1_000
-        {
+        if self.round.as_ref().is_some_and(|round| round.active(now)) || now + duration >= self.expires_at * 1_000 {
             return Err(());
         }
 
@@ -314,10 +312,15 @@ impl Room {
             round: if name == "pending" {
                 None
             } else {
-                self.round.as_ref().map(|round| round.view(now, match role {
-                    Role::Host => None,
-                    Role::Player(index) => Some(self.players[index].id.as_str()),
-                }))
+                self.round.as_ref().map(|round| {
+                    round.view(
+                        now,
+                        match role {
+                            Role::Host => None,
+                            Role::Player(index) => Some(self.players[index].id.as_str()),
+                        },
+                    )
+                })
             },
             server_now_ms: now,
         }
