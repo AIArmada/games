@@ -57,3 +57,9 @@ pub async fn tap(
     let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
     Ok(Json(json!(rooms::tap(&code, token, &id, sequence).await?)))
 }
+
+pub async fn leave(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
+    let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
+    rooms::leave(&code, token).await?;
+    Ok(Json(Value::Null))
+}

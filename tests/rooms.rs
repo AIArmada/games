@@ -88,3 +88,54 @@ async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
     app.delete(&room_path).token(token).await.assert_ok();
     app.get(&room_path).token(token).await.assert_not_found();
 }
+
+#[laravel::test]
+async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: Application) {
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let host_token = host["token"].as_str().unwrap();
+    let members = format!("{path}/members");
+    let admission = format!("{path}/admission");
+    let joined = app.post(&members).await;
+    joined.assert_ok();
+    let pending: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
+    let pending_token = pending["token"].as_str().unwrap();
+
+    app.delete(&admission).await.assert_not_found();
+    app.delete(&admission).token(pending_token).await.assert_ok();
+    app.get(&path).token(pending_token).await.assert_not_found();
+    app.get(&path)
+        .token(host_token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("pending", 0);
+
+    let joined = app.post(&members).await;
+    joined.assert_ok();
+    let approved: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
+    let player_token = approved["token"].as_str().unwrap();
+    let id = approved["room"]["own_id"].as_str().unwrap();
+    app.post(&format!("{members}/{id}/approval"))
+        .token(host_token)
+        .await
+        .assert_ok();
+    app.delete(&admission).token(player_token).await.assert_ok();
+    app.get(&path).token(player_token).await.assert_not_found();
+    app.get(&path)
+        .token(host_token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("players", 0);
+
+    let joined = app.post(&members).await;
+    joined.assert_ok();
+    let other: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
+    app.delete(&admission).token(host_token).await.assert_ok();
+    app.get(&path).token(host_token).await.assert_not_found();
+    app.get(&path)
+        .token(other["token"].as_str().unwrap())
+        .await
+        .assert_not_found();
+}

@@ -107,6 +107,23 @@ export default function Index() {
         }
     }
 
+    async function leave() {
+        if (!credentials || busy) return;
+        const current = generation.current;
+        setBusy(true);
+        setError(null);
+        try {
+            await roomRequest<null>('/' + credentials.code + '/admission', 'DELETE', credentials.token);
+            if (current === generation.current) forget();
+        } catch (failure) {
+            if (current !== generation.current) return;
+            if (failure instanceof RoomError && failure.status === 404) forget();
+            else setError(failure instanceof RoomError ? failure.status : 0);
+        } finally {
+            setBusy(false);
+        }
+    }
+
     async function tap(id: string, sequence: number) {
         if (!credentials) return;
         const current = generation.current;
@@ -171,9 +188,11 @@ export default function Index() {
             ) : !room ? (
                 <div className="mt-6">
                     <p role="status">{copy.retry}</p>
-                    <button type="button" className={secondary} onClick={forget}>
-                        {copy.leave}
-                    </button>
+                    {room.role !== 'host' && (
+                        <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
+                            {copy.leave}
+                        </button>
+                    )}
                 </div>
             ) : (
                 <section className="mt-6 grid gap-5 rounded-3xl bg-white p-6">
@@ -305,7 +324,7 @@ export default function Index() {
                             {copy.close}
                         </button>
                     )}
-                    <button type="button" className={secondary} onClick={forget}>
+                    <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
                         {copy.leave}
                     </button>
                 </section>
