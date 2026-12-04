@@ -66,9 +66,15 @@ impl PartyRound {
             ends_at: now + TOTAL_DURATION_MS,
             questions: questions[..QUESTIONS].try_into().expect("enough questions"),
             options,
-            players: players.into_iter().map(|(id, number)| Participant {
-                id, number, answers: [None; QUESTIONS], score: 0,
-            }).collect(),
+            players: players
+                .into_iter()
+                .map(|(id, number)| Participant {
+                    id,
+                    number,
+                    answers: [None; QUESTIONS],
+                    score: 0,
+                })
+                .collect(),
         }
     }
 
@@ -84,11 +90,15 @@ impl PartyRound {
     }
 
     pub fn input(&mut self, id: &str, player: &str, sequence: u32, value: u32, now: i64) -> bool {
-        let Some(position) = self.position(now) else { return false; };
+        let Some(position) = self.position(now) else {
+            return false;
+        };
         if id != self.id || sequence as usize != position + 1 || value >= 4 {
             return false;
         }
-        let Some(player) = self.players.iter_mut().find(|entry| entry.id == player) else { return false; };
+        let Some(player) = self.players.iter_mut().find(|entry| entry.id == player) else {
+            return false;
+        };
         if player.answers[position].is_some() {
             return false;
         }
@@ -116,9 +126,15 @@ impl PartyRound {
             })
         });
         let mut scores: Vec<_> = if finished {
-            self.players.iter().map(|player| Score {
-                id: player.id.clone(), number: player.number, score: player.score, sequence: 0,
-            }).collect()
+            self.players
+                .iter()
+                .map(|player| Score {
+                    id: player.id.clone(),
+                    number: player.number,
+                    score: player.score,
+                    sequence: 0,
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -129,8 +145,13 @@ impl PartyRound {
             position.map(|position| self.starts_at + (position as i64 + 1) * QUESTION_MS)
         };
         RoundView {
-            game, id: self.id.clone(), starts_at: self.starts_at, ends_at: self.ends_at,
-            next_refresh_at, scores, data,
+            game,
+            id: self.id.clone(),
+            starts_at: self.starts_at,
+            ends_at: self.ends_at,
+            next_refresh_at,
+            scores,
+            data,
         }
     }
 }
@@ -144,8 +165,14 @@ mod tests {
         assert!(bank().len() >= QUESTIONS);
         assert!(bank().iter().all(|question| question.correct < 4));
         let mut round = PartyRound::new("quiz".into(), 0, vec![("a".into(), 1), ("b".into(), 2)], 42);
-        assert_eq!(round.questions.iter().collect::<std::collections::HashSet<_>>().len(), QUESTIONS);
-        let correct = round.options[0].iter().position(|option| *option == bank()[round.questions[0]].correct).unwrap() as u32;
+        assert_eq!(
+            round.questions.iter().collect::<std::collections::HashSet<_>>().len(),
+            QUESTIONS
+        );
+        let correct = round.options[0]
+            .iter()
+            .position(|option| *option == bank()[round.questions[0]].correct)
+            .unwrap() as u32;
         assert!(!round.input("quiz", "a", 1, correct, 2_999));
         assert!(!round.input("old", "a", 1, correct, 3_000));
         assert!(!round.input("quiz", "late", 1, correct, 3_000));

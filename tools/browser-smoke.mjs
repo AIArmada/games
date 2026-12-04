@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
 const base = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+const quizBank = JSON.parse(await readFile(new URL('../games/brain-battle/party-questions.json', import.meta.url), 'utf8'));
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch();
@@ -195,7 +196,11 @@ try {
             await guest.getByTestId('party-question').textContent(),
         );
         assert.equal(await page.getByTestId('party-quiz-option-0').isEnabled(), false);
-        await guest.getByTestId('party-quiz-option-0').click();
+        const prompt = await guest.getByTestId('party-question').textContent();
+        const item = quizBank.find((entry) => entry.en.question === prompt);
+        assert.ok(item, 'Displayed question must be from server bank');
+        const answer = item.en.options[question === 2 ? (item.correct + 1) % 4 : item.correct];
+        await guest.getByRole('button', { name: answer, exact: true }).click();
         await guest.getByText('Answer recorded', { exact: true }).waitFor();
         assert.equal(await guest.getByTestId('party-quiz-option-1').isEnabled(), false);
         if (question === 1) {
@@ -207,7 +212,7 @@ try {
     await page.getByText('Quiz results', { exact: true }).waitFor({ timeout: 15000 });
     await guest.getByText('Quiz results', { exact: true }).waitFor();
     const quizScore = await guest.getByTestId('party-quiz-score-1').textContent();
-    assert.match(quizScore, /^[0-3]\/3$/);
+    assert.equal(quizScore, '2/3');
     assert.equal(await page.getByTestId('party-quiz-score-1').textContent(), quizScore);
     await page.screenshot({ path: output + '/party-quiz-results.png', fullPage: true });
     await page.getByRole('button', { name: 'Start Fast Tap' }).click();

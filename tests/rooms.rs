@@ -205,3 +205,76 @@ async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receivin
         assert!(!record.queued);
     }
 }
+
+#[laravel::test]
+async fn party_dispatch_rejects_unsupported_games_and_invalid_quiz_inputs(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = created.json();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let token = host["token"].as_str().unwrap();
+    let quiz = format!("{path}/rounds/brain-battle");
+    let fast = format!("{path}/rounds/fast-tap");
+    let members = format!("{path}/members");
+    app.post(&quiz).token(token).await.assert_status(409);
+
+    let joined = app.post(&members).await;
+    joined.assert_ok();
+    let guest = joined.json();
+    let guest_token = guest["token"].as_str().unwrap();
+    let id = guest["room"]["own_id"].as_str().unwrap();
+    app.post(&quiz).token(guest_token).await.assert_not_found();
+    app.post(format!("{members}/{id}/approval"))
+        .token(token)
+        .await
+        .assert_ok();
+    app.post(format!("{path}/rounds/memory-match"))
+        .token(token)
+        .await
+        .assert_status(409);
+
+    let started = app.post(&quiz).token(token).await;
+    started.assert_ok().assert_json_path("round.game", "brain-battle");
+    let body = started.json();
+    let round = body["round"]["id"].as_str().unwrap();
+    let input = format!("{path}/rounds/{round}/inputs");
+    let first = format!("{input}/1/0");
+    app.post(&fast).token(token).await.assert_status(409);
+    app.post(&first).token(guest_token).await.assert_status(409);
+
+    app.travel(4.seconds());
+    app.post(&first).token(token).await.assert_status(409);
+    app.post(format!("{input}/1/4"))
+        .token(guest_token)
+        .await
+        .assert_status(409);
+    app.post(format!("{input}/2/0"))
+        .token(guest_token)
+        .await
+        .assert_status(409);
+    let answered = app.post(&first).token(guest_token).await;
+    answered
+        .assert_ok()
+        .assert_json_path("round.data.selected", 0)
+        .assert_json_count_at("round.scores", 0)
+        .assert_json_missing_path("round.data.correct");
+    app.post(&first).token(guest_token).await.assert_status(409);
+    let host_view = app.get(&path).token(token).await;
+    host_view.assert_ok().assert_json_count_at("round.scores", 0);
+    assert!(host_view.json()["round"]["data"]["selected"].is_null());
+
+    app.travel(30.seconds());
+    app.post(&first).token(guest_token).await.assert_status(409);
+    app.get(&path)
+        .token(guest_token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("round.scores", 1);
+    app.post(&fast)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_path("round.game", "fast-tap");
+    app.post(&first).token(guest_token).await.assert_status(409);
+}
