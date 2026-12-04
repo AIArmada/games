@@ -13,7 +13,7 @@ Read the [Laravel Rust overview](https://laravel.com/rust), [installation guide]
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Web and API routes; add channel definitions when implementing authenticated realtime transport.
+- `src/routes/` — Web, API and broadcasting channel routes.
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
@@ -60,7 +60,7 @@ Read .agents/rules/platform.md and .agents/rules/games.md before game or platfor
 
 - Own state within a feature; private implementation is not a cross-feature API. Shared pure Rust rules may be compiled for native and WASM targets.
 - Prefer build-time discovery and typed contracts; no manually maintained game registry. Introduce abstractions only when real consumers need them.
-- No legacy paths, compatibility shims, backfills, scaffold demos, narrative comments, dead code, fake integrations or unnecessary dependencies. Keep framework-provided skills and tools synchronized with upstream; preserve only deliberate product-specific differences. Greenfield schema changes belong in canonical migrations.
+- No legacy paths, compatibility shims, backfills, obsolete scaffold demo implementations, narrative comments, dead code, fake integrations or unnecessary project-specific dependencies. Keep framework-provided skills and tools synchronized with upstream. Retain framework-native configuration, supported deployment capabilities, and extension points aligned with the roadmap even before their first consumer. A removal requires evidence of obsolescence, duplication, incompatibility, or a deliberate architectural decision; lack of current usage alone is insufficient. Do not confuse supported framework capabilities with legacy code. Greenfield schema changes belong in canonical migrations.
 - Support direct browser play without registration. Private multiplayer only; no stranger lobbies, open chat, client-authoritative competitive results or child-targeted behavioral ads.
 - Separate languages, culture, country, currency and jurisdiction; do not hardcode player-facing copy.
 - Verify actual user journeys and record exact revision, checks run, results and blockers. Never claim unrun checks passed. Fix recurring errors at the structural/type/test level before adding prose.

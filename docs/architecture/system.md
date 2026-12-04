@@ -21,7 +21,7 @@ Independent benchmark crate (Bevy; not server-linked)
 
 | Path | Actual responsibility |
 |---|---|
-| src/app.rs, src/routes | Composition, web/API/health routing |
+| src/app.rs, src/routes | Composition, web/API/health/channel routing |
 | src/features/catalog | Embedded manifest catalog; read-only lookup |
 | build.rs | Build-time manifest discovery and validation; generates catalog.json in OUT_DIR |
 | src/http/handlers/games.rs | Catalog and play-page transport |
@@ -37,7 +37,7 @@ Independent benchmark crate (Bevy; not server-linked)
 | benchmarks/engine-comparison | Standalone Bevy probe and shared movement rules |
 | .github/workflows | Main CI and isolated engine probe |
 
-The existing Laravel paths are intentional; do not move them to branded architecture directories or add placeholder empty systems. For new features create folders only when a real capability needs them. Pure rules may be consumed by native and browser targets. Only composition/transport may bind features; sibling feature internals are private. Current party page directly imports Fast Tap and rooms binds one game via a path module; this is a deliberate first real consumer, not a finished generic SDK. Extract a typed dispatch contract once two party cartridges exist. No game-specific authentication, payment or room lifecycle implementations.
+The existing Laravel paths are intentional; do not move them to branded architecture directories or add speculative domain systems. Preserve framework-provided extension points relevant to planned capabilities. For new features create folders only when a real capability needs them. Pure rules may be consumed by native and browser targets. Only composition/transport may bind features; sibling feature internals are private. Current party page directly imports Fast Tap and rooms binds one game via a path module; this is a deliberate first real consumer, not a finished generic SDK. Extract a typed dispatch contract once two party cartridges exist. No game-specific authentication, payment or room lifecycle implementations.
 
 ## Target architecture (not implemented)
 
