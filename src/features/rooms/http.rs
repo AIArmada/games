@@ -45,3 +45,15 @@ async fn manage(code: &str, request: &Request, action: HostAction) -> laravel::R
     let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
     Ok(Json(json!(rooms::manage(code, token, action).await?)))
 }
+
+pub async fn start_round(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StartRound).await
+}
+
+pub async fn tap(
+    Params((code, id, sequence)): Params<(String, String, u32)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    let token = request.bearer_token().ok_or_else(|| laravel::abort(404))?;
+    Ok(Json(json!(rooms::tap(&code, token, &id, sequence).await?)))
+}

@@ -35,4 +35,4 @@ CI also runs tools/browser-smoke.mjs against the real application and uploads sc
 
 ## Private party lobby
 
-Open /party on a host device, create a room and share the four-letter code or invitation link. Guests request admission; approve only pairing codes shown by known guests. Rooms expire after two hours and have at most eight approved players. Closing the room immediately revokes access. Lobby state is temporary; use a shared Redis cache in production. Game rounds and QR controllers are not yet implemented.
+Open /party on a host device, create a room and share the four-letter code or invitation link. Guests request admission; approve only pairing codes shown by known guests. Rooms expire after two hours and have at most eight approved players. Closing the room immediately revokes access. Lobby state is temporary; use a shared Redis cache in production. Hosts can start a Fast Tap party round after approving a player. Players tap on their own devices, and the server calculates shared scores. The current transport is HTTP with lobby polling; QR generation and realtime WebSockets are pending.

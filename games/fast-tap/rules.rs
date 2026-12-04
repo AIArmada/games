@@ -2,6 +2,7 @@ pub const DURATION_MS: u32 = 10_000;
 const MIN_INTERVAL_MS: u32 = 35;
 
 #[derive(Default)]
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize, serde::Deserialize))]
 pub struct Round {
     score: u32,
     last_tap: Option<u32>,

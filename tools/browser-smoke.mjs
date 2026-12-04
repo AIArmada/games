@@ -111,6 +111,16 @@ try {
         headers: { Authorization: 'Bearer ' + guestToken, Accept: 'application/json' },
     });
     assert.equal(unauthorized.status(), 404);
+    await page.getByRole('button', { name: 'Start Fast Tap' }).click();
+    await guest.getByRole('button', { name: 'TAP!' }).click();
+    await guest.getByRole('button', { name: 'TAP!' }).click();
+    await page.getByText('Round results', { exact: true }).waitFor({ timeout: 20000 });
+    await guest.getByText('Round results', { exact: true }).waitFor();
+    assert.ok(Number(await page.getByTestId('party-score-1').textContent()) > 0);
+    assert.equal(
+        await page.getByTestId('party-score-1').textContent(),
+        await guest.getByTestId('party-score-1').textContent(),
+    );
     await page.screenshot({ path: output + '/private-party-host.png', fullPage: true });
     await guest.screenshot({ path: output + '/private-party-player.png', fullPage: true });
     await page.getByRole('button', { name: 'Close room' }).click();

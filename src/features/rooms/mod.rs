@@ -1,5 +1,7 @@
 pub mod http;
 mod state;
+#[path = "../../../games/fast-tap/party.rs"]
+mod fast_tap;
 
 use laravel::cache;
 use laravel::prelude::*;
@@ -26,6 +28,10 @@ fn key(code: &str) -> laravel::Result<String> {
 
 fn now() -> i64 {
     laravel::now().timestamp().as_second()
+}
+
+fn now_ms() -> i64 {
+    laravel::now().timestamp().as_millisecond()
 }
 
 async fn load(key: &str) -> laravel::Result<Room> {
@@ -67,7 +73,7 @@ async fn create() -> laravel::Result<Admission> {
             return Ok(Admission {
                 code,
                 token,
-                room: room.snapshot(Role::Host),
+                room: room.snapshot(Role::Host, now_ms()),
             });
         }
     }
@@ -75,7 +81,7 @@ async fn create() -> laravel::Result<Admission> {
     Err(laravel::abort(503))
 }
 
-pub async fn join(code: &str) -> laravel::Result<Admission> {
+async fn join(code: &str) -> laravel::Result<Admission> {
     let key = key(code)?;
     cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
@@ -93,16 +99,16 @@ pub async fn join(code: &str) -> laravel::Result<Admission> {
             Ok(Admission {
                 code: code.to_owned(),
                 token,
-                room: room.snapshot(role),
+                room: room.snapshot(role, now_ms()),
             })
         })
         .await
 }
 
-pub async fn snapshot(code: &str, token: &str) -> laravel::Result<state::Snapshot> {
+async fn snapshot(code: &str, token: &str) -> laravel::Result<state::Snapshot> {
     let room = load(&key(code)?).await?;
     let role = room.role(token).ok_or_else(|| laravel::abort(404))?;
-    Ok(room.snapshot(role))
+    Ok(room.snapshot(role, now_ms()))
 }
 
 enum HostAction {
@@ -110,9 +116,10 @@ enum HostAction {
     Remove(String),
     Lock(bool),
     Close,
+    StartRound,
 }
 
-pub async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
+async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
     cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
@@ -126,6 +133,9 @@ pub async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Res
                 HostAction::Approve(id) => room.approve(&id).map_err(|_| laravel::abort(409))?,
                 HostAction::Remove(id) => room.remove(&id).map_err(|_| laravel::abort(404))?,
                 HostAction::Lock(value) => room.set_locked(value),
+                HostAction::StartRound => room
+                    .start_round(str::uuid7().to_string(), now_ms())
+                    .map_err(|_| laravel::abort(409))?,
                 HostAction::Close => {
                     cache::forget(&key).await?;
                     return Ok(None);
@@ -133,7 +143,23 @@ pub async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Res
             }
 
             save(&key, &room).await?;
-            Ok(Some(room.snapshot(Role::Host)))
+            Ok(Some(room.snapshot(Role::Host, now_ms())))
+        })
+        .await
+}
+
+async fn tap(code: &str, token: &str, id: &str, sequence: u32) -> laravel::Result<state::Snapshot> {
+    let key = key(code)?;
+    cache::lock(&format!("{key}:lock"), 30.seconds())?
+        .block(2.seconds())
+        .get(async || {
+            let mut room = load(&key).await?;
+            let role = room.role(token).ok_or_else(|| laravel::abort(404))?;
+            if !room.tap(role, id, sequence, now_ms()) {
+                return Err(laravel::abort(409));
+            }
+            save(&key, &room).await?;
+            Ok(room.snapshot(role, now_ms()))
         })
         .await
 }

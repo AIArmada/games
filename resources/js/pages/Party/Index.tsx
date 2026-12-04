@@ -1,4 +1,5 @@
 import { Head } from '@inertiajs/react';
+import PartyGame from '../../../../games/fast-tap/Party';
 import { useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
@@ -102,6 +103,25 @@ export default function Index() {
             if (current === generation.current) setError(failure instanceof RoomError ? failure.status : 0);
         } finally {
             setBusy(false);
+        }
+    }
+
+    async function tap(id: string, sequence: number) {
+        if (!credentials) return;
+        const current = generation.current;
+        try {
+            const next = await roomRequest<Snapshot>(
+                '/' + credentials.code + '/rounds/' + id + '/taps/' + sequence,
+                'POST',
+                credentials.token,
+            );
+            if (current === generation.current) {
+                setRoom((previous) => (!previous || next.revision >= previous.revision ? next : previous));
+            }
+        } catch (failure) {
+            if (current === generation.current && (!(failure instanceof RoomError) || failure.status !== 409)) {
+                setError(failure instanceof RoomError ? failure.status : 0);
+            }
         }
     }
 
@@ -238,6 +258,13 @@ export default function Index() {
                             ) : (
                                 <p>{copy.waiting}</p>
                             )}
+                            <PartyGame
+                                room={room}
+                                locale={locale}
+                                busy={busy}
+                                onStart={() => void manage('/rounds', 'POST')}
+                                onTap={tap}
+                            />
                             <h3 className="text-xl font-black">{copy.roster}</h3>
                             {!room.players.length && <p>{copy.empty}</p>}
                             {room.players.map((player) => (

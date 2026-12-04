@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use super::fast_tap::{PartyRound, RoundView};
+
 const MAX_PLAYERS: usize = 8;
 const MAX_PENDING: usize = 8;
 
@@ -13,6 +15,7 @@ pub struct Room {
     locked: bool,
     revision: u64,
     pub expires_at: i64,
+    round: Option<PartyRound>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -41,6 +44,8 @@ pub struct Snapshot {
     pending: Vec<PendingView>,
     own_id: Option<String>,
     pair: Option<String>,
+    round: Option<RoundView>,
+    server_now_ms: i64,
 }
 
 #[derive(Serialize)]
@@ -68,6 +73,7 @@ impl Room {
             locked: false,
             revision: 0,
             expires_at,
+            round: None,
         }
     }
 
@@ -149,7 +155,46 @@ impl Room {
         }
     }
 
-    pub fn snapshot(&self, role: Role) -> Snapshot {
+    pub fn start_round(&mut self, id: String, now: i64) -> Result<(), ()> {
+        if self.round.as_ref().is_some_and(|round| round.active(now)) || now + 13_000 >= self.expires_at * 1_000 {
+            return Err(());
+        }
+
+        let players: Vec<_> = self
+            .players
+            .iter()
+            .filter(|player| player.approved)
+            .map(|player| (player.id.clone(), player.number))
+            .collect();
+        if players.is_empty() {
+            return Err(());
+        }
+
+        self.round = Some(PartyRound::new(id, now, players));
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn tap(&mut self, role: Role, id: &str, sequence: u32, now: i64) -> bool {
+        let Role::Player(index) = role else {
+            return false;
+        };
+        let player = &self.players[index];
+        if !player.approved {
+            return false;
+        }
+
+        let accepted = self
+            .round
+            .as_mut()
+            .is_some_and(|round| round.tap(id, &player.id, sequence, now));
+        if accepted {
+            self.revision += 1;
+        }
+        accepted
+    }
+
+    pub fn snapshot(&self, role: Role, now: i64) -> Snapshot {
         let (name, own_id, pair) = match role {
             Role::Host => ("host", None, None),
             Role::Player(index) => {
@@ -198,6 +243,8 @@ impl Room {
             pending,
             own_id,
             pair,
+            round: if name == "pending" { None } else { self.round.as_ref().map(PartyRound::view) },
+            server_now_ms: now,
         }
     }
 }
@@ -217,18 +264,18 @@ mod tests {
         let mut room = Room::new("PLAY".into(), &host, 10_000);
         assert_eq!(room.role("PLAY"), None);
         let role = room.join("one".into(), "PAIR01".into(), &guest).unwrap();
-        let pending = room.snapshot(role);
+        let pending = room.snapshot(role, 0);
         assert_eq!(pending.role, "pending");
         assert!(pending.players.is_empty());
         assert!(pending.pending.is_empty());
         assert_eq!(pending.pair.as_deref(), Some("PAIR01"));
-        assert_eq!(room.snapshot(Role::Host).pending.len(), 1);
+        assert_eq!(room.snapshot(Role::Host, 0).pending.len(), 1);
         room.approve("one").unwrap();
-        let approved = room.snapshot(role);
+        let approved = room.snapshot(role, 0);
         assert_eq!(approved.role, "player");
         assert_eq!(approved.players.len(), 1);
         assert!(approved.pair.is_none());
-        let json = serde_json::to_string(&room.snapshot(Role::Host)).unwrap();
+        let json = serde_json::to_string(&room.snapshot(Role::Host, 0)).unwrap();
         assert!(!json.contains("credential"));
         assert!(!json.contains(&host));
         assert!(!json.contains(&guest));

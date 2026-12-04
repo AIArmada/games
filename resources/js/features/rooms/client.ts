@@ -3,6 +3,13 @@ export interface Credentials {
     token: string;
 }
 
+export interface PartyRound {
+    id: string;
+    starts_at: number;
+    ends_at: number;
+    scores: { id: string; number: number; score: number; sequence: number }[];
+}
+
 export interface Snapshot {
     code: string;
     revision: number;
@@ -13,6 +20,8 @@ export interface Snapshot {
     pending: { id: string; pair: string }[];
     own_id: string | null;
     pair: string | null;
+    round: PartyRound | null;
+    server_now_ms: number;
 }
 
 export interface Admission extends Credentials {

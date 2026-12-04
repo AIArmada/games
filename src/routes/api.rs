@@ -31,5 +31,12 @@ pub fn routes(route: &mut Router) {
         .delete("/rooms/{code}", rooms::close)
         .middleware(Throttle::per_minute(60).bucket("room-manage"));
 
+    route
+        .post("/rooms/{code}/rounds", rooms::start_round)
+        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+    route
+        .post("/rooms/{code}/rounds/{id}/taps/{sequence}", rooms::tap)
+        .middleware(Throttle::per_minute(2_400).bucket("room-tap"));
+
     route.fallback(async || laravel::abort(404));
 }
