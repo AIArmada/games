@@ -43,9 +43,7 @@ impl Player {
 
     fn pending(&self, now: i64) -> Option<(&str, i64)> {
         match &self.admission {
-            AdmissionState::Pending { pair, expires_at_ms } if now < *expires_at_ms => {
-                Some((pair, *expires_at_ms))
-            }
+            AdmissionState::Pending { pair, expires_at_ms } if now < *expires_at_ms => Some((pair, *expires_at_ms)),
             _ => None,
         }
     }
@@ -184,7 +182,11 @@ impl Room {
 
     pub fn join(&mut self, id: String, pair: String, token: &str, now: i64) -> Result<Role, ()> {
         self.prune_expired_pending(now);
-        let pending = self.players.iter().filter(|player| player.pending(now).is_some()).count();
+        let pending = self
+            .players
+            .iter()
+            .filter(|player| player.pending(now).is_some())
+            .count();
         if now >= self.expires_at * 1_000
             || self.locked
             || pending >= MAX_PENDING
@@ -476,8 +478,14 @@ mod tests {
 
         let before = PENDING_LIFETIME_MS - 1;
         assert_eq!(room.role(&token('g'), before), Some(pending));
-        assert_eq!(room.snapshot(Role::Host, before).next_admission_expiry_at, Some(PENDING_LIFETIME_MS));
-        assert_eq!(room.snapshot(pending, before).next_admission_expiry_at, Some(PENDING_LIFETIME_MS));
+        assert_eq!(
+            room.snapshot(Role::Host, before).next_admission_expiry_at,
+            Some(PENDING_LIFETIME_MS)
+        );
+        assert_eq!(
+            room.snapshot(pending, before).next_admission_expiry_at,
+            Some(PENDING_LIFETIME_MS)
+        );
         assert!(room.snapshot(approved, before).next_admission_expiry_at.is_none());
 
         let expiry = PENDING_LIFETIME_MS;
