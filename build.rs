@@ -24,7 +24,10 @@ fn main() {
         assert!(
             !id.is_empty()
                 && id.split('-').all(|part| {
-                    !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                    !part.is_empty()
+                        && part
+                            .bytes()
+                            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
                 }),
             "invalid game slug: {id}"
         );
@@ -49,6 +52,9 @@ fn main() {
     }
 
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
-    fs::write(output.join("catalog.json"), serde_json::to_vec(&games).expect("serialize catalog"))
-        .expect("write game catalog");
+    fs::write(
+        output.join("catalog.json"),
+        serde_json::to_vec(&games).expect("serialize catalog"),
+    )
+    .expect("write game catalog");
 }

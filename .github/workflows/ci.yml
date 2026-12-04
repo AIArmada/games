@@ -80,7 +80,14 @@ jobs:
               run: npm run types:check
 
             - name: Lint and format
+              id: frontend-check
               run: npm run check
+
+            - name: Show suggested fixes
+              if: failure() && steps.frontend-check.conclusion == 'failure'
+              run: |
+                  npm run check:fix || true
+                  git diff --
 
             - name: Build assets
               run: npm run build

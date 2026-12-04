@@ -33,7 +33,10 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                 className="aspect-video w-full object-cover"
                             />
                             <div className="p-5">
-                                <p className="text-sm font-bold text-[#196f62]">{translation.category}{game.modes.includes('solo') ? ' · ' + copy.solo : ''}</p>
+                                <p className="text-sm font-bold text-[#196f62]">
+                                    {translation.category}
+                                    {game.modes.includes('solo') ? ' · ' + copy.solo : ''}
+                                </p>
                                 <h3 className="mt-2 text-2xl font-black">{translation.title}</h3>
                                 <p className="mt-2 text-[#51645e]">{translation.description}</p>
                                 <span className="mt-5 inline-block rounded-xl bg-[#196f62] px-4 py-2 font-bold text-white">

@@ -1,18 +1,12 @@
 {
     "id": "fast-tap",
     "version": "0.1.0",
-    "modes": [
-        "solo"
-    ],
+    "modes": ["solo"],
     "minPlayers": 1,
     "maxPlayers": 1,
     "runtime": "rust-wasm",
     "renderer": "dom",
-    "inputs": [
-        "pointer",
-        "keyboard",
-        "touch"
-    ],
+    "inputs": ["pointer", "keyboard", "touch"],
     "translations": {
         "en": {
             "title": "Fast Tap",
