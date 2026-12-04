@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 
+export async function verifyStart({ page, guest, hostRound, guestRound }) {
+    assert.equal(hostRound.scores.length, 1);
+    assert.equal(guestRound.scores[0].score, 0);
+    assert.equal(guestRound.scores[0].sequence, 0);
+    await page.getByText('Fast Tap party', { exact: true }).waitFor();
+    await guest.getByTestId('party-score-1').filter({ hasText: /^0$/ }).waitFor();
+}
+
 export default async function verify({ page, guest, output }) {
     await guest.getByRole('button', { name: 'TAP!' }).click();
     await guest.waitForFunction(() => Number(document.querySelector('[data-testid="party-score-1"]')?.textContent) > 0);

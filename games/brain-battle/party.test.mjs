@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 
 const quizBank = JSON.parse(await readFile(new URL('./party-questions.json', import.meta.url), 'utf8'));
 
+export async function verifyStart({ page, guest, hostRound, guestRound }) {
+    assert.deepEqual(hostRound.scores, []);
+    assert.deepEqual(guestRound.scores, []);
+    if (guestRound.data !== null) assert.equal(guestRound.data.selected, null);
+    await page.getByText('Brain Battle party', { exact: true }).waitFor();
+    await guest.getByText('Brain Battle party', { exact: true }).waitFor();
+}
+
 export default async function verify({ page, guest, output }) {
     for (let question = 1; question <= 3; question++) {
         const position = guest.getByTestId('party-question-position').filter({ hasText: question + '/3' });

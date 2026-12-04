@@ -76,7 +76,9 @@ try {
         await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
         const abandonedPair = await guest.getByTestId('pairing-code').textContent();
-        const abandonedToken = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).token);
+        const abandonedToken = await guest.evaluate(
+            () => JSON.parse(sessionStorage.getItem('party.credentials')).token,
+        );
         await page.getByText(abandonedPair, { exact: true }).waitFor();
         assert.ok(hostInvalidations > 0, 'Host received a real Reverb notification');
         await guest.getByRole('button', { name: 'Leave room' }).click();
@@ -112,7 +114,7 @@ try {
         const partyGames = selected.filter(({ manifest }) => manifest.modes.includes('party'));
         assert.ok(partyGames.length > 0);
         let previousRound;
-        async function startGame(manifest) {
+        async function startGame({ directory, manifest }) {
             const [started, observed] = await Promise.all([
                 page.waitForResponse(
                     (response) =>
@@ -136,20 +138,22 @@ try {
             const snapshot = await started.json();
             assert.equal(snapshot.round.game, manifest.id);
             assert.notEqual(snapshot.round.id, previousRound);
-            assert.ok(snapshot.round.scores.length > 0 && snapshot.round.scores.every((score) => score.score === 0));
+            assert.ok(snapshot.round.scores.every((score) => score.score === 0));
             const playerSnapshot = await observed.json();
             assert.equal(playerSnapshot.round.id, snapshot.round.id);
             assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
             previousRound = snapshot.round.id;
+            const journey = await import(pathToFileURL(resolve(directory, 'party.test.mjs')).href);
+            await journey.verifyStart({ page, guest, hostRound: snapshot.round, guestRound: playerSnapshot.round });
+            return journey.default;
         }
 
-        for (const { directory, manifest } of partyGames) {
-            await startGame(manifest);
-            const { default: verify } = await import(pathToFileURL(resolve(directory, 'party.test.mjs')).href);
+        for (const game of partyGames) {
+            const verify = await startGame(game);
             await verify({ page, guest, output });
-            console.log('Browser party journey passed: ' + manifest.id);
+            console.log('Browser party journey passed: ' + game.manifest.id);
         }
-        await startGame(partyGames[0].manifest);
+        await startGame(partyGames[0]);
         await page.getByRole('button', { name: 'Close room' }).click();
         await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
         await guestContext.close();
