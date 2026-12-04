@@ -1,12 +1,9 @@
-import { readdirSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { cartridges } from './cartridges.mjs';
 
-for (const entry of readdirSync('games', { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const directory = join('games', entry.name);
-    const source = join(directory, 'wasm.rs');
-    if (!existsSync(source)) continue;
+for (const { directory, manifest, source } of cartridges(process.argv[2])) {
+    if (manifest.runtime !== 'rust-wasm') continue;
 
     const result = spawnSync(
         'rustc',

@@ -36,3 +36,14 @@ CI also runs tools/browser-smoke.mjs against the real application and uploads sc
 ## Private party lobby
 
 Open /party on a host device, create a room and share the four-letter code, invitation link or QR code. Guests request admission; approve only pairing codes shown by known guests. Rooms expire after two hours and have at most eight approved players. Closing the room immediately revokes access. Lobby state is temporary; use a shared Redis cache in production. Hosts can start a Fast Tap party round after approving a player. Players tap on their own devices, and the server calculates shared scores. The current transport is HTTP with lobby polling; Realtime WebSockets and physical-device QR scanning verification are pending. Use a network-accessible HTTPS application URL for actual phones; localhost on the host is not reachable from another device.
+
+## Cartridge tooling
+
+```sh
+npm run games:list
+npm run games:build -- fast-tap
+npm run games:test -- memory-match
+npm run games:test
+```
+
+Game manifests and WASM contract tests are discovered from the owning cartridge directory. Adding a game no longer requires editing a central WASM test list.

@@ -6,7 +6,7 @@
 - Catalog discovery at Cargo build time from games/*/game.json; lazy browser cartridge discovery via Vite glob.
 - Fast Tap solo game, Rust rules compiled to WASM, local-only personal record and English/Malay UI.
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
-- Native Rust rule tests, HTTP route tests and Node WASM contract tests wired into CI.
+- Native Rust rule tests, HTTP route tests and cartridge-owned Node WASM contract tests wired into CI. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for both games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
 - Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and two-second lobby polling. This is a low-frequency lobby transport, not gameplay synchronization.
