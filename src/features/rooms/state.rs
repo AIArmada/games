@@ -88,7 +88,10 @@ impl Room {
     }
 
     pub fn pair_available(&self, pair: &str) -> bool {
-        !self.players.iter().any(|player| !player.approved && player.pair == pair)
+        !self
+            .players
+            .iter()
+            .any(|player| !player.approved && player.pair == pair)
     }
 
     pub fn join(&mut self, id: String, pair: String, token: &str) -> Result<Role, ()> {

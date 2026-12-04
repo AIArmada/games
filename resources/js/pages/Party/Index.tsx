@@ -209,13 +209,18 @@ export default function Index() {
                                     <h3 className="text-xl font-black">{copy.requests}</h3>
                                     {!room.pending.length && <p>{copy.noRequests}</p>}
                                     {room.pending.map((guest) => (
-                                        <div key={guest.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3">
+                                        <div
+                                            key={guest.id}
+                                            className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                        >
                                             <span className="mr-auto font-mono font-bold">{guest.pair}</span>
                                             <button
                                                 type="button"
                                                 className={button}
                                                 disabled={busy}
-                                                onClick={() => void manage('/members/' + guest.id + '/approval', 'POST')}
+                                                onClick={() =>
+                                                    void manage('/members/' + guest.id + '/approval', 'POST')
+                                                }
                                             >
                                                 {copy.approve}
                                             </button>
@@ -236,7 +241,10 @@ export default function Index() {
                             <h3 className="text-xl font-black">{copy.roster}</h3>
                             {!room.players.length && <p>{copy.empty}</p>}
                             {room.players.map((player) => (
-                                <div key={player.id} className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3">
+                                <div
+                                    key={player.id}
+                                    className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                >
                                     <span className="font-bold">
                                         {copy.playerLabel} {player.number}
                                         {room.own_id === player.id ? ' · ' + copy.you : ''}
@@ -256,7 +264,12 @@ export default function Index() {
                         </>
                     )}
                     {room.role === 'host' && (
-                        <button type="button" className={secondary} disabled={busy} onClick={() => void manage('', 'DELETE')}>
+                        <button
+                            type="button"
+                            className={secondary}
+                            disabled={busy}
+                            onClick={() => void manage('', 'DELETE')}
+                        >
                             {copy.close}
                         </button>
                     )}

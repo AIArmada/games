@@ -87,7 +87,11 @@ try {
     await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
     const roomCode = await page.getByTestId('party-code').textContent();
     assert.match(roomCode, /^[A-Z]{4}$/);
-    const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const guestContext = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+    });
     const guest = await guestContext.newPage();
     guest.on('pageerror', (error) => errors.push(error.message));
     await guest.goto(base + '/party?code=' + roomCode);
@@ -113,7 +117,9 @@ try {
     await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
     await guestContext.close();
     assert.deepEqual(errors, []);
-    console.log('Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private room approval, refresh, authorization and closure');
+    console.log(
+        'Browser journeys passed: catalog, Fast Tap, Memory Match, replay, Malay locale, mobile viewport, private room approval, refresh, authorization and closure',
+    );
 } catch (error) {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
     throw error;

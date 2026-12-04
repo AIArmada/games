@@ -54,10 +54,7 @@ async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
         .assert_json_missing_path("token")
         .assert_json_missing_path("host");
 
-    app.post(&approval_path)
-        .token(guest_token)
-        .await
-        .assert_not_found();
+    app.post(&approval_path).token(guest_token).await.assert_not_found();
     app.delete(&room_path).token(guest_token).await.assert_not_found();
 
     app.post(&approval_path)
