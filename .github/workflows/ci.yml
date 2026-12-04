@@ -49,15 +49,22 @@ jobs:
                   cache-on-failure: true
 
             - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+              run: cargo clippy --locked --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test
+              run: cargo test --locked
 
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
                   cache: npm
+
+            - name: Verify framework documentation locator
+              run: |
+                  docs_dir="$(node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs)"
+                  test -s "$docs_dir/documentation.md"
+                  git diff --exit-code -- Cargo.lock
+                  printf 'Version-matched documentation: %s\n' "$docs_dir"
 
             - name: Install browser verification dependencies
               run: |
@@ -77,9 +84,9 @@ jobs:
               run: |
                   npm run build
                   cp .env.example .env
-                  cargo run -- key:generate
-                  cargo run -- migrate --force
-                  cargo run --quiet > "$RUNNER_TEMP/games-server.log" 2>&1 &
+                  cargo run --locked -- key:generate
+                  cargo run --locked -- migrate --force
+                  cargo run --locked --quiet > "$RUNNER_TEMP/games-server.log" 2>&1 &
                   server=$!
                   trap 'kill "$server" 2>/dev/null || true' EXIT
                   for attempt in $(seq 1 60); do
