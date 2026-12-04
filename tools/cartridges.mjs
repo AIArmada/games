@@ -10,7 +10,15 @@ export function inspectCartridge(directory, id) {
     if (manifest.id !== id) throw new Error('Game ID must match directory: ' + id);
     if (!Array.isArray(manifest.modes)) throw new Error('Game modes must be an array: ' + id);
     if (manifest.runtime !== 'rust-wasm') throw new Error('Unsupported runtime: ' + id);
-    const required = ['Game.tsx', 'thumbnail.svg', 'rules.rs', 'wasm.rs', 'wasm.ts', 'wasm.test.mjs', 'browser.test.mjs'];
+    const required = [
+        'Game.tsx',
+        'thumbnail.svg',
+        'rules.rs',
+        'wasm.rs',
+        'wasm.ts',
+        'wasm.test.mjs',
+        'browser.test.mjs',
+    ];
     for (const name of required) {
         if (!isFile(join(directory, name))) throw new Error('Missing ' + name + ': ' + id);
     }
