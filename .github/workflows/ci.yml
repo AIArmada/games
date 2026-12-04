@@ -29,6 +29,15 @@ jobs:
                     --health-interval 5s
                     --health-timeout 5s
                     --health-retries 10
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
@@ -71,7 +80,9 @@ jobs:
                   APP_ENV: local
                   APP_URL: http://127.0.0.1:8000
                   SESSION_DRIVER: memory
-                  CACHE_STORE: memory
+                  CACHE_STORE: redis
+                  REDIS_URL: redis://127.0.0.1:6379
+                  ROOM_PEER_URL: http://127.0.0.1:8001
                   QUEUE_CONNECTION: sync
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
               run: |
@@ -79,18 +90,24 @@ jobs:
                   cp .env.example .env
                   cargo run -- key:generate
                   cargo run -- migrate --force
-                  cargo run --quiet > "$RUNNER_TEMP/games-server.log" 2>&1 &
+                  cargo build --locked
+                  target/debug/games > "$RUNNER_TEMP/games-server.log" 2>&1 &
                   server=$!
-                  trap 'kill "$server" 2>/dev/null || true' EXIT
-                  for attempt in $(seq 1 60); do
-                      if curl --fail --silent http://127.0.0.1:8000/up >/dev/null; then break; fi
-                      if ! kill -0 "$server" 2>/dev/null; then cat "$RUNNER_TEMP/games-server.log"; exit 1; fi
-                      sleep 2
+                  SERVER_PORT=8001 target/debug/games > "$RUNNER_TEMP/games-peer.log" 2>&1 &
+                  peer=$!
+                  trap 'kill "$server" "$peer" 2>/dev/null || true' EXIT
+                  for port in 8000 8001; do
+                      for attempt in $(seq 1 60); do
+                          if curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null; then break; fi
+                          if ! kill -0 "$server" "$peer" 2>/dev/null; then break; fi
+                          sleep 2
+                      done
+                      if ! curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null; then
+                          cat "$RUNNER_TEMP/games-server.log" "$RUNNER_TEMP/games-peer.log"
+                          exit 1
+                      fi
                   done
-                  if ! curl --fail --silent http://127.0.0.1:8000/up >/dev/null; then
-                      cat "$RUNNER_TEMP/games-server.log"
-                      exit 1
-                  fi
+                  node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
 
             - name: Browser verification evidence
@@ -101,6 +118,7 @@ jobs:
                   path: |
                       browser-artifacts/
                       ${{ runner.temp }}/games-server.log
+                      ${{ runner.temp }}/games-peer.log
                   if-no-files-found: ignore
 
     frontend:

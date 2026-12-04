@@ -1,8 +1,14 @@
+use laravel::http::{Next, middleware};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::{self as rooms, HostAction};
+
+#[middleware]
+pub async fn private_response(request: Request, next: Next) -> Response {
+    next.run(request).await.with_header("cache-control", "private, no-store")
+}
 
 pub async fn page() -> Page {
     inertia::render("Party/Index", props! {})

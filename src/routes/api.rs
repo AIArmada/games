@@ -6,41 +6,43 @@ use crate::features::{catalog, rooms::http as rooms};
 pub fn routes(route: &mut Router) {
     route.get("/games", async || Json(catalog::games()));
 
-    route
-        .post("/rooms", rooms::create)
-        .middleware(Throttle::per_minute(10).bucket("room-create"));
-    route
-        .post("/rooms/{code}/members", rooms::join)
-        .middleware(Throttle::per_minute(20).bucket("room-join"));
-    route
-        .get("/rooms/{code}", rooms::show)
-        .middleware(Throttle::per_minute(600).bucket("room-read"));
-    route
-        .post("/rooms/{code}/members/{id}/approval", rooms::approve)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
-    route
-        .delete("/rooms/{code}/members/{id}", rooms::remove)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
-    route
-        .post("/rooms/{code}/lock", rooms::lock)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
-    route
-        .delete("/rooms/{code}/lock", rooms::unlock)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
-    route
-        .delete("/rooms/{code}", rooms::close)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+    route.middleware(rooms::private_response).group(|route| {
+        route
+            .post("/rooms", rooms::create)
+            .middleware(Throttle::per_minute(10).bucket("room-create"));
+        route
+            .post("/rooms/{code}/members", rooms::join)
+            .middleware(Throttle::per_minute(20).bucket("room-join"));
+        route
+            .get("/rooms/{code}", rooms::show)
+            .middleware(Throttle::per_minute(600).bucket("room-read"));
+        route
+            .post("/rooms/{code}/members/{id}/approval", rooms::approve)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
+        route
+            .delete("/rooms/{code}/members/{id}", rooms::remove)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
+        route
+            .post("/rooms/{code}/lock", rooms::lock)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
+        route
+            .delete("/rooms/{code}/lock", rooms::unlock)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
+        route
+            .delete("/rooms/{code}", rooms::close)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
 
-    route
-        .delete("/rooms/{code}/admission", rooms::leave)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
+        route
+            .delete("/rooms/{code}/admission", rooms::leave)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
 
-    route
-        .post("/rooms/{code}/rounds", rooms::start_round)
-        .middleware(Throttle::per_minute(60).bucket("room-manage"));
-    route
-        .post("/rooms/{code}/rounds/{id}/taps/{sequence}", rooms::tap)
-        .middleware(Throttle::per_minute(2_400).bucket("room-tap"));
+        route
+            .post("/rooms/{code}/rounds", rooms::start_round)
+            .middleware(Throttle::per_minute(60).bucket("room-manage"));
+        route
+            .post("/rooms/{code}/rounds/{id}/taps/{sequence}", rooms::tap)
+            .middleware(Throttle::per_minute(2_400).bucket("room-tap"));
+    });
 
     route.fallback(async || laravel::abort(404));
 }

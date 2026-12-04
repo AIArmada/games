@@ -139,3 +139,31 @@ async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: 
         .await
         .assert_not_found();
 }
+
+#[laravel::test]
+async fn room_responses_are_never_cacheable(app: Application) {
+    let created = app.post("/api/rooms").await;
+    created.assert_ok().assert_header("cache-control", "private, no-store");
+    let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
+    let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
+    let token = host["token"].as_str().unwrap();
+
+    app.get(&path)
+        .await
+        .assert_not_found()
+        .assert_header("cache-control", "private, no-store");
+    app.get(&path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "private, no-store");
+    app.post(format!("{path}/members"))
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "private, no-store");
+    app.delete(&path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "private, no-store");
+}
