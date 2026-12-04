@@ -1,0 +1,48 @@
+# Laravel Rust framework references
+
+Official sources reviewed:
+- [Laravel Rust overview](https://laravel.com/rust): framework capabilities and design.
+- [Installation](https://laravel.com/rust/docs/installation): prerequisites, CLI, PostgreSQL, development, production, health checks and Cloud.
+- [Development](https://laravel.com/rust/docs/development): coding-agent workflow, bundled guides, verification and Cargo caches.
+
+## Authoritative implementation workflow
+
+The framework is pre-1.0; changes can break APIs. The online documentation is useful for discovering capabilities, not proof that a particular API exists in the locked release. The current application resolves laravel-rust 0.2.0 in Cargo.lock; recheck the lockfile on every framework task. Read AGENTS.md and applicable framework skills, locate the crate's version-matched Markdown, consult documentation.md and the relevant guide, then check exact crate source if unclear. Do not substitute PHP examples or blindly adopt commands from a newer scaffold.
+
+From repository root, using the existing helper in this checkout:
+
+```sh
+cargo fetch --locked
+docs_dir="$(sh .agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh)"
+printf '%s\n' "$docs_dir"
+cat "$docs_dir/documentation.md"
+```
+
+The online development guide currently shows a Node-based docs-path.mjs helper, while this repository has docs-path.sh. Use the actual version-controlled helper; do not create a duplicate or rename it solely to match the website. If a connector-only environment cannot inspect the installed crate, obtain the exact release's documentation/source from an accessible environment or delegate that verification. Record missing evidence explicitly; do not invent signatures. When changing a framework API, record locked version, guides consulted, relevant source if needed, and actual check results in the PR or handover. Reuse existing framework capabilities before adding custom dependencies; verify with compiler, Clippy, native/HTTP tests and real browser journeys.
+
+All eight framework-supplied skills are retained:
+
+| Skill | Load when changing |
+|---|---|
+| writing-laravel-rust-apps | Framework structure, requests, handlers and idioms |
+| database-and-models | Schema, typed queries, relations, factories |
+| validation-and-input | Request/query types and input authorization |
+| auth-and-authorization | Identity, sessions and policies |
+| queues-and-workflows | Events, tasks, durable jobs and scheduling |
+| testing-laravel-rust-apps | HTTP, database and subsystem tests |
+| inertia-frontend | Page props, frontend integration and forms |
+| upgrading-laravel-rust | Framework dependency upgrades and release migration guide |
+
+The project additionally owns create-game and resume-project skills. Load applicable skills, not irrelevant ones merely to satisfy a checklist.
+
+## Applying framework capabilities
+
+Prefer async handlers, typed validation and compile-time-checked model queries. Keep state transitions inside owning features, rendering adapters independent and authoritative scores server-side. Inertia serves portal and administration; optional lazy/deferred/live props need evidence of benefit. For M-01 and M-02, inspect bundled request/response, cookie/session, CSRF, cache, rate-limiting, broadcasting and WebSocket guides. Evaluate framework Reverb for authorized lobby/round notifications; choose a measured dedicated transport if high-frequency game inputs need it. Current room APIs are HTTP; neither Reverb nor live props are implemented here. Never send child data or private room snapshots on public channels.
+
+Use background queues or durable workflows for appropriate slow or persistent operations, not rendering frames. Preserve PostgreSQL-only policy even though the framework supports other databases. Keep the existing React/Inertia shell unless measured requirements justify change. Do not infer game throughput from Laravel's published web benchmark; measure our actual workload.
+
+## Developer and deployment implications
+
+Use Rust 1.99+ and Node matching package.json; the current CI uses Node 24. Install the official Laravel CLI using the installation guide, check laravel --version and which -a laravel on macOS/Linux (Get-Command laravel -All in PowerShell) if Herd or Composer is also installed. Use the existing checkout instead of scaffolding a replacement application. laravel dev is the framework's normal local entrypoint; npm run dev and individual dev scripts are available in this repository. The Cargo command alternative works without the CLI. Keep the shared Laravel Cargo build directory, reduced third-party debug symbols and locked dependencies. Preview cleanup with cargo clean --dry-run; prefer cargo clean --workspace for project-local cleanup. Do not clear the shared cache or remove other projects' toolchains without authorization.
+
+Laravel officially advertises Cloud support for Rust, managed PostgreSQL/Valkey, queues, WebSocket servers and preview deployments. It is a candidate, not a configured deployment or approved hosting purchase. Verify project-specific asset serving, TLS, WebSocket routing, worker behavior, migrations, resource limits, pricing and security before launch. Production must disable debugging and use /up health checks; the installation guide documents release builds and optional Inertia SSR. See [operations](operations.md) and [verification](verification.md) for repository-specific procedures.

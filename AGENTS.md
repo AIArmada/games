@@ -6,6 +6,10 @@ Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md]
 
 This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
 
+## Official framework references
+
+Read the [Laravel Rust overview](https://laravel.com/rust), [installation guide](https://laravel.com/rust/docs/installation), and [development guide](https://laravel.com/rust/docs/development). Follow the [framework reference policy](docs/engineering/laravel-rust.md) before changing framework APIs. Online guides describe current upstream capabilities; the installed Cargo.lock version's bundled docs and source determine usable APIs. Record the version and guides actually consulted with verification evidence. Never guess a signature if version-matched evidence is unavailable.
+
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.

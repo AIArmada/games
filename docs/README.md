@@ -16,6 +16,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Security and safety](engineering/security.md) | Threat model, privacy, data and release gates |
 | [Verification](engineering/verification.md) | Commands, CI, browser harness, evidence and benchmarks |
 | [Operations](engineering/operations.md) | Setup, release, configuration, recovery |
+| [Laravel Rust framework references](engineering/laravel-rust.md) | Official guides, version-matched documentation and framework skills |
 | [Agent workflow](engineering/agents.md) | Parallel work, task ownership, correction loop and handoff |
 
 Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework-specific skills are under .agents/skills. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.

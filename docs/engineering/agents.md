@@ -2,7 +2,7 @@
 
 ## Resume without conversation
 
-Read AGENTS.md, docs/README.md, HANDOVER.md and ROADMAP.md. Inspect live PR/branch/head/target/CI, check working tree and compare with documented checkpoint. Read relevant rules, installed framework docs, existing feature tests. Pick highest unblocked roadmap item or user-directed item. Never rely on prior chat or assume a branch did not move. If connector-only, read exact file revisions and use compare-and-set branch updates; local tool limitations are not passing checks.
+Read AGENTS.md, docs/README.md, HANDOVER.md and ROADMAP.md. Inspect live PR/branch/head/target/CI, check working tree and compare with documented checkpoint. Read relevant rules, installed framework docs, existing feature tests. For framework work, follow [Laravel Rust reference policy](laravel-rust.md): consult exact Cargo.lock-version bundled guides and record actual sources and verification. The official overview, installation and development links are orientation; do not treat online examples as proof of the installed API. Pick highest unblocked roadmap item or user-directed item. Never rely on prior chat or assume a branch did not move. If connector-only, read exact file revisions and use compare-and-set branch updates; local tool limitations are not passing checks.
 
 ## Execution
 
