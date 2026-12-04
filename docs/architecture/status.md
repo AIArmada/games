@@ -7,7 +7,7 @@
 - Fast Tap solo game, Rust rules compiled to WASM, local-only personal record and English/Malay UI.
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
 - Brain Battle third solo cartridge, ten randomized bilingual questions, Rust/WASM rules, answer feedback and replay. Combined CI passed at 2788221, merged into main 6005c5f.
-- Native Rust rule tests, HTTP route tests and cartridge-owned Node WASM contract tests wired into CI. Build/test/list commands accept a game ID for targeted agent work.
+- Native Rust rule tests are discovered from manifests into a single integration target; HTTP route tests cover every catalog entry. Cartridge-owned Node WASM contract tests are wired into CI. Native discovery verification is pending on its follow-up branch. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for all four solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
 - Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and native Reverb/Echo admission notifications merged in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.

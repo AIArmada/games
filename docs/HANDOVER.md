@@ -31,10 +31,14 @@ Main has native Reverb/Echo, private per-admission invalidations, signed auth, s
 
 [PR #10](https://github.com/AIArmada/games/pull/10), feature/cartridge-import-boundaries, retargeted to main b75f2263 after #9 merged. Initial head ef01df24e835f820487ff2344b22872d78bc8c62 added TypeScript AST checks, negative fixtures and frontend CI command. Follow-up closes broad root-level glob and test-only import cases and rejects source-tree symlinks. This is a browser-source gate, not a Rust architecture audit or a sandbox; existing production private-bank asset scans remain required. No dependency changes. Local complete repository build unavailable in connector-only workflow. Exact checker and fixture blobs df702a1/856d97f passed all three local Node test groups (Node 22.16.0, TypeScript 5.8.3). CI [47401055767](https://github.com/AIArmada/games/actions/runs/47401055767) at 45274e9 passed the new ownership gate against real repository sources, all four WASM tests and TypeScript; frontend failed only two formatter hunks. CI's `vp check --fix` reported no lint/type errors. Applied both exact suggested formatting changes; verify final combined CI before merge. Generator and physical-device gates remain pending.
 
+## EN-02 native test discovery follow-up
+
+Branch feature/discovered-native-cartridge-tests is stacked on PR #10 exact head 2de64ab2cb42df5496ec7ea800e3af58ebe8b0. CI 47401338602 frontend passed at that predecessor; full browser job pending when this branch was created. Build-time manifest discovery now generates native rule test modules, replacing the four one-line per-game test wrappers. The catalog HTTP test iterates every discovered game. Existing rule and browser tests are unchanged. No new dependencies or framework API changes; the HTTP test uses the existing Application.get and Inertia assertion pattern. Local Cargo unavailable; full CI required. Merge #10 first, retarget follow-up to main, then verify exact combined CI. Generator remains a separate next task.
+
 ## Resume order
 
 1. Verify PR #10 browser ownership gate and all existing journeys, merge exact green head.
-2. Implement a real cartridge generator with a new consumer; qualify Treasure Island on physical devices.
+2. Verify native test discovery and generic route coverage, then implement a real cartridge generator with a new consumer; qualify Treasure Island on physical devices.
 3. M-01 credential/abuse hardening and M-02 load/failure recovery remain.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 
