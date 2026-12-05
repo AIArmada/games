@@ -218,7 +218,7 @@ try {
             }
         }
 
-        async function startGame({ directory, manifest }) {
+        async function startRound(manifest) {
             assert.ok(guests.length >= manifest.minPlayers && guests.length <= manifest.maxPlayers);
             const observations = guests.map((player) =>
                 player.waitForResponse(async (response) => {
@@ -247,20 +247,30 @@ try {
             assert.equal(snapshot.round.game, manifest.id);
             assert.notEqual(snapshot.round.id, previousRound);
             assert.ok(snapshot.round.scores.every((score) => score.score === 0));
-            const playerSnapshots = await Promise.all(observed.slice(0, guests.length).map((response) => response.json()));
+            const playerSnapshots = await Promise.all(
+                observed.slice(0, guests.length).map((response) => response.json()),
+            );
             for (const playerSnapshot of playerSnapshots) {
                 assert.equal(playerSnapshot.round.id, snapshot.round.id);
                 assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
             }
             previousRound = snapshot.round.id;
+            return {
+                hostRound: snapshot.round,
+                guestRounds: playerSnapshots.map((playerSnapshot) => playerSnapshot.round),
+            };
+        }
+
+        async function startGame({ directory, manifest }) {
+            const { hostRound, guestRounds } = await startRound(manifest);
             const journey = await import(pathToFileURL(resolve(directory, 'party.test.mjs')).href);
             await journey.verifyStart({
                 page,
                 guest,
                 guests: [...guests],
-                hostRound: snapshot.round,
-                guestRound: playerSnapshots[0].round,
-                guestRounds: playerSnapshots.map((playerSnapshot) => playerSnapshot.round),
+                hostRound,
+                guestRound: guestRounds[0],
+                guestRounds,
             });
             return journey.default;
         }
@@ -326,9 +336,18 @@ try {
         await page.getByRole('button', { name: 'Stop playlist' }).click();
         await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
         await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
-        await startGame(partyGames[0]);
+        await expandRoster(2);
+        const fastTap = partyGames.find(({ manifest }) => manifest.id === 'fast-tap');
+        assert.ok(fastTap);
+        const { hostRound, guestRounds } = await startRound(fastTap.manifest);
+        assert.equal(hostRound.scores.length, 2);
+        assert.equal(guestRounds.length, 2);
+        assert.equal(new Set(hostRound.scores.map((score) => score.id)).size, 2);
         await page.getByRole('button', { name: 'Close room' }).click();
-        await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+        for (const player of guests) {
+            await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+        }
+        console.log('Shared two-guest browser roster and revocation passed');
         await guestContext.close();
     }
     assert.deepEqual(errors, []);

@@ -172,3 +172,5 @@ Owner directed the platform agent to prioritize mandatory shared technical capab
 ## EN-02 Manifest-driven multiplayer browser roster
 
 Stacked on #39 at f9733365. Shared party harness now sorts by minimum required guest count, grows the roster only as needed, waits one join-throttle window before expanding, verifies every guest observes the same round ID and initial score projection, and passes all guest pages/start snapshots to game-owned tests. Additional guests leave before single-guest playlist checks. Existing games remain unchanged. The multi-guest branch is not yet exercised by an actual minPlayers>1 cartridge; full integration verification pending. No individual games developed in this task.
+
+PR #39 full CI 47504488099 passed at f9733365, merged main 1afce4ae. Retargeted #40 to main. CI 47504715992 frontend stopped on one formatter hunk; fixed. Added mandatory actual two-guest regression after common playlist checks using existing Fast Tap: provision second independent context, verify host and both guests observe the same two-player round, then revoke both by closing the room. No cartridge changes. Combined CI pending.
