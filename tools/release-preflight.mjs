@@ -71,8 +71,26 @@ export function verifyAsset(file, contentType, expected, received) {
     assert.equal(digest(received), digest(expected), 'Deployed asset differs from locked build: ' + file);
 }
 
-export async function verifyRelease(origin, local) {
-    const report = { origin, local, routes: [], assets: [] };
+export function verifyFixtureIsolation(games, manifest, integration = false) {
+    const fixture = 'verification-party-fixture';
+    const game = games.find((entry) => entry.id === fixture);
+    const entries = Object.keys(manifest).filter((key) => key.startsWith('games/' + fixture + '/'));
+    if (integration) {
+        assert.deepEqual(game?.modes, ['party'], 'Integration build must contain the party-only fixture');
+        assert.ok(entries.includes('games/' + fixture + '/Party.tsx'));
+    } else {
+        assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
+        assert.equal(entries.length, 0, 'Temporary verification game assets cannot enter a release');
+    }
+}
+
+export async function verifyRelease(origin, local, integration = false) {
+    assert.ok(!integration || local, 'Fixture verification is restricted to local CI');
+    const games = cartridges().map(({ manifest }) => manifest);
+    const directory = 'public/build';
+    const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
+    verifyFixtureIsolation(games, manifest, integration);
+    const report = { origin, local, integration, routes: [], assets: [] };
     async function get(path, status = 200, accept = 'text/html') {
         const response = await fetch(origin + path, {
             headers: { Accept: accept },
@@ -91,7 +109,6 @@ export async function verifyRelease(origin, local) {
     const party = await get('/party');
     verifyPageHeaders(party.headers, local);
     await party.arrayBuffer();
-    const games = cartridges().map(({ manifest }) => manifest);
     const catalog = await get('/api/games', 200, 'application/json');
     const remote = await catalog.json();
     const sort = (items) => [...items].sort((a, b) => a.id.localeCompare(b.id));
@@ -106,8 +123,6 @@ export async function verifyRelease(origin, local) {
     assert.match(denied.headers.get('cache-control') ?? '', /(?:^|,\s*)no-store(?:,|$)/);
     await denied.arrayBuffer();
 
-    const directory = 'public/build';
-    const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
     const files = new Set();
     for (const entry of Object.values(manifest)) {
         for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) {
@@ -140,13 +155,15 @@ export async function verifyRelease(origin, local) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const local = process.argv[3] === '--local';
-    if (!process.argv[2] || process.argv.length !== (local ? 4 : 3)) {
-        throw new Error('Usage: node tools/release-preflight.mjs <https-origin> [--local]');
+    const integration = local && process.argv[4] === '--integration-fixture';
+    if (!process.argv[2] || process.argv.length !== (integration ? 5 : local ? 4 : 3)) {
+        throw new Error('Usage: node tools/release-preflight.mjs <https-origin> [--local [--integration-fixture]]');
     }
     const origin = releaseOrigin(process.argv[2], local);
-    const report = await verifyRelease(origin, local);
+    const report = await verifyRelease(origin, local, integration);
     mkdirSync('browser-artifacts', { recursive: true });
-    writeFileSync('browser-artifacts/release-preflight.json', JSON.stringify(report, null, 2) + '\n');
+    const output = integration ? 'integration-preflight.json' : 'release-preflight.json';
+    writeFileSync(join('browser-artifacts', output), JSON.stringify(report, null, 2) + '\n');
     console.log(
         'Read-only release preflight passed: ' + report.routes.length + ' routes, ' + report.assets.length + ' assets',
     );
