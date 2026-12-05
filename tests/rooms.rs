@@ -658,3 +658,76 @@ async fn room_runtime_requires_shared_redis_limits_without_affecting_catalog(app
     app.post("/api/rooms").await.assert_status(503);
     app.get("/api/games").await.assert_ok();
 }
+
+#[laravel::test]
+async fn browser_admission_budget_preserves_live_rooms_and_prunes_revoked_cookies(app: Application) {
+    app.freeze_time();
+    let mut hosts = Vec::new();
+    for _ in 0..8 {
+        let mut request = app.post("/api/rooms");
+        for (auth, _) in &hosts {
+            let auth: &AdmissionAuth = auth;
+            request = request.cookie(&auth.name, &auth.secret);
+        }
+        let created = request.await;
+        created.assert_ok();
+        let auth = AdmissionAuth::from(&created);
+        let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+        hosts.push((auth, path));
+    }
+    let mut full = app.post("/api/rooms");
+    for (auth, _) in &hosts {
+        full = full.cookie(&auth.name, &auth.secret);
+    }
+    full.await.assert_status(422);
+    let (retired, path) = &hosts[0];
+    app.delete(path).party(retired).await.assert_ok();
+    let mut next = app.post("/api/rooms");
+    for (auth, _) in &hosts {
+        next = next.cookie(&auth.name, &auth.secret);
+    }
+    let created = next.await;
+    created.assert_ok().assert_cookie_expired(&retired.name);
+    for (auth, path) in hosts.iter().skip(1) {
+        app.get(path).party(auth).await.assert_ok();
+        created.assert_cookie_missing(&auth.name);
+    }
+    let auth = AdmissionAuth::from(&created);
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+    app.get(&path).party(&auth).await.assert_ok();
+}
+
+#[laravel::test]
+async fn pending_deadline_releases_browser_admission_budget_without_touching_other_cookies(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    let host = AdmissionAuth::from(&created);
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+    let joined = app.post(format!("{path}/members")).await;
+    let guest = AdmissionAuth::from(&joined);
+    app.travel(300.seconds());
+    let next = app
+        .post(format!("{path}/members"))
+        .cookie(&host.name, &host.secret)
+        .cookie(&guest.name, &guest.secret)
+        .cookie("theme", "light")
+        .await;
+    next.assert_ok()
+        .assert_cookie_expired(&guest.name)
+        .assert_cookie_missing(&host.name)
+        .assert_cookie_missing("theme");
+    app.get(&path).party(&host).await.assert_ok();
+    app.get(&path).party(&guest).await.assert_not_found();
+}
+
+#[laravel::test]
+async fn admission_scan_rejects_excess_cookie_names_before_allocating_room_state(app: Application) {
+    let mut request = app.post("/api/rooms");
+    for i in 0..33 {
+        request = request.cookie(
+            &format!("party-rooms.PLAY.0193fced-4f35-7000-8000-{i:012x}.host"),
+            "invalid",
+        );
+    }
+    request.await.assert_status(431);
+}

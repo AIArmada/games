@@ -4,7 +4,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::credential::{self, Credential};
+use super::credential::{self, Budget, Credential};
 use super::{self as rooms, Admission, HostAction};
 
 #[middleware]
@@ -72,12 +72,24 @@ fn admission_response(admission: Admission, secure: bool) -> Response {
     Response::new(Json(json!({"code": admission.code, "room": admission.room}))).with_cookie(cookie)
 }
 
+fn full_browser(budget: Budget) -> Response {
+    budget.clean(Response::new(Json(json!({"message": "Admission budget exhausted"}))).with_status(422))
+}
+
 pub async fn create(request: Request) -> laravel::Result<Response> {
-    Ok(admission_response(rooms::create().await?, request.is_secure()))
+    let budget = Budget::inspect(&request).await?;
+    if budget.full() {
+        return Ok(full_browser(budget));
+    }
+    Ok(budget.clean(admission_response(rooms::create().await?, request.is_secure())))
 }
 
 pub async fn join(Params(code): Params<String>, request: Request) -> laravel::Result<Response> {
-    Ok(admission_response(rooms::join(&code).await?, request.is_secure()))
+    let budget = Budget::inspect(&request).await?;
+    if budget.full() {
+        return Ok(full_browser(budget));
+    }
+    Ok(budget.clean(admission_response(rooms::join(&code).await?, request.is_secure())))
 }
 
 pub async fn show(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
