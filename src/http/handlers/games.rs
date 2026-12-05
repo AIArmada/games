@@ -9,11 +9,7 @@ pub async fn index() -> Page {
 
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
     let game = catalog::find(&slug)
-        .filter(|game| {
-            game["modes"]
-                .as_array()
-                .is_some_and(|modes| modes.iter().any(|mode| mode == "solo"))
-        })
+        .filter(|game| game.supports_solo())
         .ok_or_else(|| laravel::abort(404))?;
 
     Ok(inertia::render("Games/Play", props! { game }))

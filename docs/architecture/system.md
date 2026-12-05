@@ -24,7 +24,7 @@ Independent benchmark crate (Bevy; not server-linked)
 | Path | Actual responsibility |
 |---|---|
 | src/app.rs, src/routes | Composition, web/API/health/channel routing |
-| src/features/catalog | Embedded manifest catalog; read-only lookup |
+| src/features/catalog | Embedded typed manifest catalog; shared build/runtime schema and read-only lookup |
 | build.rs | Build-time manifest discovery and validation; generates catalog.json in OUT_DIR |
 | src/http/handlers/games.rs | Catalog and play-page transport |
 | src/features/rooms/{mod.rs,state.rs,http.rs,realtime.rs} | Exclusive room-cache authority, transitions and API adaptation |

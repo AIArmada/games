@@ -1,7 +1,4 @@
-#[path = "../build/game_manifest.rs"]
-mod game_manifest;
-
-use game_manifest::Manifest;
+use app::features::catalog::{self, Manifest};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -89,6 +86,7 @@ fn party_declaration_requires_supported_player_range() {
 #[test]
 fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
+    let mut count = 0;
     for entry in fs::read_dir(&directory).unwrap() {
         let entry = entry.unwrap();
         if !entry.path().is_dir() {
@@ -99,7 +97,15 @@ fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
         let json = fs::read_to_string(entry.path().join("game.json")).unwrap();
         let manifest = Manifest::parse(id, &json).unwrap();
         manifest.verify_files(&entry.path()).unwrap();
+        let runtime = catalog::find(id).expect("discovered manifest");
+        assert_eq!(
+            serde_json::to_value(runtime).unwrap(),
+            serde_json::from_str::<Value>(&json).unwrap(),
+            "{id}"
+        );
+        count += 1;
     }
+    assert_eq!(catalog::games().len(), count);
     let mut manifest = valid();
     manifest["id"] = json!("memory-match");
     let solo = Manifest::parse("memory-match", &manifest.to_string()).unwrap();

@@ -89,16 +89,16 @@ mod contract_tests {
     fn every_party_cartridge_enforces_roster_and_authoritative_round_boundaries() {
         let now = 1_000_000;
         for game in catalog::games() {
-            let id = game["id"].as_str().unwrap();
-            let party = game["modes"].as_array().unwrap().iter().any(|mode| mode == "party");
+            let id = game.id.as_str();
+            let party = game.supports_party();
             assert_eq!(PartyRound::duration(id).is_some(), party, "{id}");
             if !party {
                 assert!(PartyRound::new(id, "round".into(), now, roster(1), 42).is_none());
                 continue;
             }
             let duration = PartyRound::duration(id).unwrap();
-            let min = game["minPlayers"].as_u64().unwrap() as usize;
-            let max = game["maxPlayers"].as_u64().unwrap() as usize;
+            let (min, max) = game.party_player_range();
+            let (min, max) = (usize::from(min), usize::from(max));
             for count in 0..=9 {
                 let players = roster(count);
                 let expected = (min..=max).contains(&count);
