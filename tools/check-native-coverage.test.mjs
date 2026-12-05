@@ -16,6 +16,9 @@ await test('requires actual passing native tests for every declared mode', () =>
     assert.doesNotThrow(() => verifyNativeCoverage(log, games));
     assert.throws(() => verifyNativeCoverage(log.replace('rules ... ok', 'rules ... ignored'), games), /sample-game/);
     assert.throws(() => verifyNativeCoverage(log.replace('round ... ok', 'round ... FAILED'), games), /sample-game/);
-    assert.throws(() => verifyNativeCoverage(log.replace('game_party_only::', 'game_party_only_extra::'), games), /party-only/);
+    assert.throws(
+        () => verifyNativeCoverage(log.replace('game_party_only::', 'game_party_only_extra::'), games),
+        /party-only/,
+    );
     assert.throws(() => verifyNativeCoverage('test result: ok. 0 passed', games), /No passing native tests/);
 });

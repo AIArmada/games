@@ -20,7 +20,11 @@ function run(command, args, capture = false) {
 
 let nativeLog = '';
 if (manifest.modes.includes('solo')) {
-    nativeLog += run('cargo', ['test', '--locked', '--test', 'cartridge_rules', module, '--', '--format', 'pretty'], true);
+    nativeLog += run(
+        'cargo',
+        ['test', '--locked', '--test', 'cartridge_rules', module, '--', '--format', 'pretty'],
+        true,
+    );
     run(process.execPath, ['tools/test-games.mjs', id]);
 }
 if (manifest.modes.includes('party')) {
