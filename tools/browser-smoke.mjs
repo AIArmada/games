@@ -205,6 +205,11 @@ try {
             console.log('Browser party journey passed: ' + game.manifest.id);
         }
         await page.getByRole('checkbox', { name: 'Brain Battle', exact: true }).uncheck();
+        const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
+        await fastTapChoice.uncheck();
+        await page.getByRole('status').filter({ hasText: 'Select at least one game to start a playlist.' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
+        await fastTapChoice.check();
         await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
         assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
         await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
@@ -236,6 +241,12 @@ try {
                 .getByTestId('playlist-progress')
                 .filter({ hasText: '2/' + total })
                 .waitFor({ timeout: 45000 });
+        }
+        for (const participant of [page, guest]) {
+            await participant
+                .getByRole('status')
+                .filter({ hasText: `Round 2/${total}: Fast Tap` })
+                .waitFor();
         }
         await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
         await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });

@@ -64,6 +64,13 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                             {copy.playlistRound} {playlist.current}/{playlist.games.length}
                         </p>
                     </div>
+                    <p role="status" aria-atomic="true" className="sr-only">
+                        {playlist.cancelled
+                            ? copy.playlistCancelled
+                            : playlist.finished
+                              ? copy.playlistComplete
+                              : `${copy.playlistRound} ${playlist.current}/${playlist.games.length}: ${title(playlist.games[playlist.current - 1])}`}
+                    </p>
                     <progress
                         aria-label={copy.playlistRound}
                         max={playlist.games.length}
@@ -86,9 +93,9 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                         ))}
                     </ol>
                     {playlist.next_round_at !== null && round && now >= round.ends_at && (
-                        <p role="status">
+                        <p>
                             {copy.playlistNext}: {title(playlist.games[playlist.current])} ·{' '}
-                            {Math.max(0, Math.ceil((playlist.next_round_at - now) / 1000))}s
+                            {Math.max(0, Math.ceil((playlist.next_round_at - now) / 1000))} {copy.seconds}
                         </p>
                     )}
                     <div className="grid gap-2">
@@ -135,6 +142,7 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
                     {!eligible.length && <p>{copy.playlistEligibility}</p>}
+                    {eligible.length > 0 && selected.length === 0 && <p role="status">{copy.playlistSelectGame}</p>}
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
                         {games.map((game) => (

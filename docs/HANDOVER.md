@@ -116,13 +116,19 @@ Branch test/concurrent-playlist-load stacked on preference PR #29 at 13e01c82. E
 
 ## M-01 Atomic active-room capacity
 
-Branch fix/atomic-room-capacity stacked on PR #30 at 9b81f02e. Native Redis Lua creation reserves a slot and creates exact room key atomically in one namespace-wide expiry-index sorted set; prune by Redis clock, cap defaults to 512, zero or >10,000 disables creation. Room count is a provisional configuration, not measured production capacity. Creation uses SET NX PX; failed SET releases reserved slot. Verified exact raw-state delete releases slot; stale deletes cannot release a reused code. Index TTL exceeds maximum hard room TTL and does not extend room lifetime. Expired rooms reclaim on next create. Capacity exhaustion returns 503, existing rooms unaffected. Deploy only on single authoritative Redis primary with noeviction, consistent namespace/limit across nodes and drained pre-index rooms; no backfill or fallback. Native actual Redis TTL and stale deletion regressions, HTTP capacity/reclaim and actual two-process capacity/independent admission-budget test. Initial CI 47497227759 Rust stopped on formatting; applied exact output. Full CI pending.
+Branch fix/atomic-room-capacity stacked on PR #30 at 9b81f02e. Native Redis Lua creation reserves a slot and creates exact room key atomically in one namespace-wide expiry-index sorted set; prune by Redis clock, cap defaults to 512, zero or >10,000 disables creation. Room count is a provisional configuration, not measured production capacity. Creation uses SET NX PX; failed SET releases reserved slot. Verified exact raw-state delete releases slot; stale deletes cannot release a reused code. Index TTL exceeds maximum hard room TTL and does not extend room lifetime. Expired rooms reclaim on next create. Capacity exhaustion returns 503, existing rooms unaffected. Deploy only on single authoritative Redis primary with noeviction, consistent namespace/limit across nodes and drained pre-index rooms; no backfill or fallback. Native actual Redis TTL and stale deletion regressions, HTTP capacity/reclaim and actual two-process capacity/independent admission-budget test. Initial CI 47497227759 Rust stopped on formatting; applied exact output. Final CI 47497462471 passed at 460a4588; PR #31 merged into main ac80e05cb543169ae5d7fb4babe27364cf367664.
 
 ## Resume order
 
-1. Verify and merge #31 active-room capacity.
+1. Verify and merge #32 Party Director accessibility; retargeted to main after #31 merged.
 2. Qualify Redis outage/recovery and sustained multi-room workload.
 3. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
 4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
 
 No compatibility routes, backfill, legacy transport or speculative frameworks. No production deployment, durable results, billing or physical-device certification yet. Follow repository instructions; preserve official framework capabilities. Update exact evidence here and in roadmap after substantive work.
+
+## UX-01 Party Director accessible announcements
+
+Branch feature/party-director-accessibility stacked on PR #31 at 460a4588. Stable live-region round and completion announcements replace per-second countdown announcements; countdown units localized, empty selection receives explicit localized feedback. Browser regression checks empty-selection prevention and both participants' second-round live region. No framework API or dependency changes. Full CI pending; physical assistive-technology testing remains open.
+
+Initial CI 47497903191 at 186339b8 found one browser-test formatter hunk; applied the exact suggested fix. Full CI pending.
