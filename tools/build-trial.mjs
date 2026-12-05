@@ -82,7 +82,9 @@ async function thirdPartyNotices(modules) {
     const notices = [];
     for (const directory of [...packages].sort()) {
         const info = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
-        const names = (await readdir(directory)).filter((name) => /^(?:licen[cs]e|copying|notice)(?:\..+)?$/i.test(name));
+        const names = (await readdir(directory)).filter((name) =>
+            /^(?:licen[cs]e|copying|notice)(?:\..+)?$/i.test(name),
+        );
         if (!names.length) throw new Error('Missing third-party license notice for ' + info.name);
         const texts = await Promise.all(names.sort().map((name) => readFile(resolve(directory, name), 'utf8')));
         notices.push(info.name + '@' + info.version + '\n' + texts.join('\n\n'));
