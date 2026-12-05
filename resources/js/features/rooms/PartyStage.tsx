@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-import CartridgeBoundary from '../games/CartridgeBoundary';
+import CartridgeBoundary, { CartridgeFailure } from '../games/CartridgeBoundary';
 import type { GameManifest, Locale } from '../games/contracts';
 import { messages } from '../games/localization';
 import { findPartyCartridge } from './cartridges';
@@ -127,12 +127,12 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                 </section>
             )}
             {round && (
-                <CartridgeBoundary key={round.id} fallback={<p role="alert">{messages[locale].unavailable}</p>}>
+                <CartridgeBoundary key={round.id} fallback={<CartridgeFailure locale={locale} />}>
                     <Suspense fallback={<p role="status">{messages[locale].loading}</p>}>
                         {Cartridge ? (
                             <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
                         ) : (
-                            <p role="alert">{messages[locale].unavailable}</p>
+                            <CartridgeFailure locale={locale} />
                         )}
                     </Suspense>
                 </CartridgeBoundary>

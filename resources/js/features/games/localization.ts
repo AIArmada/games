@@ -16,6 +16,8 @@ export const messages = {
         language: 'Language',
         noAccount: 'No downloads. No account needed.',
         unavailable: 'This game could not be loaded.',
+        reload: 'Reload page',
+        reloadHint: 'Reload to try again. Unsaved local progress may be lost.',
     },
     ms: {
         brand: 'Playroom',
@@ -31,6 +33,8 @@ export const messages = {
         language: 'Bahasa',
         noAccount: 'Tiada muat turun. Tiada akaun diperlukan.',
         unavailable: 'Permainan ini tidak dapat dimuatkan.',
+        reload: 'Muat semula halaman',
+        reloadHint: 'Muat semula untuk mencuba lagi. Kemajuan yang tidak disimpan mungkin hilang.',
     },
 } satisfies Record<Locale, Record<string, string>>;
 
