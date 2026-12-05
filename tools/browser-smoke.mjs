@@ -243,7 +243,10 @@ try {
                 .waitFor({ timeout: 45000 });
         }
         for (const participant of [page, guest]) {
-            await participant.getByRole('status').filter({ hasText: `Round 2/${total}: Fast Tap` }).waitFor();
+            await participant
+                .getByRole('status')
+                .filter({ hasText: `Round 2/${total}: Fast Tap` })
+                .waitFor();
         }
         await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
         await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });

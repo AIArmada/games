@@ -130,3 +130,5 @@ No compatibility routes, backfill, legacy transport or speculative frameworks. N
 ## UX-01 Party Director accessible announcements
 
 Branch feature/party-director-accessibility stacked on PR #31 at 460a4588. Stable live-region round and completion announcements replace per-second countdown announcements; countdown units localized, empty selection receives explicit localized feedback. Browser regression checks empty-selection prevention and both participants' second-round live region. No framework API or dependency changes. Full CI pending; physical assistive-technology testing remains open.
+
+Initial CI 47497903191 at 186339b8 found one browser-test formatter hunk; applied the exact suggested fix. Full CI pending.
