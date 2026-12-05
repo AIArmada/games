@@ -86,10 +86,14 @@ impl Manifest {
         if !manifest.modes.contains(&Mode::Solo) || !unique(&manifest.modes) {
             return Err("modes must contain solo and may include party once".into());
         }
-        if manifest.min_players != 1
-            || (manifest.supports_party() && !(2..=8).contains(&manifest.max_players))
-            || (!manifest.supports_party() && manifest.max_players != 1)
-        {
+        let valid_player_range = if manifest.supports_party() {
+            (1..=8).contains(&manifest.min_players)
+                && (2..=8).contains(&manifest.max_players)
+                && manifest.min_players <= manifest.max_players
+        } else {
+            manifest.min_players == 1 && manifest.max_players == 1
+        };
+        if !valid_player_range {
             return Err("invalid player range for declared modes".into());
         }
         if manifest.inputs.is_empty() || !unique(&manifest.inputs) {
