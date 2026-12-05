@@ -91,10 +91,21 @@ impl Playlist {
             return None;
         }
         let games = PartyRound::eligible(roster.len());
+        let deadline = (now + i64::from(minutes) * 60_000).min(room_expires - 1);
+        Self::build(id, now, deadline, roster, seed, &games)
+    }
+
+    fn build(
+        id: String,
+        now: i64,
+        deadline: i64,
+        roster: Vec<(String, u32)>,
+        seed: u32,
+        games: &[&str],
+    ) -> Option<Self> {
         if games.len() < 2 {
             return None;
         }
-        let deadline = (now + i64::from(minutes) * 60_000).min(room_expires - 1);
         let offset = seed as usize % games.len();
         let mut cursor = now;
         let mut rounds = Vec::new();
@@ -224,7 +235,7 @@ mod tests {
 
     #[test]
     fn schedule_respects_budget_and_transitions_at_server_boundaries() {
-        let mut playlist = Playlist::new(1, "p".into(), 0, 120_000, roster(), 1).unwrap();
+        let mut playlist = Playlist::build("p".into(), 0, 60_000, roster(), 1, &["brain-battle", "fast-tap"]).unwrap();
         let start = playlist.view(0);
         assert_eq!(start.games, ["fast-tap", "brain-battle"]);
         assert_eq!(start.ends_at, 45_000);
@@ -255,7 +266,7 @@ mod tests {
 
     #[test]
     fn cancellation_preserves_completed_results_and_discards_unfinished_round() {
-        let mut playlist = Playlist::new(1, "p".into(), 0, 120_000, roster(), 1).unwrap();
+        let mut playlist = Playlist::build("p".into(), 0, 60_000, roster(), 1, &["brain-battle", "fast-tap"]).unwrap();
         assert!(playlist.input("p-0", "a", 1, 0, 3_000));
         assert!(playlist.cancel(18_500));
         let result = playlist.view(100_000);
@@ -266,7 +277,7 @@ mod tests {
         assert!(playlist.round_view(100_000, None).is_none());
         assert!(!playlist.input("p-1", "a", 1, 0, 21_000));
         assert!(!playlist.cancel(20_000));
-        assert!(Playlist::new(1, "p".into(), 0, 20_000, roster(), 1).is_none());
+        assert!(Playlist::build("p".into(), 0, 20_000, roster(), 1, &["brain-battle", "fast-tap"]).is_none());
         assert!(Playlist::new(4, "p".into(), 0, 300_000, roster(), 1).is_none());
         assert!(Playlist::new(1, "p".into(), 0, 120_000, vec![], 1).is_none());
         let extended = Playlist::new(3, "p".into(), 0, 300_000, roster(), 1).unwrap();

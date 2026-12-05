@@ -13,6 +13,17 @@ export interface PartyRound {
     scores: { id: string; number: number; score: number; sequence: number }[];
 }
 
+export interface Playlist {
+    current: number;
+    completed: number;
+    games: string[];
+    ends_at: number;
+    next_round_at: number | null;
+    finished: boolean;
+    cancelled: boolean;
+    scores: { id: string; number: number; points: number }[];
+}
+
 export interface Snapshot {
     code: string;
     revision: number;
@@ -25,6 +36,7 @@ export interface Snapshot {
     own_id: string | null;
     pair: string | null;
     round: PartyRound | null;
+    playlist: Playlist | null;
     server_now_ms: number;
     next_admission_expiry_at: number | null;
 }

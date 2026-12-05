@@ -204,6 +204,28 @@ try {
             await verify({ page, guest, output });
             console.log('Browser party journey passed: ' + game.manifest.id);
         }
+        const playlistStart = page.waitForResponse((response) =>
+            response.request().method() === 'POST' && response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1'),
+        );
+        await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
+        const playlistResponse = await playlistStart;
+        assert.ok(playlistResponse.ok());
+        const initialPlaylist = (await playlistResponse.json()).playlist;
+        assert.ok(initialPlaylist.games.length >= 2);
+        const total = initialPlaylist.games.length;
+        for (const participant of [page, guest]) {
+            await participant.getByTestId('playlist-progress').filter({ hasText: '1/' + total }).waitFor();
+        }
+        await guest.reload();
+        await guest.getByTestId('playlist-progress').filter({ hasText: '1/' + total }).waitFor();
+        for (const participant of [page, guest]) {
+            await participant.getByTestId('playlist-progress').filter({ hasText: '2/' + total }).waitFor({ timeout: 45000 });
+        }
+        await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
+        await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
+        await page.getByRole('button', { name: 'Stop playlist' }).click();
+        await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+        await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
         await startGame(partyGames[0]);
         await page.getByRole('button', { name: 'Close room' }).click();
         await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();

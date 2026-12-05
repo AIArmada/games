@@ -54,6 +54,10 @@ fn rejects_invalid_manifest_fields() {
 
 #[test]
 fn party_declaration_requires_supported_player_range() {
+    let mut party = valid();
+    party["modes"] = json!(["solo", "party"]);
+    party["maxPlayers"] = json!(4);
+    assert_eq!(Manifest::parse("test-game", &party.to_string()).unwrap().party_player_range(), (1, 4));
     let mut manifest = valid();
     manifest["modes"] = json!(["solo", "party"]);
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());

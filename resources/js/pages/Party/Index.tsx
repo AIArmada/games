@@ -308,7 +308,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                         {copied ? copy.copied : copy.copy}
                                     </button>
                                     <p>{copy.private}</p>
-                                    <p>{room.locked ? copy.locked : copy.available}</p>
+                                    <p>{room.playlist && !room.playlist.finished ? copy.playlistAdmission : room.locked ? copy.locked : copy.available}</p>
                                     <button
                                         type="button"
                                         className={secondary}
@@ -328,7 +328,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                             <button
                                                 type="button"
                                                 className={button}
-                                                disabled={busy}
+                                                disabled={busy || Boolean(room.playlist && !room.playlist.finished)}
                                                 onClick={() =>
                                                     void manage('/members/' + guest.id + '/approval', 'POST')
                                                 }
@@ -355,6 +355,8 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                 locale={locale}
                                 busy={busy}
                                 onStart={(game) => void manage('/rounds/' + game, 'POST')}
+                                onPlaylist={(minutes) => void manage('/playlist/' + minutes, 'POST')}
+                                onStop={() => void manage('/playlist', 'DELETE')}
                                 onInput={input}
                             />
                             <h3 className="text-xl font-black">{copy.roster}</h3>
