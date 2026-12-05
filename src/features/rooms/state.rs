@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use super::director::{Playlist, PlaylistView, Session};
 use super::rounds::{PartyRound, RoundView};
 
 const MAX_PLAYERS: usize = 8;
@@ -17,7 +18,7 @@ pub struct Room {
     locked: bool,
     revision: u64,
     pub expires_at: i64,
-    round: Option<PartyRound>,
+    session: Option<Session>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -72,6 +73,7 @@ pub struct Snapshot {
     own_id: Option<String>,
     pair: Option<String>,
     round: Option<RoundView>,
+    playlist: Option<PlaylistView>,
     server_now_ms: i64,
     next_admission_expiry_at: Option<i64>,
 }
@@ -106,7 +108,7 @@ impl Room {
             locked: false,
             revision: 0,
             expires_at,
-            round: None,
+            session: None,
         }
     }
 
@@ -189,6 +191,7 @@ impl Room {
             .count();
         if now >= self.expires_at * 1_000
             || self.locked
+            || self.playlist_active(now)
             || pending >= MAX_PENDING
             || self.players.len() - pending >= MAX_PLAYERS
             || id.is_empty()
@@ -224,7 +227,7 @@ impl Room {
         if self.players[index].number().is_some() {
             return Ok(());
         }
-        if self.players[index].pending(now).is_none() {
+        if self.playlist_active(now) || self.players[index].pending(now).is_none() {
             return Err(());
         }
 
@@ -262,22 +265,59 @@ impl Room {
         }
     }
 
-    pub fn start_round(&mut self, game: &str, id: String, now: i64, seed: u32) -> Result<(), ()> {
-        let duration = PartyRound::duration(game).ok_or(())?;
-        if self.round.as_ref().is_some_and(|round| round.active(now)) || now + duration >= self.expires_at * 1_000 {
-            return Err(());
-        }
-
-        let players: Vec<_> = self
-            .players
+    fn approved_players(&self) -> Vec<(String, u32)> {
+        self.players
             .iter()
             .filter_map(|player| player.number().map(|number| (player.id.clone(), number)))
-            .collect();
-        if players.is_empty() {
+            .collect()
+    }
+
+    fn session_active(&self, now: i64) -> bool {
+        self.session.as_ref().is_some_and(|session| session.active(now))
+    }
+
+    fn playlist_active(&self, now: i64) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.playlist_active(now))
+    }
+
+    pub fn start_round(&mut self, game: &str, id: String, now: i64, seed: u32) -> Result<(), ()> {
+        let duration = PartyRound::duration(game).ok_or(())?;
+        if self.session_active(now) || now + duration >= self.expires_at * 1_000 {
             return Err(());
         }
 
-        self.round = Some(PartyRound::new(game, id, now, players, seed).ok_or(())?);
+        let players = self.approved_players();
+        if !PartyRound::eligible(players.len()).contains(&game) {
+            return Err(());
+        }
+
+        self.session = Some(Session::Single(
+            PartyRound::new(game, id, now, players, seed).ok_or(())?,
+        ));
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn start_playlist(&mut self, minutes: u32, id: String, now: i64, seed: u32) -> Result<(), ()> {
+        if self.session_active(now) {
+            return Err(());
+        }
+        let playlist =
+            Playlist::new(minutes, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
+        self.session = Some(Session::Playlist(playlist));
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn stop_playlist(&mut self, now: i64) -> Result<(), ()> {
+        let Some(Session::Playlist(playlist)) = self.session.as_mut() else {
+            return Err(());
+        };
+        if !playlist.cancel(now) {
+            return Err(());
+        }
         self.revision += 1;
         Ok(())
     }
@@ -292,9 +332,9 @@ impl Room {
         }
 
         let accepted = self
-            .round
+            .session
             .as_mut()
-            .is_some_and(|round| round.input(id, &player.id, sequence, value, now));
+            .is_some_and(|session| session.input(id, &player.id, sequence, value, now));
         if accepted {
             self.revision += 1;
         }
@@ -368,8 +408,8 @@ impl Room {
             round: if name == "pending" {
                 None
             } else {
-                self.round.as_ref().map(|round| {
-                    round.view(
+                self.session.as_ref().and_then(|session| {
+                    session.round_view(
                         now,
                         match role {
                             Role::Host => None,
@@ -377,6 +417,11 @@ impl Room {
                         },
                     )
                 })
+            },
+            playlist: if name == "pending" {
+                None
+            } else {
+                self.session.as_ref().and_then(|session| session.playlist_view(now))
             },
             server_now_ms: now,
             next_admission_expiry_at,

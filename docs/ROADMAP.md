@@ -18,7 +18,7 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | G-04 | First production 3D cartridge | VERIFIED d7ca8e4; PR #8 merged, Chromium keyboard/touch passed; physical-device gates pending | Engine selected by measured evidence, touch/keyboard, lazy load/teardown, real devices, bilingual |
 | EN-02 | Agent cartridge generator and harness discovery | VERIFIED 8ce1365; PR #12 merged; native/WASM/browser/factory gates passed | Scoped build/test/list/verify, new game without editing central registry, negative fixtures |
 | I-01 | Global localization/content architecture | TODO | Separate locale/region, versioned content, reviewed Chinese/Tamil, pseudolocale/RTL |
-| UX-01 | Party Director/playlists, accessible adaptive controllers | TODO M-03 | Session length/player constraints, seamless transitions, real user testing |
+| UX-01 | Party Director/playlists, accessible adaptive controllers | ACTIVE; automatic time-budgeted sessions, cumulative points and cancellation implemented; CI pending | Session length/player constraints, seamless transitions, real user testing |
 | D-01 | Family accounts/achievements/durable results | TODO | Privacy review, Postgres ownership/transactions, untrusted solo records isolated |
 | G-05 | Expand catalog: Congkak, cooking, racing, drawing, puzzles | ACTIVE; Number Trail verified 8ce1365; Skyline Sprint verified 37bf4e0c; merged | Each game independently meets cartridge gates |
 | O-01 | Staging, release, observability, backups | TODO | Actual deployment, HTTPS, Redis/Postgres, rollback and restore verified |

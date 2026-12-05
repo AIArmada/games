@@ -117,6 +117,10 @@ impl Manifest {
         self.modes.contains(&Mode::Party)
     }
 
+    pub fn party_player_range(&self) -> (u8, u8) {
+        (self.min_players, self.max_players)
+    }
+
     pub fn verify_files(&self, directory: &Path) -> Result<(), String> {
         for name in [
             "Game.tsx",
