@@ -1,6 +1,6 @@
 # Current handover — December 5, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `425d1154da82988ddb34e9226734eec6b5a14def`. All implementation PRs through #57 merged; post-merge CI for that exact main was not returned by the connector. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `a1a0d387037cec4f9450509f395ea825801860f9`. All implementation PRs through #59 merged; exact #59 PR CI passed. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
 
 ## Start here
 
@@ -25,6 +25,7 @@ Eight solo cartridges (inspect games/*/game.json for actual current catalog); Fa
 | Clean rebuilt catalog/assets, old fixture HTTP 404 | 9a7ff730 | [47517784231](https://github.com/AIArmada/games/actions/runs/47517784231) | 16162724 (#55) |
 | Localized keyboard bypass, remote-origin exception rejection | 0dd0e1da | [47518665041](https://github.com/AIArmada/games/actions/runs/47518665041) | 469856c5 (#56) |
 | Staging harness local HTTP/WS cookies/transport, full integrated browser suite | 2d574487 | [47519473528](https://github.com/AIArmada/games/actions/runs/47519473528) | 425d1154 (#57) |
+| Agent onboarding, 18 skills, executable documentation checks, full integration | 2d4d2a07 | [47522655263](https://github.com/AIArmada/games/actions/runs/47522655263) | a1a0d387 (#59) |
 
 #57 Rust job 145672427163: actual backup/restore passed, fixture integration 14 routes/40 assets, clean preflight 13 routes/39 assets, local HTTP/WS host/guest admissions verified. Actual process recovery observed: Redis 2334ms preserved state across two processes, app crash recovery 369ms, Reverb reconnect 299ms; snapshot retry 6703ms/3 attempts, deferred cooldown 31003ms/2 attempts, ambiguous mutation one command reconciled. Skyline Sprint and Sudoku played to finish offline. These are CI observations, not production SLOs.
 
@@ -34,8 +35,9 @@ Sustained workload #35 verified b61b8188, [CI 47501975818](https://github.com/AI
 
 - [#24](https://github.com/AIArmada/games/issues/24): approved staging target/provider and access, actual HTTPS/WSS secure admissions, physical device/QR, provider recovery/rollback and independent safety review. No hosting or purchase approved. CI rehearsal is not live qualification.
 - [#58](https://github.com/AIArmada/games/issues/58): approve durable result ownership, consent/retention/deletion, before persistent PostgreSQL results or family accounts. Direct solo and guest play do not depend on these decisions.
-- Independent game agents expand catalog; shared platform changes require real use cases and lead review. Additional locales require reviewed content/translation; commercial scope unapproved. No compatibility shims, legacy paths or placeholder features.
+- [#61](https://github.com/AIArmada/games/issues/61) public competitive leaderboards and [#62](https://github.com/AIArmada/games/issues/62) first-party analytics including country/device and voluntary age/gender are owner-approved objectives. [Policy](product/competition-and-analytics.md) proposes phased design; unresolved consent, retention, publication and privacy gates prevent activation.
+- [#60](https://github.com/AIArmada/games/issues/60) independent onboarding trial is ready for assignment; independent game agents expand catalog; shared platform changes require real use cases and lead review. Additional locales require reviewed content/translation; commercial scope unapproved. No compatibility shims, legacy paths or placeholder features.
 
-## Onboarding improvement
+## Current policy work
 
-This documentation-only change introduces quick start, submission checklist and specialized repository skills; retains all Laravel Rust skills. No source/runtime/game changes. Verification of this PR remains pending until actual CI; the prior checkpoint is the last verified code revision. Agents report cartridge evidence in their PRs to avoid shared tracker collisions; the platform lead updates this concise checkpoint when shared work lands.
+#59 passed the documentation tests and full native/browser/offline CI. Agents report cartridge evidence in their own PRs. This policy-only follow-up records approved product objectives and proposed defaults, not implemented collection or personal-data authorization. No schema, ingestion, ranking or dashboard exists; verify the new PR before merge. Independent cartridge development is unblocked.

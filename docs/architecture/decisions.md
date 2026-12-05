@@ -17,6 +17,7 @@ Decisions below are adopted direction unless marked proposed or pending. Revisit
 | A-011 | Stacked work when expensive run active | PR #2 based on foundation to avoid cancelling Bevy; explicit integration and no unrequested merge |
 | A-012 | No child behavioral ads; parent commerce only | Proposed monetization unapproved; legal/safety gate |
 | A-013 | Repository-first handover | Stable roadmap, evidence SHA and actual PRs, no chat dependency |
+| A-014 | Public leaderboards, aggregate first-party analytics | Owner-approved objectives; [policy and activation gates](../product/competition-and-analytics.md); no public child profiles, untrusted scores, individual child profiling or durable guest identities |
 
 ## Engine evidence 2026-12-04
 
