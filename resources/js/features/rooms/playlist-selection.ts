@@ -11,11 +11,7 @@ export function canInclude(selected: string[], id: string, limits: PlaylistLimit
     );
 }
 
-export function playlistSelection(
-    eligible: string[],
-    preference: string[] | null,
-    limits: PlaylistLimits,
-): string[] {
+export function playlistSelection(eligible: string[], preference: string[] | null, limits: PlaylistLimits): string[] {
     const selected: string[] = [];
     for (const id of eligible) {
         if ((preference === null || preference.includes(id)) && canInclude(selected, id, limits)) {

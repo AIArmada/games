@@ -14,7 +14,10 @@ pub struct PlaylistOptions {
 
 impl PlaylistOptions {
     fn selected(&self, eligible: &[&'static str]) -> Option<Vec<&'static str>> {
-        if ![1, 3, 5].contains(&self.minutes) || ![5, 10, 15].contains(&self.break_seconds) || self.games.len() > MAX_SELECTION_BYTES {
+        if ![1, 3, 5].contains(&self.minutes)
+            || ![5, 10, 15].contains(&self.break_seconds)
+            || self.games.len() > MAX_SELECTION_BYTES
+        {
             return None;
         }
         let mut selected = Vec::new();

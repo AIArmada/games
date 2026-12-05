@@ -311,7 +311,9 @@ try {
         if (!process.argv[2]) {
             await page.getByTestId('playlist-selection-limit').filter({ hasText: 'of 8 games selected' }).waitFor();
             const choices = page.getByRole('checkbox');
-            for (const choice of await choices.all()) await choice.uncheck();
+            for (const choice of await choices.all()) {
+                if (await choice.isChecked()) await choice.uncheck();
+            }
             const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
             await page
                 .getByRole('status')

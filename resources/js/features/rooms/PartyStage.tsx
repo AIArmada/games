@@ -55,7 +55,11 @@ export default function PartyStage({
     const eligible = games.filter(
         (game) => room.players.length >= game.minPlayers && room.players.length <= game.maxPlayers,
     );
-    const selected = playlistSelection(eligible.map((game) => game.id), preference, playlistLimits);
+    const selected = playlistSelection(
+        eligible.map((game) => game.id),
+        preference,
+        playlistLimits,
+    );
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
     return (
@@ -157,7 +161,9 @@ export default function PartyStage({
                     {!eligible.length && <p>{copy.playlistEligibility}</p>}
                     {eligible.length > 0 && selected.length === 0 && <p role="status">{copy.playlistSelectGame}</p>}
                     <p className="text-sm" data-testid="playlist-selection-limit">
-                        {copy.playlistSelection.replace('{count}', String(selected.length)).replace('{max}', String(playlistLimits.maxGames))}
+                        {copy.playlistSelection
+                            .replace('{count}', String(selected.length))
+                            .replace('{max}', String(playlistLimits.maxGames))}
                     </p>
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
@@ -206,9 +212,7 @@ export default function PartyStage({
                                 key={minutes}
                                 type="button"
                                 disabled={busy || !selected.length || (minutes === 1 && breakSeconds !== 5)}
-                                onClick={() =>
-                                    onPlaylist(minutes, breakSeconds, selected)
-                                }
+                                onClick={() => onPlaylist(minutes, breakSeconds, selected)}
                                 className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                             >
                                 {copy.startPlaylist.replace('{minutes}', String(minutes))}
