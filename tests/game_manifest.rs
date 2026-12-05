@@ -63,6 +63,18 @@ fn party_declaration_requires_supported_player_range() {
             .party_player_range(),
         (1, 4)
     );
+    party["minPlayers"] = json!(2);
+    assert_eq!(
+        Manifest::parse("test-game", &party.to_string())
+            .unwrap()
+            .party_player_range(),
+        (2, 4)
+    );
+    for (min, max) in [(0, 4), (5, 4), (9, 9), (1, 1)] {
+        party["minPlayers"] = json!(min);
+        party["maxPlayers"] = json!(max);
+        assert!(Manifest::parse("test-game", &party.to_string()).is_err());
+    }
     let mut manifest = valid();
     manifest["modes"] = json!(["solo", "party"]);
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());

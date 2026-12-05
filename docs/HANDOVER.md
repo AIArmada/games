@@ -159,6 +159,18 @@ Initial CI 47500257370 detected one formatter-only conditional expression hunk; 
 
 CI 47500636597 passed at 089d1f6e. Synchronized with latest sustained-load branch b61b8188; combined CI pending.
 
-## G-05 Lantern Logic
+Sustained CI 47501975818 passed at b61b8188; PR #35 merged into main 963d300d (identical tree). Six rooms, 24 players, 96 completed rounds, 3,072 exact inputs, natural completion, cross-room isolation and stale input rejection. Gameplay 283,124 ms; total 344,330 ms; p50 8.02 ms, p95 33.79 ms, maximum 76.08 ms. Bounded CI evidence only, not production capacity or primary failover qualification.
 
-PR #38 adds an independently discovered 4x4 solo logic cartridge with deterministic solvable seeded Rust/WASM boards, orthogonal-neighbor toggles, bounded move counting, explicit on/off states, keyboard/touch, English/Malay, replay, and original SVG thumbnail. Native tests validate edge masks, reversibility and solvability; WASM tests verify exported behavior, actual browser uses independent exhaustive solver. Initial CI 47503510960 frontend passed; Rust Clippy requires is_multiple_of for left boundary. Corrected without suppressions. Synchronized with merged #36 at ee59c3ca; full CI, device and human playtesting pending.
+## I-01 Browser language negotiation
+
+PR #37 uses ordered browser language preferences on first visit, preserving explicit saved choice; accessible language labels and English fallback. Initial formatting corrected; full CI 47502370889 passed at 8698f2e7. Synchronize on #36 to preserve shared ledger and all verification changes; combined CI pending. Chinese/Tamil content review and RTL/pseudolocale remain open.
+
+## Platform-first work allocation (2026-12-05)
+
+Owner directed the platform agent to prioritize mandatory shared technical capabilities; separate agents build individual cartridges. Keep game-specific mechanics, art and content in their own directories and branches. PR #37 combined CI 47503306171 passed at bae921af, merged main f4bf9296. PR #38 remains an independent existing game PR. This platform PR removes the artificial requirement that party games accept a single guest: solo-only ranges are 1/1; party-enabled ranges describe approved guests (1–8 min, 2–8 max, min <= max). Existing clients and generated server dispatch already use the same range. Rust typed manifest and JS factory enforce the range, with negative fixtures. No existing game files changed. Full CI pending. Next shared tasks: mode/capability contracts for genuinely party-only games, source/asset ownership and scalable CI, round authority/security, durable results and deployment verification; do not create speculative payment or profile features as a prerequisite to direct play.
+
+## EN-02 Manifest-driven multiplayer browser roster
+
+Stacked on #39 at f9733365. Shared party harness now sorts by minimum required guest count, grows the roster only as needed, waits one join-throttle window before expanding, verifies every guest observes the same round ID and initial score projection, and passes all guest pages/start snapshots to game-owned tests. Additional guests leave before single-guest playlist checks. Existing games remain unchanged. The multi-guest branch is not yet exercised by an actual minPlayers>1 cartridge; full integration verification pending. No individual games developed in this task.
+
+PR #39 full CI 47504488099 passed at f9733365, merged main 1afce4ae. Retargeted #40 to main. CI 47504715992 frontend stopped on one formatter hunk; fixed. Added mandatory actual two-guest regression after common playlist checks using existing Fast Tap: provision second independent context, verify host and both guests observe the same two-player round, then revoke both by closing the room. No cartridge changes. Combined CI pending.
