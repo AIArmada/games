@@ -126,6 +126,7 @@ jobs:
                   VITE_REVERB_SCHEME: http
                   QUEUE_CONNECTION: sync
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
@@ -137,6 +138,7 @@ jobs:
                   cp .env.example .env
                   cargo run --locked -- key:generate
                   cargo run --locked -- migrate --force
+                  bash tools/postgres-restore-drill.sh "$CI_POSTGRES_CONTAINER" laravel
                   cargo build --locked
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
                   reverb=$!
