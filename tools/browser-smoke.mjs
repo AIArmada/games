@@ -361,8 +361,15 @@ try {
             assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
             await fastTapChoice.check();
             await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
+            assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isEnabled(), true);
+            await fastTapChoice.uncheck();
+            const quizChoice = page.getByRole('checkbox', { name: 'Brain Battle', exact: true });
+            await quizChoice.check();
             assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
             await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
+            assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isEnabled(), true);
+            await quizChoice.uncheck();
+            await fastTapChoice.check();
             const playlistStart = page.waitForResponse(
                 (response) =>
                     response.request().method() === 'POST' &&

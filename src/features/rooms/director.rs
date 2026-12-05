@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rounds::{PartyRound, RoundView};
 
-const MAX_ROUNDS: usize = 16;
+pub(super) const MIN_ROUNDS: usize = 2;
+pub(super) const MAX_ROUNDS: usize = 16;
 pub(super) const MAX_SELECTED_GAMES: usize = 8;
 pub(super) const MAX_SELECTION_BYTES: usize = 512;
 
@@ -162,7 +163,7 @@ impl Playlist {
             });
             cursor = ends_at + intermission;
         }
-        if rounds.len() < 2 {
+        if rounds.len() < MIN_ROUNDS {
             return None;
         }
         Some(Self {

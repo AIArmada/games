@@ -64,9 +64,19 @@ pub async fn page() -> Page {
                 .is_some_and(|modes| modes.iter().any(|mode| mode == "party"))
         })
         .collect();
+    let durations: std::collections::BTreeMap<_, _> = games
+        .iter()
+        .map(|game| {
+            let id = game["id"].as_str().expect("validated game ID");
+            (id, super::rounds::PartyRound::duration(id).expect("party duration"))
+        })
+        .collect();
     let playlist_limits = json!({
         "maxGames": super::director::MAX_SELECTED_GAMES,
         "maxSelectionBytes": super::director::MAX_SELECTION_BYTES,
+        "minRounds": super::director::MIN_ROUNDS,
+        "maxRounds": super::director::MAX_ROUNDS,
+        "durationsMs": durations,
     });
     inertia::render("Party/Index", props! { games, playlistLimits => playlist_limits })
 }

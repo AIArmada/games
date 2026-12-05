@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
-import { canInclude, playlistSelection } from '../resources/js/features/rooms/playlist-selection.ts';
+import { canInclude, plannedRounds, playlistSelection } from '../resources/js/features/rooms/playlist-selection.ts';
 
 export function verifyPlaylistSelection() {
-    const limits = { maxGames: 8, maxSelectionBytes: 512 };
+    const limits = {
+        maxGames: 8,
+        maxSelectionBytes: 512,
+        minRounds: 2,
+        maxRounds: 16,
+        durationsMs: { 'fast-tap': 13000, 'brain-battle': 27000 },
+    };
     const games = Array.from({ length: 12 }, (_, index) => 'game-' + index);
     const initial = playlistSelection(games, null, limits);
     assert.deepEqual(initial, games.slice(0, 8));
@@ -16,5 +22,13 @@ export function verifyPlaylistSelection() {
     assert.deepEqual(playlistSelection(['a'.repeat(510), 'b', 'c'], null, limits), ['a'.repeat(510), 'b']);
     assert.equal(canInclude(['a'.repeat(510), 'b'], 'c', limits), false);
     assert.equal(canInclude(['a'], 'a', limits), false);
-    console.log('Playlist selection bounds verified with a larger catalog');
+    assert.equal(plannedRounds(['fast-tap'], 1, 15, 120000, limits), 2);
+    assert.equal(plannedRounds(['brain-battle'], 1, 10, 120000, limits), 1);
+    assert.equal(plannedRounds(['brain-battle'], 1, 5, 120000, limits), 2);
+    assert.equal(plannedRounds(['fast-tap', 'brain-battle'], 1, 5, 45000, limits), 1);
+    assert.equal(plannedRounds(['fast-tap', 'brain-battle'], 1, 5, 45001, limits), 2);
+    assert.equal(plannedRounds(['fast-tap'], 5, 5, 1000000, limits), 16);
+    assert.equal(plannedRounds(['missing'], 5, 5, 1000000, limits), 0);
+    assert.equal(plannedRounds([], 5, 5, 1000000, limits), 0);
+    console.log('Playlist selection and time budget verified with a larger catalog');
 }
