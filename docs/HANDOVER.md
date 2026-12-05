@@ -120,8 +120,8 @@ Branch fix/atomic-room-capacity stacked on PR #30 at 9b81f02e. Native Redis Lua 
 
 ## Resume order
 
-1. Verify and merge #32 Party Director accessibility; retargeted to main after #31 merged.
-2. Qualify Redis outage/recovery and sustained multi-room workload.
+1. Verify and merge #34 selected-admission credential hardening.
+2. Qualify sustained multi-room workload and Redis primary failover.
 3. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
 4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
 
@@ -129,10 +129,14 @@ No compatibility routes, backfill, legacy transport or speculative frameworks. N
 
 ## UX-01 Party Director accessible announcements
 
-Branch feature/party-director-accessibility stacked on PR #31 at 460a4588. Stable live-region round and completion announcements replace per-second countdown announcements; countdown units localized, empty selection receives explicit localized feedback. Browser regression checks empty-selection prevention and both participants' second-round live region. No framework API or dependency changes. Full CI pending; physical assistive-technology testing remains open.
+Branch feature/party-director-accessibility stacked on PR #31 at 460a4588. Stable live-region round and completion announcements replace per-second countdown announcements; countdown units localized, empty selection receives explicit localized feedback. Browser regression checks empty-selection prevention and both participants' second-round live region. No framework API or dependency changes. Full CI 47498401003 passed at 51cec4eb; PR #32 merged into main 029671bb. Physical assistive-technology testing remains open.
 
-Initial CI 47497903191 at 186339b8 found one browser-test formatter hunk; applied the exact suggested fix. Full CI pending.
+Initial CI 47497903191 at 186339b8 found one browser-test formatter hunk; applied the exact suggested fix. Final CI passed as recorded above.
 
 ## M-02 Redis connectivity interruption
 
-Branch test/redis-connectivity-recovery stacked on accessibility PR #32 at 51cec4eb. The owned loopback TCP relay routes both actual app processes to the existing isolated Redis instance, severs all live Redis sockets and rejects new ones. Authorized reads, unlock and room creation must fail closed with non-cacheable server errors; no admission cookie on failed creation. Restore the relay without restarting apps, verify exact locked state and shared revision across nodes. Capture failure statuses and observed elapsed time in room-recovery.json. No extra CI service or runtime dependency; this qualifies network interruption with retained Redis data, not Redis primary failover, data loss or production latency. CI pending.
+Branch test/redis-connectivity-recovery stacked on accessibility PR #32 at 51cec4eb. The owned loopback TCP relay routes both actual app processes to the existing isolated Redis instance, severs all live Redis sockets and rejects new ones. Authorized reads, unlock and room creation must fail closed with non-cacheable server errors; no admission cookie on failed creation. Restore the relay without restarting apps, verify exact locked state and shared revision across nodes. Capture failure statuses and observed elapsed time in room-recovery.json. No extra CI service or runtime dependency; this qualifies network interruption with retained Redis data, not Redis primary failover, data loss or production latency. CI 47498699228 passed at 89688856; PR #33 merged into main 2dd5437f. Observed Redis interruption plus recovery 2,337 ms, all three failed operations returned 500, retained state on two servers; application crash recovery 383 ms, Reverb reconnection 327 ms.
+
+## M-01 Unambiguous selected admission cookies
+
+PR #34 rejects duplicate occurrences of the selected cookie before native parsing for protected room operations and private channel authorization. Initial CI 47498975399 flagged one needless borrow in the regression test; corrected at c020647b. Synchronized with main after #32 and #33; combined CI required.

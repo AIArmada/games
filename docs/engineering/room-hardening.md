@@ -20,3 +20,9 @@ Read the locked v0.2.0 [broadcasting](https://github.com/laravel/rust-framework/
 ## Current superseding implementation
 
 The earlier sections record historical PR #4 hardening, including cache leases and bearer credentials. PR #16 replaced the bearer contract with HttpOnly admission cookies, verified at 002080d8 in CI 47483939314 and merged into main 454c8921. PR #17 replaces room-state leases and generic cache storage with one atomic Redis authority; pending verification. The canonical current contract is [multiplayer](../architecture/multiplayer.md), not the historical transport above. Generic framework cache features and rate limiting are retained.
+
+## Unambiguous selected admission cookies
+
+The admission budget already rejects duplicate party cookie names when creating or joining rooms. Protected requests now also reject multiple occurrences of the selected credential cookie before using the native cookie parser, independently of their order or values. Unrelated cookies remain supported. The shared credential extraction protects snapshots, mutations and private channel authorization. HTTP regressions cover both duplicate orders, repeated identical values, rejected closure and the valid single-cookie path. Verification pending; no new credential format or dependencies.
+
+Initial CI 47498975399 passed frontend and Rust formatting; Clippy identified a needless borrow in the single-cookie positive regression. Corrected without weakening lint; full CI pending.

@@ -600,6 +600,38 @@ async fn cookie_authority_requires_exact_selector_and_cannot_fall_back_to_bearer
 }
 
 #[laravel::test]
+async fn duplicate_selected_admission_cookie_is_rejected_without_mutating_room(app: Application) {
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+    let valid = format!("{}={}", host.name, host.secret);
+    let invalid = format!("{}=invalid", host.name);
+    for cookie in [
+        format!("{valid}; {invalid}"),
+        format!("{invalid}; {valid}"),
+        format!("{valid}; {valid}"),
+    ] {
+        app.get(&path)
+            .header("x-party-admission", &host.channel)
+            .header("cookie", &cookie)
+            .await
+            .assert_not_found();
+        app.delete(&path)
+            .header("x-party-admission", &host.channel)
+            .header("cookie", &cookie)
+            .await
+            .assert_not_found();
+    }
+    app.get(&path)
+        .header("x-party-admission", &host.channel)
+        .header("cookie", format!("theme=light; {valid}"))
+        .await
+        .assert_ok();
+    app.delete(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test]
 async fn https_admission_cookies_use_secure_host_prefix(app: Application) {
     let created = app.post("https://localhost/api/rooms").await;
     created.assert_ok();
