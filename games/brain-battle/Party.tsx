@@ -5,6 +5,9 @@ import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
 interface Question {
     position: number;
     total: number;
+    pack: { id: string; version: number };
+    question_id: string;
+    region: 'global' | 'MY';
     en: { question: string; options: string[] };
     ms: { question: string; options: string[] };
     can_answer: boolean;
@@ -90,7 +93,12 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                             {Math.ceil(Math.max(0, (round.next_refresh_at ?? now) - now) / 1000)}s
                         </p>
                     </div>
-                    <h4 data-testid="party-question" className="text-2xl font-black">
+                    <h4
+                        data-testid="party-question"
+                        data-question-id={question.question_id}
+                        data-pack-version={question.pack.version}
+                        className="text-2xl font-black"
+                    >
                         {question[locale].question}
                     </h4>
                     <div className="grid gap-3 sm:grid-cols-2">

@@ -8,22 +8,84 @@ const QUESTION_MS: i64 = 8_000;
 const QUESTIONS: usize = 3;
 pub const TOTAL_DURATION_MS: i64 = COUNTDOWN_MS + QUESTION_MS * QUESTIONS as i64;
 
+#[derive(Clone, Serialize, Deserialize)]
+struct PackIdentity {
+    id: String,
+    version: u32,
+}
+
 #[derive(Deserialize)]
+struct ContentPack {
+    #[serde(flatten)]
+    identity: PackIdentity,
+    questions: Vec<Question>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum Region {
+    #[serde(rename = "global")]
+    Global,
+    #[serde(rename = "MY")]
+    Malaysia,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct Question {
+    id: String,
+    region: Region,
     correct: usize,
     en: Text,
     ms: Text,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Text {
     question: String,
     options: [String; 4],
 }
 
-fn bank() -> &'static [Question] {
-    static BANK: std::sync::OnceLock<Vec<Question>> = std::sync::OnceLock::new();
-    BANK.get_or_init(|| serde_json::from_str(include_str!("party-questions.json")).expect("valid party questions"))
+fn valid_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+}
+
+impl ContentPack {
+    fn valid(&self) -> bool {
+        let mut ids = std::collections::HashSet::new();
+        valid_id(&self.identity.id)
+            && self.identity.version > 0
+            && (QUESTIONS..=256).contains(&self.questions.len())
+            && self.questions.iter().all(|question| {
+                valid_id(&question.id)
+                    && ids.insert(&question.id)
+                    && question.correct < 4
+                    && [&question.en, &question.ms].into_iter().all(|text| {
+                        !text.question.trim().is_empty()
+                            && text.question.chars().count() <= 240
+                            && text
+                                .options
+                                .iter()
+                                .all(|option| !option.trim().is_empty() && option.chars().count() <= 100)
+                            && text.options.iter().collect::<std::collections::HashSet<_>>().len() == 4
+                    })
+            })
+    }
+}
+
+fn bank() -> &'static ContentPack {
+    static BANK: std::sync::OnceLock<ContentPack> = std::sync::OnceLock::new();
+    BANK.get_or_init(|| {
+        let pack: ContentPack =
+            serde_json::from_str(include_str!("party-questions.json")).expect("valid party questions");
+        assert!(pack.valid(), "invalid party content pack");
+        pack
+    })
 }
 
 fn shuffle<T>(items: &mut [T], seed: &mut u32) {
@@ -38,7 +100,8 @@ pub struct PartyRound {
     id: String,
     starts_at: i64,
     ends_at: i64,
-    questions: [usize; QUESTIONS],
+    pack: PackIdentity,
+    questions: Box<[Question; QUESTIONS]>,
     options: [[usize; 4]; QUESTIONS],
     players: Vec<Participant>,
 }
@@ -52,8 +115,12 @@ struct Participant {
 }
 
 impl PartyRound {
-    pub fn new(id: String, now: i64, players: Vec<(String, u32)>, mut seed: u32) -> Self {
-        let mut questions: Vec<_> = (0..bank().len()).collect();
+    pub fn new(id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
+        Self::from_pack(id, now, players, seed, bank())
+    }
+
+    fn from_pack(id: String, now: i64, players: Vec<(String, u32)>, mut seed: u32, pack: &ContentPack) -> Self {
+        let mut questions: Vec<_> = (0..pack.questions.len()).collect();
         shuffle(&mut questions, &mut seed);
         let options = std::array::from_fn(|_| {
             let mut order = [0, 1, 2, 3];
@@ -64,7 +131,8 @@ impl PartyRound {
             id,
             starts_at: now + COUNTDOWN_MS,
             ends_at: now + TOTAL_DURATION_MS,
-            questions: questions[..QUESTIONS].try_into().expect("enough questions"),
+            pack: pack.identity.clone(),
+            questions: Box::new(std::array::from_fn(|index| pack.questions[questions[index]].clone())),
             options,
             players: players
                 .into_iter()
@@ -103,7 +171,7 @@ impl PartyRound {
             return false;
         }
         player.answers[position] = Some(value);
-        if self.options[position][value as usize] == bank()[self.questions[position]].correct {
+        if self.options[position][value as usize] == self.questions[position].correct {
             player.score += 1;
         }
         true
@@ -113,12 +181,15 @@ impl PartyRound {
         let position = self.position(now);
         let finished = now >= self.ends_at;
         let data = position.map_or(serde_json::Value::Null, |position| {
-            let question = &bank()[self.questions[position]];
+            let question = &self.questions[position];
             let options = self.options[position];
             let player = self.players.iter().find(|entry| Some(entry.id.as_str()) == viewer);
             json!({
                 "position": position + 1,
                 "total": QUESTIONS,
+                "pack": &self.pack,
+                "question_id": &question.id,
+                "region": question.region,
                 "en": {"question": question.en.question, "options": options.map(|index| &question.en.options[index])},
                 "ms": {"question": question.ms.question, "options": options.map(|index| &question.ms.options[index])},
                 "can_answer": player.is_some(),
@@ -161,17 +232,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn active_round_pins_question_content_and_answers_across_pack_revision_changes() {
+        let mut pack: ContentPack = serde_json::from_str(include_str!("party-questions.json")).unwrap();
+        let round = PartyRound::from_pack("pinned".into(), 0, vec![("a".into(), 1)], 42, &pack);
+        let original = round.view("brain-battle", 3_000, Some("a")).data;
+        let correct = round.options[0]
+            .iter()
+            .position(|option| *option == round.questions[0].correct)
+            .unwrap() as u32;
+        let serialized = serde_json::to_string(&round).unwrap();
+        pack.identity.version += 1;
+        pack.questions.reverse();
+        for question in &mut pack.questions {
+            question.correct = (question.correct + 1) % 4;
+            question.en.question.push('?');
+        }
+        assert!(pack.valid());
+        let mut restored: PartyRound = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(restored.view("brain-battle", 3_000, Some("a")).data, original);
+        assert_eq!(original["pack"]["version"], 1);
+        assert!(original.get("correct").is_none());
+        assert!(original.get("questions").is_none());
+        assert!(restored.input("pinned", "a", 1, correct, 3_000));
+        assert_eq!(
+            restored.view("brain-battle", TOTAL_DURATION_MS, None).scores[0].score,
+            1
+        );
+        let next = PartyRound::from_pack("next".into(), 0, vec![("a".into(), 1)], 42, &pack);
+        assert_eq!(next.view("brain-battle", 3_000, None).data["pack"]["version"], 2);
+    }
+
+    #[test]
+    fn invalid_pack_identifiers_translations_and_answers_are_rejected() {
+        let mut pack: ContentPack = serde_json::from_str(include_str!("party-questions.json")).unwrap();
+        pack.identity.version = 0;
+        assert!(!pack.valid());
+        pack.identity.version = 1;
+        pack.questions[0].id = pack.questions[1].id.clone();
+        assert!(!pack.valid());
+        pack.questions[0].id = "spider-legs".into();
+        pack.questions[0].correct = 4;
+        assert!(!pack.valid());
+        pack.questions[0].correct = 1;
+        pack.questions[0].ms.options[0] = String::new();
+        assert!(!pack.valid());
+    }
+
+    #[test]
     fn timed_answers_are_private_and_authoritative() {
-        assert!(bank().len() >= QUESTIONS);
-        assert!(bank().iter().all(|question| question.correct < 4));
+        assert!(bank().valid());
         let mut round = PartyRound::new("quiz".into(), 0, vec![("a".into(), 1), ("b".into(), 2)], 42);
         assert_eq!(
-            round.questions.iter().collect::<std::collections::HashSet<_>>().len(),
+            round
+                .questions
+                .iter()
+                .map(|question| &question.id)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
             QUESTIONS
         );
         let correct = round.options[0]
             .iter()
-            .position(|option| *option == bank()[round.questions[0]].correct)
+            .position(|option| *option == round.questions[0].correct)
             .unwrap() as u32;
         assert!(!round.input("quiz", "a", 1, correct, 2_999));
         assert!(!round.input("old", "a", 1, correct, 3_000));
