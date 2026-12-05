@@ -6,10 +6,13 @@ import { findPartyCartridge } from './cartridges';
 import type { PartyProps } from './cartridges';
 import type { Snapshot } from './client';
 import { partyCopy } from './copy';
+import { canInclude, playlistSelection } from './playlist-selection';
+import type { PlaylistLimits } from './playlist-selection';
 
 interface Props {
     room: Snapshot;
     games: GameManifest[];
+    playlistLimits: PlaylistLimits;
     locale: Locale;
     busy: boolean;
     onStart: (game: string) => void;
@@ -18,10 +21,20 @@ interface Props {
     onInput: PartyProps['onInput'];
 }
 
-export default function PartyStage({ room, games, locale, busy, onStart, onPlaylist, onStop, onInput }: Props) {
+export default function PartyStage({
+    room,
+    games,
+    playlistLimits,
+    locale,
+    busy,
+    onStart,
+    onPlaylist,
+    onStop,
+    onInput,
+}: Props) {
     const copy = partyCopy[locale];
     const [now, setNow] = useState(room.server_now_ms);
-    const [excluded, setExcluded] = useState<string[]>([]);
+    const [preference, setPreference] = useState<string[] | null>(null);
     const [breakSeconds, setBreakSeconds] = useState(5);
     const clock = useRef({ server: room.server_now_ms, local: performance.now() });
     useEffect(() => {
@@ -42,7 +55,7 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
     const eligible = games.filter(
         (game) => room.players.length >= game.minPlayers && room.players.length <= game.maxPlayers,
     );
-    const selected = eligible.filter((game) => !excluded.includes(game.id));
+    const selected = playlistSelection(eligible.map((game) => game.id), preference, playlistLimits);
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
     return (
@@ -143,6 +156,9 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                     <p>{copy.directorIntro}</p>
                     {!eligible.length && <p>{copy.playlistEligibility}</p>}
                     {eligible.length > 0 && selected.length === 0 && <p role="status">{copy.playlistSelectGame}</p>}
+                    <p className="text-sm" data-testid="playlist-selection-limit">
+                        {copy.playlistSelection.replace('{count}', String(selected.length)).replace('{max}', String(playlistLimits.maxGames))}
+                    </p>
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
                         {games.map((game) => (
@@ -150,12 +166,17 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                                 <input
                                     type="checkbox"
                                     className="size-5 accent-[#196f62]"
-                                    checked={eligible.includes(game) && !excluded.includes(game.id)}
-                                    disabled={busy || !eligible.includes(game)}
+                                    checked={selected.includes(game.id)}
+                                    disabled={
+                                        busy ||
+                                        !eligible.includes(game) ||
+                                        (!selected.includes(game.id) && !canInclude(selected, game.id, playlistLimits))
+                                    }
                                     onChange={(event) => {
-                                        const checked = event.target.checked;
-                                        setExcluded((previous) =>
-                                            checked ? previous.filter((id) => id !== game.id) : [...previous, game.id],
+                                        setPreference(
+                                            event.target.checked
+                                                ? [...selected, game.id]
+                                                : selected.filter((id) => id !== game.id),
                                         );
                                     }}
                                 />
@@ -186,11 +207,7 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                                 type="button"
                                 disabled={busy || !selected.length || (minutes === 1 && breakSeconds !== 5)}
                                 onClick={() =>
-                                    onPlaylist(
-                                        minutes,
-                                        breakSeconds,
-                                        selected.map((game) => game.id),
-                                    )
+                                    onPlaylist(minutes, breakSeconds, selected)
                                 }
                                 className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                             >

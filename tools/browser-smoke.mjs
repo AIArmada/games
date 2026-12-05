@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
 import { installLifecycleProbe, lifecycleSnapshot, verifyLifecycleProbe } from './lifecycle-probe.mjs';
 import { verifyCartridgeRecovery } from './cartridge-recovery.mjs';
+import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
@@ -33,6 +34,7 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
+    verifyPlaylistSelection();
     await verifyLifecycleProbe(browser);
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
@@ -307,6 +309,7 @@ try {
         guests.splice(1);
         for (const extraContext of extraContexts) await extraContext.close();
         if (!process.argv[2]) {
+            await page.getByTestId('playlist-selection-limit').filter({ hasText: 'of 8 games selected' }).waitFor();
             const choices = page.getByRole('checkbox');
             for (const choice of await choices.all()) await choice.uncheck();
             const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
