@@ -60,14 +60,16 @@ fn main() {
 
 fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
     let mut source = String::new();
-    for (index, (_, path, _)) in party.iter().enumerate() {
-        writeln!(source, "#[path = {:?}] mod game_{index};", path.to_str().unwrap()).unwrap();
+    for (id, path, _) in party {
+        let module = id.replace('-', "_");
+        writeln!(source, "#[path = {:?}] mod game_{module};", path.to_str().unwrap()).unwrap();
     }
     source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\")] pub enum PartyRound {\n");
     for (index, (id, _, _)) in party.iter().enumerate() {
+        let module = id.replace('-', "_");
         writeln!(
             source,
-            "#[serde(rename = {id:?})] Game{index}(game_{index}::PartyRound),"
+            "#[serde(rename = {id:?})] Game{index}(game_{module}::PartyRound),"
         )
         .unwrap();
     }
@@ -86,15 +88,17 @@ fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
     source.push_str("}}\n");
 
     source.push_str("pub fn duration(game: &str) -> Option<i64> { match game {\n");
-    for (index, (id, _, _)) in party.iter().enumerate() {
-        writeln!(source, "{id:?} => Some(game_{index}::TOTAL_DURATION_MS),").unwrap();
+    for (id, _, _) in party {
+        let module = id.replace('-', "_");
+        writeln!(source, "{id:?} => Some(game_{module}::TOTAL_DURATION_MS),").unwrap();
     }
     source.push_str("_ => None, }}\n");
     source.push_str("pub fn new(game: &str, id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { match game {\n");
     for (index, (id, _, _)) in party.iter().enumerate() {
+        let module = id.replace('-', "_");
         writeln!(
             source,
-            "{id:?} => Some(Self::Game{index}(game_{index}::PartyRound::new(id, now, players, seed))),"
+            "{id:?} => Some(Self::Game{index}(game_{module}::PartyRound::new(id, now, players, seed))),"
         )
         .unwrap();
     }
