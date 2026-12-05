@@ -80,6 +80,24 @@ export function violations(importer, content) {
         }
     }
 
+    function inspectGlobOptions(node, options) {
+        if (!options) return;
+        if (!ts.isObjectLiteralExpression(options)) {
+            reject(node, 'Glob options must be explicit and cannot change discovery scope');
+            return;
+        }
+        const allowed = new Set(['eager', 'import', 'query']);
+        for (const property of options.properties) {
+            if (
+                !ts.isPropertyAssignment(property) ||
+                (!ts.isIdentifier(property.name) && !ts.isStringLiteral(property.name)) ||
+                !allowed.has(property.name.text)
+            ) {
+                reject(property, 'Glob options cannot change discovery scope');
+            }
+        }
+    }
+
     function visit(node) {
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
             if (node.moduleSpecifier) inspect(node, node.moduleSpecifier);
@@ -98,6 +116,7 @@ export function violations(importer, content) {
                     ts.isStringLiteralLike(node.expression.argumentExpression) &&
                     node.expression.argumentExpression.text === 'glob')
             ) {
+                if (!owner) inspectGlobOptions(node, node.arguments[1]);
                 const pattern = node.arguments[0];
                 if (pattern && ts.isArrayLiteralExpression(pattern)) {
                     for (const element of pattern.elements) inspect(node, element, true);
