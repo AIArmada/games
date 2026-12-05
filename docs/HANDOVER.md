@@ -176,3 +176,5 @@ Stacked on #39 at f9733365. Shared party harness now sorts by minimum required g
 ## M-03 Party-only cartridge contract
 
 Stacked on #40 at 6bb3d2a1. Typed manifest and factory accept party-only mode with rust-server runtime; no synthetic solo UI or WASM artifact. Build skips solo native discovery for party-only (party.rs owns native tests via generated server dispatch); catalog links to private party lobby, direct solo URL returns 404, portable trials reject party-only. Scoped browser runner verifies party-only games; full runner excludes them from solo journeys and preserves generic playlist checks. Positive temporary factory fixture and negative Rust mode/runtime fixtures; existing cartridges unchanged. Full CI pending; a real party-only cartridge from a game agent is needed for end-to-end consumer evidence.
+
+Initial party-only CI 47505005406 passed factory, WASM and TypeScript checks; both jobs stopped on formatter-only hunks. Applied exact suggested formatting. Full verification pending.

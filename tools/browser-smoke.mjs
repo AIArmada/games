@@ -249,7 +249,9 @@ try {
             assert.equal(snapshot.round.game, manifest.id);
             assert.notEqual(snapshot.round.id, previousRound);
             assert.ok(snapshot.round.scores.every((score) => score.score === 0));
-            const playerSnapshots = await Promise.all(observed.slice(0, guests.length).map((response) => response.json()));
+            const playerSnapshots = await Promise.all(
+                observed.slice(0, guests.length).map((response) => response.json()),
+            );
             for (const playerSnapshot of playerSnapshots) {
                 assert.equal(playerSnapshot.round.id, snapshot.round.id);
                 assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
@@ -283,7 +285,10 @@ try {
             const choices = page.getByRole('checkbox');
             for (const choice of await choices.all()) await choice.uncheck();
             const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
-            await page.getByRole('status').filter({ hasText: 'Select at least one game to start a playlist.' }).waitFor();
+            await page
+                .getByRole('status')
+                .filter({ hasText: 'Select at least one game to start a playlist.' })
+                .waitFor();
             assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
             await fastTapChoice.check();
             await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');

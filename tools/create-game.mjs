@@ -130,7 +130,12 @@ export function createCartridge({ root, id, source, dryRun = false }) {
                 throw error;
             }
         }
-        return { id, directory: destination, generated: solo ? ['game.json', 'wasm.ts'] : ['game.json'], created: !dryRun };
+        return {
+            id,
+            directory: destination,
+            generated: solo ? ['game.json', 'wasm.ts'] : ['game.json'],
+            created: !dryRun,
+        };
     } finally {
         rmSync(stage, { recursive: true, force: true });
     }

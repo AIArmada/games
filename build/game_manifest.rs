@@ -140,13 +140,7 @@ impl Manifest {
         if self.supports_solo() && !directory.join("rules.rs").is_file() {
             return Err("missing required cartridge file: rules.rs".into());
         }
-        for name in [
-            "Game.tsx",
-            "wasm.rs",
-            "wasm.ts",
-            "wasm.test.mjs",
-            "browser.test.mjs",
-        ] {
+        for name in ["Game.tsx", "wasm.rs", "wasm.ts", "wasm.test.mjs", "browser.test.mjs"] {
             if directory.join(name).is_file() != self.supports_solo() {
                 return Err(format!("solo entrypoint does not match manifest: {name}"));
             }
