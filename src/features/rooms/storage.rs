@@ -36,8 +36,9 @@ pub fn key(code: &str) -> laravel::Result<String> {
         return Err(laravel::abort(404));
     }
 
-    let config = laravel::config().section::<RoomStorage>();
-    Ok(format!("{}:party:room:{code}", config.namespace))
+    let config = laravel::config();
+    let namespace = &config.section::<RoomStorage>().namespace;
+    Ok(format!("{namespace}:party:room:{code}"))
 }
 
 async fn version(key: &str) -> laravel::Result<Option<Version>> {

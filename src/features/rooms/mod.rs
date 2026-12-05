@@ -7,7 +7,6 @@ mod state;
 mod storage;
 
 use credential::Credential;
-use laravel::prelude::*;
 use laravel::str;
 use limits::Action;
 use state::{Role, Room};
