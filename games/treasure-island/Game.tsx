@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
 import type { GameProps, Locale } from '../../resources/js/features/games/contracts';
+import { createHeldInput } from '../../resources/js/features/games/held-input';
 import { createScene } from './scene';
 import type { IslandScene } from './scene';
 import { loadRules } from './wasm';
@@ -77,8 +77,7 @@ export default function Game({ locale }: GameProps) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const stage = useRef<HTMLDivElement>(null);
     const engine = useRef<{ rules: Rules; scene: IslandScene } | null>(null);
-    const keys = useRef(new Set<string>());
-    const pointers = useRef(new Map<number, Direction>());
+    const [input] = useState(() => createHeldInput(keyDirections));
     const [status, setStatus] = useState<Status>('loading');
     const [attempt, setAttempt] = useState(0);
     const [stats, setStats] = useState({ count: 0, seconds: 60, total: 6 });
@@ -90,8 +89,7 @@ export default function Game({ locale }: GameProps) {
         let scene: IslandScene | undefined;
 
         function clearAndPause() {
-            keys.current.clear();
-            pointers.current.clear();
+            input.clear();
             setStatus((current) => (current === 'playing' ? 'paused' : current));
         }
 
@@ -126,12 +124,11 @@ export default function Game({ locale }: GameProps) {
             window.removeEventListener('blur', clearAndPause);
             document.removeEventListener('visibilitychange', onVisibility);
             element.removeEventListener('webglcontextlost', onContextLost);
-            keys.current.clear();
-            pointers.current.clear();
+            input.clear();
             engine.current = null;
             scene?.dispose();
         };
-    }, [attempt]);
+    }, [attempt, input]);
 
     useEffect(() => {
         if (status !== 'playing') return;
@@ -141,8 +138,7 @@ export default function Game({ locale }: GameProps) {
         let frame = 0;
         function tick(now: number) {
             if (!current) return;
-            const directions = new Set([...keys.current].map((key) => keyDirections[key]));
-            for (const direction of pointers.current.values()) directions.add(direction);
+            const directions = input.active();
             const x = Number(directions.has('right')) - Number(directions.has('left'));
             const z = Number(directions.has('down')) - Number(directions.has('up'));
             current.rules.advance(x, z, (now - previous) / 1000);
@@ -152,8 +148,7 @@ export default function Game({ locale }: GameProps) {
             const seconds = current.rules.secondsLeft();
             setStats((old) => (old.count === count && old.seconds === seconds ? old : { ...old, count, seconds }));
             if (current.rules.finished()) {
-                keys.current.clear();
-                pointers.current.clear();
+                input.clear();
                 setStatus(current.rules.won() ? 'won' : 'lost');
                 return;
             }
@@ -161,7 +156,7 @@ export default function Game({ locale }: GameProps) {
         }
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
-    }, [status]);
+    }, [status, input]);
 
     function start() {
         const current = engine.current;
@@ -175,52 +170,22 @@ export default function Game({ locale }: GameProps) {
                 total: current.rules.targetCount(),
             });
         }
-        keys.current.clear();
-        pointers.current.clear();
+        input.clear();
         setStatus('playing');
         stage.current?.focus();
     }
 
     function pause() {
-        keys.current.clear();
-        pointers.current.clear();
+        input.clear();
         setStatus('paused');
-    }
-
-    function keyDown(event: KeyboardEvent) {
-        if (!keyDirections[event.code] || status !== 'playing') return;
-        event.preventDefault();
-        keys.current.add(event.code);
-    }
-
-    function keyUp(event: KeyboardEvent) {
-        if (!keyDirections[event.code]) return;
-        keys.current.delete(event.code);
-        if (status === 'playing') event.preventDefault();
-    }
-
-    function press(event: PointerEvent<HTMLButtonElement>, direction: Direction) {
-        if (status !== 'playing') return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        pointers.current.set(event.pointerId, direction);
-    }
-
-    function release(event: PointerEvent<HTMLButtonElement>) {
-        pointers.current.delete(event.pointerId);
     }
 
     return (
         <section
             className="grid gap-5 rounded-[2rem] bg-[#e6f5ed] p-4 sm:p-7"
-            onKeyDown={keyDown}
-            onKeyUp={keyUp}
-            onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) {
-                    keys.current.clear();
-                    pointers.current.clear();
-                }
-            }}
+            onKeyDown={(event) => input.keyDown(event, status === 'playing')}
+            onKeyUp={input.keyUp}
+            onBlur={input.blur}
         >
             <div>
                 <h2 className="text-2xl font-black text-[#174b45]">{copy.title}</h2>
@@ -303,10 +268,10 @@ export default function Game({ locale }: GameProps) {
                             type="button"
                             disabled={status !== 'playing'}
                             aria-label={copy[direction]}
-                            onPointerDown={(event) => press(event, direction)}
-                            onPointerUp={release}
-                            onPointerCancel={release}
-                            onLostPointerCapture={release}
+                            onPointerDown={(event) => input.press(event, direction, status === 'playing')}
+                            onPointerUp={input.release}
+                            onPointerCancel={input.release}
+                            onLostPointerCapture={input.release}
                             className={`${placement} size-14 touch-none rounded-2xl bg-[#196f62] text-2xl font-black text-white shadow-sm focus-visible:outline-4 focus-visible:outline-[#ffcf67] disabled:opacity-40`}
                         >
                             {glyph}

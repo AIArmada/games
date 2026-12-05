@@ -21,6 +21,7 @@
         "games:create": "node tools/create-game.mjs",
         "games:factory:test": "node --test tools/create-game.test.mjs",
         "games:verify": "node tools/verify-game.mjs",
+        "games:budget": "node --test tools/asset-budget.test.mjs && node tools/asset-budget.mjs",
         "games:trial": "node tools/build-trial.mjs"
     },
     "dependencies": {

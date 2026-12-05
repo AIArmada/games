@@ -18,6 +18,9 @@ export const messages = {
         unavailable: 'This game could not be loaded.',
         reload: 'Reload page',
         reloadHint: 'Reload to try again. Unsaved local progress may be lost.',
+        requiresWasm: 'This game requires WebAssembly, which is unavailable in this browser.',
+        requiresWebgl2: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
+        chooseCompatibleGame: 'Choose another game or try a browser and device that support this game.',
     },
     ms: {
         brand: 'Playroom',
@@ -35,6 +38,9 @@ export const messages = {
         unavailable: 'Permainan ini tidak dapat dimuatkan.',
         reload: 'Muat semula halaman',
         reloadHint: 'Muat semula untuk mencuba lagi. Kemajuan yang tidak disimpan mungkin hilang.',
+        requiresWasm: 'Permainan ini memerlukan WebAssembly, yang tidak tersedia dalam pelayar ini.',
+        requiresWebgl2: 'Permainan 3D ini memerlukan WebGL 2, yang tidak tersedia dalam pelayar ini.',
+        chooseCompatibleGame: 'Pilih permainan lain atau cuba pelayar dan peranti yang menyokong permainan ini.',
     },
 } satisfies Record<Locale, Record<string, string>>;
 

@@ -71,12 +71,19 @@ jobs:
               run: cargo clippy --locked --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test --locked
+              run: |
+                  set -o pipefail
+                  cargo test --locked -- --format pretty | tee "$RUNNER_TEMP/native-tests.log"
 
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
                   cache: npm
+
+            - name: Verify native cartridge test coverage
+              run: |
+                  node --test tools/check-native-coverage.test.mjs
+                  node tools/check-native-coverage.mjs "$RUNNER_TEMP/native-tests.log"
 
             - name: Verify framework documentation locator
               run: |
@@ -236,3 +243,13 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+            - name: Verify production cartridge asset budgets
+              run: npm run games:budget
+
+            - name: Cartridge asset budget evidence
+              uses: actions/upload-artifact@v4
+              with:
+                  name: cartridge-asset-budget
+                  path: browser-artifacts/asset-budget.json
+                  if-no-files-found: error
