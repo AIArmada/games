@@ -8,7 +8,7 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | F-02 | Fast Tap solo and Memory Match | VERIFIED 2224537 | Native/WASM/browser, replay, localized |
 | F-03 | Private lobby, QR, host approval | VERIFIED 2224537 Chromium | Separate contexts, auth/closure, physical QR pending |
 | F-04 | Fast Tap party | VERIFIED 2224537 Chromium | Server score, sequence/deadline, replay, shared results |
-| EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | PR #9 typed manifest and negative fixtures verified c58a5424; PR #10 browser import ownership gate verified 2de64ab2; merged; party roster contract expanded, CI pending |
+| EN-01 | Durable handbook, mechanical boundary checks, typed manifest | ACTIVE | PR #9 typed manifest and negative fixtures verified c58a5424; PR #10 browser import ownership gate verified 2de64ab2; merged; party roster contract expanded, manifest-driven browser roster implemented; CI pending |
 | E-01 | Bevy isolated probe | VERIFIED 2224537; lockfile verified 29b8e2e | Rules/build/browser completion and metrics passed; not production engine approval |
 | G-03 | Brain Battle solo | VERIFIED 2788221; merged into main 6005c5f | Native/WASM/TS/browser passed on combined revision |
 | E-02 | Optimize Bevy and compare Three.js | VERIFIED 4ab64df; merged PR #3; device qualification pending | Same scene and shared rules passed; Three.js 431 KB estimated gzip vs Bevy 6.69 MB, 166 vs 941 ms local startup; device/quality/memory and production selection pending |

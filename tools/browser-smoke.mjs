@@ -185,17 +185,43 @@ try {
             headers: { 'X-Party-Admission': guestChannel, Accept: 'application/json' },
         });
         assert.equal(unauthorized.status(), 404);
-        const partyGames = selected.filter(({ manifest }) => manifest.modes.includes('party'));
+        const partyGames = selected
+            .filter(({ manifest }) => manifest.modes.includes('party'))
+            .sort((a, b) => a.manifest.minPlayers - b.manifest.minPlayers);
         assert.ok(partyGames.length > 0);
+        const guests = [guest];
+        const extraContexts = [];
         let previousRound;
+
+        async function expandRoster(minimum) {
+            if (guests.length === 1 && minimum > 1) {
+                await new Promise((resolve) => setTimeout(resolve, 61000));
+            }
+            while (guests.length < minimum) {
+                const extraContext = await browser.newContext({
+                    viewport: { width: 390, height: 844 },
+                    isMobile: true,
+                    hasTouch: true,
+                });
+                extraContexts.push(extraContext);
+                const extra = await extraContext.newPage();
+                extra.on('pageerror', (error) => errors.push(error.message));
+                await extra.goto(invite);
+                await extra.getByRole('button', { name: 'Request to join' }).click();
+                await extra.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+                const pair = await extra.getByTestId('pairing-code').textContent();
+                await page.getByText(pair, { exact: true }).waitFor();
+                await page.getByRole('button', { name: 'Approve' }).click();
+                await extra.getByRole('heading', { name: 'You are in!' }).waitFor();
+                await extra.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+                guests.push(extra);
+            }
+        }
+
         async function startGame({ directory, manifest }) {
-            const [started, observed] = await Promise.all([
-                page.waitForResponse(
-                    (response) =>
-                        response.request().method() === 'POST' &&
-                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
-                ),
-                guest.waitForResponse(async (response) => {
+            assert.ok(guests.length >= manifest.minPlayers && guests.length <= manifest.maxPlayers);
+            const observations = guests.map((player) =>
+                player.waitForResponse(async (response) => {
                     if (
                         response.request().method() !== 'GET' ||
                         !response.url().endsWith('/api/rooms/' + roomCode) ||
@@ -206,6 +232,14 @@ try {
                     const snapshot = await response.json();
                     return snapshot.round?.game === manifest.id && snapshot.round.id !== previousRound;
                 }),
+            );
+            const [started, ...observed] = await Promise.all([
+                page.waitForResponse(
+                    (response) =>
+                        response.request().method() === 'POST' &&
+                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
+                ),
+                ...observations,
                 page.getByRole('button', { name: 'Start ' + manifest.translations.en.title, exact: true }).click(),
             ]);
             assert.ok(started.ok());
@@ -213,20 +247,36 @@ try {
             assert.equal(snapshot.round.game, manifest.id);
             assert.notEqual(snapshot.round.id, previousRound);
             assert.ok(snapshot.round.scores.every((score) => score.score === 0));
-            const playerSnapshot = await observed.json();
-            assert.equal(playerSnapshot.round.id, snapshot.round.id);
-            assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
+            const playerSnapshots = await Promise.all(observed.slice(0, guests.length).map((response) => response.json()));
+            for (const playerSnapshot of playerSnapshots) {
+                assert.equal(playerSnapshot.round.id, snapshot.round.id);
+                assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
+            }
             previousRound = snapshot.round.id;
             const journey = await import(pathToFileURL(resolve(directory, 'party.test.mjs')).href);
-            await journey.verifyStart({ page, guest, hostRound: snapshot.round, guestRound: playerSnapshot.round });
+            await journey.verifyStart({
+                page,
+                guest,
+                guests: [...guests],
+                hostRound: snapshot.round,
+                guestRound: playerSnapshots[0].round,
+                guestRounds: playerSnapshots.map((playerSnapshot) => playerSnapshot.round),
+            });
             return journey.default;
         }
 
         for (const game of partyGames) {
+            await expandRoster(game.manifest.minPlayers);
             const verify = await startGame(game);
-            await verify({ page, guest, output });
-            console.log('Browser party journey passed: ' + game.manifest.id);
+            await verify({ page, guest, guests: [...guests], output });
+            console.log('Browser party journey passed: ' + game.manifest.id + ' (' + guests.length + ' players)');
         }
+        for (const extra of guests.slice(1)) {
+            await extra.getByRole('button', { name: 'Leave room' }).click();
+            await extra.getByRole('button', { name: 'Create a room' }).waitFor();
+        }
+        guests.splice(1);
+        for (const extraContext of extraContexts) await extraContext.close();
         await page.getByRole('checkbox', { name: 'Brain Battle', exact: true }).uncheck();
         const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
         await fastTapChoice.uncheck();
