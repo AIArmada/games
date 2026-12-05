@@ -12,11 +12,11 @@ pub struct BrowserRealtime {
 }
 
 impl BrowserRealtime {
-    pub fn websocket_origin(&self) -> Option<String> {
+    pub fn websocket_origin(&self, allow_insecure: bool) -> Option<String> {
         let host = self.host.as_deref()?;
         let port = self.port.filter(|port| *port != 0)?;
         let scheme = match self.scheme.as_deref()? {
-            "http" => "ws",
+            "http" if allow_insecure => "ws",
             "https" => "wss",
             _ => return None,
         };
@@ -63,7 +63,9 @@ mod tests {
                 port: Some(port),
                 scheme: Some(scheme.into()),
             };
-            assert_eq!(config.websocket_origin().as_deref(), expected);
+            assert_eq!(config.websocket_origin(true).as_deref(), expected);
+            let secure = expected.filter(|origin| origin.starts_with("wss://"));
+            assert_eq!(config.websocket_origin(false).as_deref(), secure);
         }
     }
 }
