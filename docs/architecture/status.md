@@ -40,6 +40,8 @@
 
 - Version-pinned multilingual multiplayer quiz content verified at 07772442, CI 47494554190; PR #27 merged.
 
+- Bounded client snapshot recovery, HTTP deadlines, visibility refresh and ambiguous mutation reconciliation verified at e146dc55, CI 47495753902; PR #28 merged. Concurrent playlist load qualification implemented, CI pending.
+
 ## Not implemented or certified
 
 - Production Reverb deployment/load certification, optimized high-frequency gameplay transport, further multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Review the HttpOnly cookie threat model and deploy with HTTPS, restrictive CSP and no third-party scripts; production and device verification remain pending.
