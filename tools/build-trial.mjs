@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
@@ -63,6 +63,33 @@ if (chunks.length !== 1 || chunks[0].imports.length || chunks[0].dynamicImports.
 if (assets.length !== 1 || !assets[0].fileName.endsWith('.css')) {
     throw new Error('Portable trial must inline every asset except its single stylesheet');
 }
+function escapeHtml(value) {
+    return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+async function thirdPartyNotices(modules) {
+    const packages = new Set([resolve(root, 'node_modules/tailwindcss')]);
+    for (const module of Object.keys(modules)) {
+        const path = module.replaceAll('\\', '/').replace(/^\0/, '').split('?')[0];
+        const boundary = path.lastIndexOf('/node_modules/');
+        if (boundary < 0) continue;
+        const start = boundary + '/node_modules/'.length;
+        const parts = path.slice(start).split('/');
+        const name = parts[0].startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+        packages.add(path.slice(0, start) + name);
+    }
+
+    const notices = [];
+    for (const directory of [...packages].sort()) {
+        const info = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
+        const names = (await readdir(directory)).filter((name) => /^(?:licen[cs]e|copying|notice)(?:\..+)?$/i.test(name));
+        if (!names.length) throw new Error('Missing third-party license notice for ' + info.name);
+        const texts = await Promise.all(names.sort().map((name) => readFile(resolve(directory, name), 'utf8')));
+        notices.push(info.name + '@' + info.version + '\n' + texts.join('\n\n'));
+    }
+    return escapeHtml(notices.join('\n\n' + '='.repeat(48) + '\n\n'));
+}
+
 const script = chunks[0].code.replace(/<\/script/gi, '<\\/script');
 const css = Buffer.from(assets[0].source)
     .toString('utf8')
@@ -78,7 +105,8 @@ const csp = [
     "base-uri 'none'",
     "form-action 'none'",
 ].join('; ');
-const title = manifest.translations.en.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const title = escapeHtml(manifest.translations.en.title);
+const notices = await thirdPartyNotices(chunks[0].modules);
 const html =
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -92,7 +120,10 @@ const html =
     '</style></head>' +
     '<body><div id="trial"></div><script>' +
     script +
-    '</script></body></html>\n';
+    '</script><details id="third-party-notices" style="max-width:72rem;margin:1rem auto;padding:1rem;overflow-wrap:anywhere">' +
+    '<summary>Third-party software notices / Notis perisian pihak ketiga</summary><pre style="white-space:pre-wrap">' +
+    notices +
+    '</pre></details></body></html>\n';
 const bytes = Buffer.from(html);
 if (bytes.length > 2 * 1024 * 1024) throw new Error('Portable trial exceeds the initial 2 MiB HTML budget');
 await mkdir('trial-artifacts', { recursive: true });

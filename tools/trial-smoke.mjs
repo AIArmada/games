@@ -46,6 +46,12 @@ try {
     await page.getByRole('button', { name: 'Lumba lagi' }).click();
     await page.getByRole('button', { name: 'Jeda', exact: true }).click();
     await page.getByText('Perlumbaan dijeda', { exact: true }).waitFor();
+    const notices = await page.locator('#third-party-notices pre').textContent();
+    assert.ok(notices);
+    for (const name of ['react', 'react-dom', 'scheduler', 'three', 'tailwindcss']) {
+        assert.ok(notices.includes(name + '@'), 'Missing notice for ' + name);
+    }
+    assert.ok(notices.includes('Permission is hereby granted'));
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
     console.log('Portable Skyline Sprint played and finished with Chromium offline, no external requests');
