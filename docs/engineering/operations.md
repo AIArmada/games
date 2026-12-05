@@ -26,7 +26,7 @@ Set BROADCAST_CONNECTION=reverb in your local .env, choose unique REVERB_APP_ID 
 laravel reverb:start
 ```
 
-The Cargo alternative is cargo run --locked -- reverb:start. Restart Vite after changing its environment variables. Party UI reports connection status and has explicit reconnect; it does not silently poll if Reverb is absent. For production use managed Reverb per the locked framework guide, with actual TLS, origin, client-event, connection limits and failure recovery verification. See [realtime](realtime.md).
+The Cargo alternative is cargo run --locked -- reverb:start. Restart Vite after changing its environment variables. Compiled portal CSP reads the same public VITE_REVERB_HOST, VITE_REVERB_PORT and VITE_REVERB_SCHEME at runtime; supply matching build and runtime values, including the actual public endpoint when backend publishing uses a separate internal address. Do not copy the Vite hot marker to staging/production. Local hot mode is the only CSP exception. Party UI reports connection status and has explicit reconnect; it does not silently poll if Reverb is absent. For production use managed Reverb per the locked framework guide, with actual TLS, origin, client-event, connection limits and failure recovery verification. See [realtime](realtime.md).
 
 ## CI and deployment
 

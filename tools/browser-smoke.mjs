@@ -30,7 +30,32 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
-    await page.goto(base);
+    const landing = await page.goto(base);
+    assert.ok(landing?.ok());
+    assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
+    assert.match(landing.headers()['content-security-policy'], /frame-ancestors 'none'/);
+    assert.equal(landing.headers()['x-frame-options'], 'DENY');
+    assert.equal(landing.headers()['referrer-policy'], 'no-referrer');
+    const blockedInlineScript = await page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                const script = document.createElement('script');
+                script.textContent = 'document.documentElement.dataset.unsafeScriptRan = "yes"';
+                document.addEventListener(
+                    'securitypolicyviolation',
+                    (event) => {
+                        if (event.blockedURI === 'inline' && event.effectiveDirective.startsWith('script-src')) {
+                            script.remove();
+                            resolve(document.documentElement.dataset.unsafeScriptRan !== 'yes');
+                        }
+                    },
+                    { once: true },
+                );
+                document.head.append(script);
+                setTimeout(() => resolve(false), 2000);
+            }),
+    );
+    assert.equal(blockedInlineScript, true, 'An actual browser must block inline executable scripts');
     await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     for (const { manifest } of selected) {
         await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();

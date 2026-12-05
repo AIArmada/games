@@ -25,7 +25,7 @@
 - EN-01 browser ownership gate merged in PR #10 after full CI 47401338602 passed. Static source checks complement the separate production private-asset scan; they are not a runtime sandbox.
 - Number Trail and the complete-source cartridge factory merged in PR #12; combined CI 47403683605 passed at 8ce1365, including native/WASM/browser and factory verification. Five solo games.
 
-- M-01 follow-up adds time-limited pending requests, expired credential rejection and slot recovery; verification pending on its branch.
+- M-01 pending-admission expiry merged in PR #13 at verified head 9cd86da (combined CI 47443167118). Browser-origin checks, body limits and CSP are implemented on PR #14; verification pending.
 
 ## Not implemented or certified
 

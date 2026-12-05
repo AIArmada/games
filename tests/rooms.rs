@@ -349,3 +349,81 @@ async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
         .assert_json_count_at("pending", 1);
     app.get(&path).token(expired_token).await.assert_not_found();
 }
+
+#[laravel::test]
+async fn room_api_rejects_cross_origin_and_cross_site_browser_requests(app: Application) {
+    for origin in ["https://unrelated.example", "null", "http://localhost:9000"] {
+        app.post("/api/rooms")
+            .header("host", "localhost")
+            .header("origin", origin)
+            .await
+            .assert_forbidden()
+            .assert_header("cache-control", "private, no-store");
+    }
+    for site in ["cross-site", "same-site", "none"] {
+        app.post("/api/rooms")
+            .header("sec-fetch-site", site)
+            .await
+            .assert_forbidden();
+    }
+
+    let response = app
+        .post("/api/rooms")
+        .header("host", "localhost")
+        .header("origin", "http://localhost")
+        .header("sec-fetch-site", "same-origin")
+        .await;
+    response.assert_ok();
+    let room = response.json();
+    let path = format!("/api/rooms/{}", room["code"].as_str().unwrap());
+    let token = room["token"].as_str().unwrap();
+    app.post(format!("{path}/members"))
+        .header("origin", "https://unrelated.example")
+        .await
+        .assert_forbidden();
+    app.delete(&path)
+        .token(token)
+        .header("sec-fetch-site", "same-site")
+        .await
+        .assert_forbidden();
+    app.post("/api/room-broadcast/auth")
+        .token(token)
+        .header("origin", "https://unrelated.example")
+        .json(json!({
+            "socket_id": "1.2",
+            "channel_name": format!("private-{}", room["room"]["channel"].as_str().unwrap())
+        }))
+        .await
+        .assert_forbidden()
+        .assert_header("cache-control", "private, no-store");
+    app.get(&path)
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("pending", 0);
+}
+
+#[laravel::test]
+async fn private_room_endpoints_bound_request_bodies(app: Application) {
+    app.post("/api/rooms")
+        .header("content-type", "application/json")
+        .body(format!("{{\"data\":\"{}\"}}", "x".repeat(4_096)))
+        .await
+        .assert_status(413);
+    app.post("/api/room-broadcast/auth")
+        .header("content-type", "application/json")
+        .body(format!("{{\"channel_name\":\"{}\"}}", "x".repeat(4_096)))
+        .await
+        .assert_status(413);
+}
+
+#[laravel::test]
+async fn compiled_portal_disallows_untrusted_scripts_and_frames(app: Application) {
+    app.get("/party")
+        .await
+        .assert_ok()
+        .assert_header("x-frame-options", "DENY")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header_contains("content-security-policy", "script-src 'self' 'wasm-unsafe-eval'")
+        .assert_header_contains("content-security-policy", "frame-ancestors 'none'");
+}

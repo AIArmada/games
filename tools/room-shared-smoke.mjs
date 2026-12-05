@@ -40,6 +40,19 @@ async function authorize(base, channel, token, expected) {
     }
 }
 
+const crossOrigin = await fetch(primary + '/api/rooms', {
+    method: 'POST',
+    headers: { Accept: 'application/json', Origin: 'https://unrelated.example' },
+});
+assert.equal(crossOrigin.status, 403);
+assert.match(crossOrigin.headers.get('cache-control') ?? '', /no-store/);
+const oversized = await fetch(primary + '/api/rooms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: 'x'.repeat(4096) }),
+});
+assert.equal(oversized.status, 413);
+
 const host = await request(primary, '', 'POST');
 const path = '/' + host.code;
 const token = host.token;
