@@ -3,7 +3,8 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::{self as rooms, Admission, HostAction, credential::{self, Credential}};
+use super::{self as rooms, Admission, HostAction};
+use super::credential::{self, Credential};
 
 #[middleware]
 pub async fn private_response(request: Request, next: Next) -> Response {
@@ -58,8 +59,7 @@ pub async fn page() -> Page {
 
 fn admission_response(admission: Admission, secure: bool) -> Response {
     let remaining = (admission.room.expires_at - rooms::now()).max(0);
-    let cookie = credential::cookie(&admission.room.channel, &admission.token, secure)
-        .max_age(remaining.seconds());
+    let cookie = credential::cookie(&admission.room.channel, &admission.token, secure).max_age(remaining.seconds());
     Response::new(Json(json!({"code": admission.code, "room": admission.room}))).with_cookie(cookie)
 }
 

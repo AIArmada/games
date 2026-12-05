@@ -15,7 +15,11 @@ impl AdmissionAuth {
         let name = format!("party-{channel}");
         let secret = response.cookie(&name).expect("admission cookie");
         assert_eq!(secret.len(), 48);
-        Self { channel, name, secret }
+        Self {
+            channel,
+            name,
+            secret,
+        }
     }
 }
 
@@ -134,7 +138,6 @@ async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: 
     let joined = app.post(&members).await;
     joined.assert_ok();
     let pending_auth = AdmissionAuth::from(&joined);
-    let pending: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
     let pending_token = &pending_auth;
 
     app.delete(&admission).await.assert_not_found();
@@ -169,10 +172,7 @@ async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: 
     let other_auth = AdmissionAuth::from(&joined);
     app.delete(&admission).party(host_token).await.assert_ok();
     app.get(&path).party(host_token).await.assert_not_found();
-    app.get(&path)
-        .party(&other_auth)
-        .await
-        .assert_not_found();
+    app.get(&path).party(&other_auth).await.assert_not_found();
 }
 
 #[laravel::test]
@@ -532,7 +532,6 @@ async fn join_attempts_are_bounded_by_room_instance_and_refill(app: Application)
     app.freeze_time();
     let created = app.post("/api/rooms").await;
     created.assert_ok();
-    let host_auth = AdmissionAuth::from(&created);
     let host = created.json();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
     let members = format!("{path}/members");
@@ -605,4 +604,42 @@ async fn cookie_authority_requires_exact_selector_and_cannot_fall_back_to_bearer
         .assert_cookie_expired(&guest.name);
     app.get(&path).party(&guest).await.assert_not_found();
     app.get(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test]
+async fn https_admission_cookies_use_secure_host_prefix(app: Application) {
+    let created = app.post("https://localhost/api/rooms").await;
+    created.assert_ok();
+    let body = created.json();
+    let channel = body["room"]["channel"].as_str().unwrap();
+    let name = format!("__Host-party-{channel}");
+    let cookie = created.header("set-cookie").unwrap();
+    assert!(cookie.starts_with(&format!("{name}=")));
+    assert!(cookie.contains("Secure"));
+    assert!(cookie.contains("HttpOnly"));
+    assert!(cookie.contains("SameSite=Strict"));
+    assert!(cookie.contains("Path=/"));
+    assert!(!cookie.contains("Domain="));
+    let secret = created.cookie(&name).unwrap();
+    let path = format!("https://localhost/api/rooms/{}", body["code"].as_str().unwrap());
+    app.get(&path)
+        .header("x-party-admission", channel)
+        .cookie(&name, &secret)
+        .await
+        .assert_ok();
+    app.delete(&path)
+        .header("x-party-admission", channel)
+        .cookie(&name, &secret)
+        .await
+        .assert_ok()
+        .assert_cookie_expired(&name);
+}
+
+fn broad_cookie_domain() -> Application {
+    app::testing::configure().with_env("SESSION_DOMAIN", "example.com").create()
+}
+
+#[laravel::test(app = broad_cookie_domain)]
+async fn room_admissions_fail_closed_on_a_shared_cookie_domain(app: Application) {
+    app.post("/api/rooms").await.assert_status(503);
 }

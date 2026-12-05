@@ -118,7 +118,9 @@ try {
         const abandonedPair = await guest.getByTestId('pairing-code').textContent();
         const abandoned = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')));
         assert.deepEqual(Object.keys(abandoned).sort(), ['channel', 'code']);
-        const admissionCookie = (await guestContext.cookies()).find((cookie) => cookie.name === 'party-' + abandoned.channel);
+        const admissionCookie = (await guestContext.cookies()).find(
+            (cookie) => cookie.name === 'party-' + abandoned.channel,
+        );
         assert.ok(admissionCookie?.httpOnly);
         assert.equal(admissionCookie.sameSite, 'Strict');
         assert.ok(!(await guest.evaluate(() => document.cookie)).includes(admissionCookie.name + '='));
@@ -127,7 +129,11 @@ try {
         await guest.getByRole('button', { name: 'Leave room' }).click();
         await guest.getByRole('button', { name: 'Create a room' }).waitFor();
         const revoked = await guest.request.get(base + '/api/rooms/' + roomCode, {
-            headers: { 'X-Party-Admission': abandoned.channel, Cookie: admissionCookie.name + '=' + admissionCookie.value, Accept: 'application/json' },
+            headers: {
+                'X-Party-Admission': abandoned.channel,
+                Cookie: admissionCookie.name + '=' + admissionCookie.value,
+                Accept: 'application/json',
+            },
         });
         assert.equal(revoked.status(), 404);
         await page.getByText(abandonedPair, { exact: true }).waitFor({ state: 'hidden' });

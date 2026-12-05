@@ -86,7 +86,11 @@ mod tests {
         assert!(valid_channel(
             "rooms.PLAY.0193fced-4f35-7000-8000-000000000001.0193fced-4f35-7000-8000-000000000002"
         ));
-        for invalid in ["PLAY", "rooms.PLAY.instance.host", "rooms.PLAY.0193fced-4f35-7000-8000-000000000001.host.more"] {
+        for invalid in [
+            "PLAY",
+            "rooms.PLAY.instance.host",
+            "rooms.PLAY.0193fced-4f35-7000-8000-000000000001.host.more",
+        ] {
             assert!(!valid_channel(invalid));
         }
     }

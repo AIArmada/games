@@ -43,7 +43,13 @@ export class RoomError extends Error {
 export async function roomRequest<T>(path: string, method = 'GET', channel?: string, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (channel) headers['X-Party-Admission'] = channel;
-    const response = await fetch('/api/rooms' + path, { method, headers, credentials: 'same-origin', cache: 'no-store', signal });
+    const response = await fetch('/api/rooms' + path, {
+        method,
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal,
+    });
     if (!response.ok) throw new RoomError(response.status);
     return (await response.json()) as T;
 }
@@ -51,16 +57,21 @@ export async function roomRequest<T>(path: string, method = 'GET', channel?: str
 export function restore(): Credentials | null {
     try {
         const value = JSON.parse(sessionStorage.getItem('party.credentials') ?? 'null') as Credentials | null;
-        return value &&
+        if (
+            value &&
+            Object.keys(value).length === 2 &&
             /^[A-Z]{4}$/.test(value.code) &&
             typeof value.channel === 'string' &&
             value.channel.startsWith('rooms.' + value.code + '.') &&
             /^rooms\.[A-Z]{4}\.[0-9a-f-]{36}\.(?:host|[0-9a-f-]{36})$/.test(value.channel)
-            ? { code: value.code, channel: value.channel }
-            : null;
+        ) {
+            return { code: value.code, channel: value.channel };
+        }
     } catch {
-        return null;
+        // Invalid or unavailable storage is not an admission.
     }
+    remember(null);
+    return null;
 }
 
 export function remember(credentials: Credentials | null) {

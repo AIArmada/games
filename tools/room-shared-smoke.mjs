@@ -77,7 +77,8 @@ try {
                 headers: {
                     Accept: 'application/json',
                     'Content-Type': 'application/json',
-                    'X-Party-Admission': auth.channel, Cookie: auth.cookie,
+                    'X-Party-Admission': auth.channel,
+                    Cookie: auth.cookie,
                 },
                 body: JSON.stringify({ socket_id: '1.2', channel_name: 'private-' + host.room.channel }),
                 signal: AbortSignal.timeout(10000),
@@ -131,7 +132,7 @@ try {
 } finally {
     await fetch(primary + '/api/rooms' + path, {
         method: 'DELETE',
-        headers: { Authorization: 'Bearer ' + auth, Accept: 'application/json' },
+        headers: { 'X-Party-Admission': auth.channel, Cookie: auth.cookie, Accept: 'application/json' },
         signal: AbortSignal.timeout(10000),
     });
 }
