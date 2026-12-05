@@ -14,7 +14,8 @@ pub async fn secure_browser(request: Request, next: Next) -> Response {
         .with_header("x-frame-options", "DENY");
     if !development_assets {
         let mut connections = "'self'".to_owned();
-        if let Some(origin) = config.section::<BrowserRealtime>().websocket_origin() {
+        let allow_insecure = matches!(config.app.env.as_str(), "local" | "testing");
+        if let Some(origin) = config.section::<BrowserRealtime>().websocket_origin(allow_insecure) {
             connections.push(' ');
             connections.push_str(&origin);
         }

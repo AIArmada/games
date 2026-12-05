@@ -19,28 +19,44 @@ export function releaseOrigin(raw, local = false) {
 export function verifyPageHeaders(headers, local = false) {
     assert.equal(headers.get('x-frame-options'), 'DENY');
     assert.equal(headers.get('referrer-policy'), 'no-referrer');
-    const policy = new Map(
-        (headers.get('content-security-policy') ?? '')
-            .split(';')
-            .map((directive) => directive.trim().split(/\s+/))
-            .filter(([name]) => name)
-            .map(([name, ...sources]) => [name, sources]),
-    );
-    assert.deepEqual(policy.get('default-src'), ["'none'"]);
-    assert.deepEqual(policy.get('script-src'), ["'self'", "'wasm-unsafe-eval'"]);
-    assert.deepEqual(policy.get('frame-ancestors'), ["'none'"]);
-    assert.deepEqual(policy.get('object-src'), ["'none'"]);
-    assert.deepEqual(policy.get('base-uri'), ["'none'"]);
-    assert.deepEqual(policy.get('form-action'), ["'self'"]);
+    const policy = new Map();
+    for (const directive of (headers.get('content-security-policy') ?? '').split(';')) {
+        const [name, ...sources] = directive.trim().split(/\s+/);
+        if (!name) continue;
+        assert.ok(!policy.has(name), 'Duplicate CSP directive: ' + name);
+        policy.set(name, sources);
+    }
+    const required = new Map([
+        ['default-src', ["'none'"]],
+        ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
+        ['style-src', ["'self'", "'unsafe-inline'"]],
+        ['img-src', ["'self'", 'data:', 'blob:']],
+        ['font-src', ["'self'"]],
+        ['frame-ancestors', ["'none'"]],
+        ['object-src', ["'none'"]],
+        ['base-uri', ["'none'"]],
+        ['form-action', ["'self'"]],
+    ]);
+    for (const [name, sources] of required) {
+        assert.deepEqual(new Set(policy.get(name)), new Set(sources), 'Unexpected CSP sources: ' + name);
+        assert.equal(policy.get(name)?.length, sources.length, 'Duplicate or missing CSP sources: ' + name);
+    }
+    for (const [name, sources] of policy) {
+        if (required.has(name) || name === 'connect-src') continue;
+        assert.ok(
+            ['upgrade-insecure-requests', 'block-all-mixed-content'].includes(name) && sources.length === 0,
+            'Unexpected CSP directive: ' + name,
+        );
+    }
     const connections = policy.get('connect-src') ?? [];
+    assert.equal(connections.length, 2, 'Expected exactly one public Reverb origin and self');
     assert.ok(connections.includes("'self'"));
-    assert.ok(connections.some((source) => source.startsWith(local ? 'ws://' : 'wss://')));
-    assert.ok(
-        connections.every(
-            (source) => source === "'self'" || source.startsWith('wss://') || (local && source.startsWith('ws://')),
-        ),
-        'Release CSP must not permit insecure or wildcard connection sources',
-    );
+    const source = connections.find((value) => value !== "'self'");
+    assert.match(source, /^(?:wss|ws):\/\/(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\]):[0-9]+$/);
+    const socket = new URL(source);
+    assert.ok(socket.protocol === 'wss:' || (local && socket.protocol === 'ws:'));
+    assert.ok(!socket.username && !socket.password && socket.pathname === '/' && !socket.search && !socket.hash);
+    assert.ok(!source.endsWith(':0'), 'Reverb port must be nonzero');
 }
 
 function digest(bytes) {
