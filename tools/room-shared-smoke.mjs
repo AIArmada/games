@@ -93,33 +93,33 @@ try {
     await authorize(peer, host.room.channel.replace(/\.[0-9a-f-]{36}\./, '.old-instance.'), auth, 403);
     const members = path + '/members';
     const guests = await Promise.all(
-        Array.from({ length: 4 }, (_, index) => request(index % 2 ? primary : peer, members, 'POST')),
+        Array.from({ length: 8 }, (_, index) => request(index % 2 ? primary : peer, members, 'POST')),
     );
-    assert.equal(new Set(guests.map((guest) => guest.room.own_id)).size, 4);
+    assert.equal(new Set(guests.map((guest) => guest.room.own_id)).size, 8);
     for (const guest of guests) {
         await authorize(primary, guest.room.channel, guest.auth, 200);
         await authorize(peer, host.room.channel, guest.auth, 403);
         await authorize(peer, guest.room.channel, auth, 403);
     }
-    assert.equal(new Set(guests.map((guest) => guest.room.pair)).size, 4);
-    assert.equal((await request(primary, path, 'GET', auth)).pending.length, 4);
+    assert.equal(new Set(guests.map((guest) => guest.room.pair)).size, 8);
+    assert.equal((await request(primary, path, 'GET', auth)).pending.length, 8);
     await Promise.all(
         guests.map((guest, index) =>
             request(index % 2 ? peer : primary, members + '/' + guest.room.own_id + '/approval', 'POST', auth),
         ),
     );
     const approved = await request(peer, path, 'GET', auth);
-    assert.equal(approved.players.length, 4);
+    assert.equal(approved.players.length, 8);
     assert.equal(approved.pending.length, 0);
     for (const guest of guests) {
         const snapshot = await request(primary, path, 'GET', guest.auth);
         assert.equal(snapshot.role, 'player');
-        assert.equal(snapshot.players.length, 4);
+        assert.equal(snapshot.players.length, 8);
     }
     await request(peer, path + '/admission', 'DELETE', guests[0].auth);
     await request(primary, path, 'GET', guests[0].auth, 404);
     await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
-    assert.equal((await request(primary, path, 'GET', auth)).players.length, 3);
+    assert.equal((await request(primary, path, 'GET', auth)).players.length, 7);
     await request(peer, path + '/lock', 'POST', auth);
     await request(primary, members, 'POST', undefined, 409);
     await request(primary, path, 'DELETE', auth);
@@ -127,7 +127,7 @@ try {
     await authorize(peer, host.room.channel, auth, 403);
     for (const guest of guests) await request(peer, path, 'GET', guest.auth, 404);
     console.log(
-        'Two-server room test passed: shared state, concurrent admission/approval, revocation, lock and closure',
+        'Two-server room test passed: shared state, eight simultaneous admissions/approvals, revocation, lock and closure',
     );
 } finally {
     await fetch(primary + '/api/rooms' + path, {

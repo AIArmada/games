@@ -61,10 +61,14 @@ Branch fix/admission-rate-limits is stacked on PR #14 at 928d521. Adds native sh
 
 Branch fix/httponly-room-admissions is based on main d9c04eede. Replaces JSON/sessionStorage bearer secrets with independent native host-only HttpOnly SameSite=Strict cookies and nonsecret tab selectors. Exact selector and digest authorization shared by room HTTP and native Reverb; no bearer fallback. Secure/__Host- over HTTPS, HTTP only local/testing; fail closed on SESSION_DOMAIN rather than inherit a broad cookie domain. Server TTL/revocation remains authoritative. HTTP and two-server smoke migrated to cookie contract; actual Chromium test includes separate host/guest tabs sharing one cookie jar, reload, secret invisibility and revocation. No dependencies, no legacy compatibility. Initial CI 47483792727 at 2179b686 passed ownership, WASM and TypeScript; frontend and Rust stopped on exact formatter hunks. Applied all suggested changes; full CI pending. Rotation, cookie/header budget, independent review and production TLS remain open.
 
+## Atomic Redis room authority
+
+Branch fix/atomic-redis-room-authority is stacked on PR #16 at 002080d8. Replaces generic cache lease locking with one native Redis store, SET NX PX on create and exact-value single-key Lua CAS (SET XX KEEPTTL or DEL). A confirmed conflict reloads and reauthorizes the pure state transition, max 16 attempts, no retries on ambiguous write errors. Publication remains post-commit. Absolute Redis TTL preserved and code reuse cannot be overwritten by stale writers. Shared cache rate limits remain intact; real Redis required for all room environments. Added real-store stale-write/delete/reuse/TTL regression and expanded two-process smoke to eight concurrent admissions/approvals. Tests isolate namespaces without flushing shared Redis. Full CI pending. This addresses the expired-lease race, not Redis primary failover, lost writes or production latency/failure certification.
+
 ## Resume order
 
-1. Verify and merge HttpOnly admission cutover with exact green CI.
-2. Continue distributed state fencing, rotation review, global abuse controls and M-02 load/failure recovery.
+1. Verify and merge PR #16 HttpOnly admission cutover, then atomic Redis authority with exact green CI.
+2. Continue rotation review, global abuse controls and M-02 load/failure recovery.
 3. Qualify Treasure Island on physical devices.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 

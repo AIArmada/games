@@ -2,7 +2,7 @@
 
 ## Local sequence
 
-Use actual repository and version-matched framework docs; check git status, branch and SHA. Install Rust >=1.99 with rustfmt, clippy, wasm32-unknown-unknown and compatible Node (package.json), PostgreSQL, npm ci. Configure .env without secrets committed; migrate test DB.
+Use actual repository and version-matched framework docs; check git status, branch and SHA. Install Rust >=1.99 with rustfmt, clippy, wasm32-unknown-unknown and compatible Node (package.json), PostgreSQL and Redis/Valkey, npm ci. Room HTTP tests use isolated random namespaces against real Redis; no flush or in-memory room substitute. Configure .env without secrets committed; migrate test DB.
 
 ```sh
 cargo fmt
