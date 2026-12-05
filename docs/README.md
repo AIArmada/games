@@ -7,6 +7,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Handover](HANDOVER.md) | Exact checkpoints, evidence, blockers and resume order |
 | [Roadmap](ROADMAP.md) | Stable work IDs, dependencies, acceptance and priorities |
 | [Product specification](product/vision.md) | Global product, users, modes, launch, monetization |
+| [Competition and analytics](product/competition-and-analytics.md) | Public rankings, demographic research, privacy boundaries and staged delivery |
 | [Architecture](architecture/system.md) | Current repository map, ownership, future platform boundaries |
 | [Status](architecture/status.md) | Implemented and unimplemented capabilities |
 | [Decisions](architecture/decisions.md) | Adopted decisions and unresolved tradeoffs |
