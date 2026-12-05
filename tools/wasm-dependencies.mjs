@@ -5,7 +5,10 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 export function verifyWasmDependencies(directory, depInfo) {
     const root = realpathSync(directory);
     if (/^# env-dep:/m.test(depInfo)) throw new Error('WASM cannot embed build environment variables');
-    const rule = depInfo.replace(/\\\r?\n/g, ' ').split(/\r?\n/).find((line) => line.includes(': '));
+    const rule = depInfo
+        .replace(/\\\r?\n/g, ' ')
+        .split(/\r?\n/)
+        .find((line) => line.includes(': '));
     if (!rule) throw new Error('Missing rustc dependency rule');
     const dependencies = rule.slice(rule.indexOf(': ') + 2).match(/(?:\\ |[^\s])+/g) ?? [];
     const resolved = new Set();

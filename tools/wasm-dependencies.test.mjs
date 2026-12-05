@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -32,7 +41,10 @@ await test('real compiler dependencies permit owned source and reject private an
         writeSource('env!("PATH").as_bytes()[0]');
         assert.throws(() => buildWasm(game), /cannot embed build environment/);
         assert.deepEqual(readFileSync(artifact), good);
-        assert.equal(readdirSync(game).some((name) => name.startsWith('.wasm-build-')), false);
+        assert.equal(
+            readdirSync(game).some((name) => name.startsWith('.wasm-build-')),
+            false,
+        );
         rmSync(artifact);
         writeSource('include_bytes!("../other.txt")[0]');
         assert.throws(() => buildWasm(game), /outside public cartridge source/);
