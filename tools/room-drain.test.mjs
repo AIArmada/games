@@ -24,10 +24,29 @@ function fake({ role = ['master'], active = 0, pages = [['0', []]] } = {}) {
 }
 
 await test('checks every scan page and rejects active reservations or unindexed room keys', () => {
-    assert.doesNotThrow(() => verifyRoomDrain(fake({ pages: [['15', []], ['0', []]] }), 'test'));
+    assert.doesNotThrow(() =>
+        verifyRoomDrain(
+            fake({
+                pages: [
+                    ['15', []],
+                    ['0', []],
+                ],
+            }),
+            'test',
+        ),
+    );
     assert.throws(() => verifyRoomDrain(fake({ active: 1 }), 'test'), /reservations remain/);
     assert.throws(
-        () => verifyRoomDrain(fake({ pages: [['15', []], ['0', ['test:party:room:PLAY']]] }), 'test'),
+        () =>
+            verifyRoomDrain(
+                fake({
+                    pages: [
+                        ['15', []],
+                        ['0', ['test:party:room:PLAY']],
+                    ],
+                }),
+                'test',
+            ),
         /Room keys remain/,
     );
 });
