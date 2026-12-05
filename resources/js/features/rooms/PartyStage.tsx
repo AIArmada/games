@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import CartridgeBoundary, { CartridgeFailure } from '../games/CartridgeBoundary';
+import DeviceCapabilityGate from '../games/DeviceCapabilityGate';
 import type { GameManifest, Locale } from '../games/contracts';
 import { messages } from '../games/localization';
 import { findPartyCartridge } from './cartridges';
@@ -62,6 +63,7 @@ export default function PartyStage({
     );
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
+    const roundGame = round ? games.find((game) => game.id === round.game) : undefined;
     return (
         <div className="grid gap-4">
             {playlist && (
@@ -146,8 +148,10 @@ export default function PartyStage({
             {round && (
                 <CartridgeBoundary key={round.id} fallback={<CartridgeFailure locale={locale} />}>
                     <Suspense fallback={<p role="status">{messages[locale].loading}</p>}>
-                        {Cartridge ? (
-                            <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
+                        {Cartridge && roundGame ? (
+                            <DeviceCapabilityGate game={roundGame} mode="party" locale={locale}>
+                                <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
+                            </DeviceCapabilityGate>
                         ) : (
                             <CartridgeFailure locale={locale} />
                         )}

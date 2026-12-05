@@ -63,8 +63,7 @@ export async function verifyPartyCartridgeRecovery({ page, guest, roomCode, host
         await page.getByText('Fast Tap party', { exact: true }).waitFor();
         await guest.unroute(pattern);
         const snapshot = guest.waitForResponse(
-            (response) =>
-                response.url() === snapshotUrl && response.request().method() === 'GET' && response.ok(),
+            (response) => response.url() === snapshotUrl && response.request().method() === 'GET' && response.ok(),
         );
         await guest.getByRole('button', { name: 'Reload page' }).click();
         const restored = await (await snapshot).json();
