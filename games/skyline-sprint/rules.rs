@@ -190,6 +190,8 @@ mod tests {
         assert!(race.finished());
         assert!((1..=4).contains(&race.position()));
         assert_eq!(race.distance, LENGTH);
+        assert!(rival_distance(0, race.elapsed) <= LENGTH);
+        assert!(rival_lateral(1, race.elapsed).abs() < 1.0);
         let elapsed = race.elapsed;
         race.advance(-1.0, false, true, 0.25);
         assert_eq!(race.elapsed, elapsed);
