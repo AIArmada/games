@@ -110,3 +110,19 @@ fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
     let party = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
     assert!(party.verify_files(&directory.join("memory-match")).is_err());
 }
+
+#[test]
+fn party_only_manifest_uses_server_runtime_without_solo_entrypoints() {
+    let mut party = valid();
+    party["modes"] = json!(["party"]);
+    party["minPlayers"] = json!(2);
+    party["maxPlayers"] = json!(4);
+    assert!(Manifest::parse("test-game", &party.to_string()).is_err());
+    party["runtime"] = json!("rust-server");
+    let parsed = Manifest::parse("test-game", &party.to_string()).unwrap();
+    assert!(!parsed.supports_solo());
+    assert!(parsed.supports_party());
+    assert_eq!(parsed.party_player_range(), (2, 4));
+    party["modes"] = json!(["solo", "party"]);
+    assert!(Manifest::parse("test-game", &party.to_string()).is_err());
+}
