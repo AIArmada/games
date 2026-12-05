@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { GameManifest, GameProps } from '../resources/js/features/games/contracts';
 import { messages, useLocale } from '../resources/js/features/games/localization';
 import CartridgeBoundary from '../resources/js/features/games/CartridgeBoundary';
+import SkipToContent from '../resources/js/features/games/SkipToContent';
 
 type TrialManifest = Pick<GameManifest, 'id' | 'translations'>;
 
@@ -11,6 +12,7 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
     const title = manifest.translations[locale].title;
     return (
         <div className="min-h-dvh bg-[#fff8ee] text-[#182b29]">
+            <SkipToContent locale={locale} />
             <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-8">
                 <div className="flex items-center gap-3">
                     <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-xl font-black text-white">
@@ -30,7 +32,7 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
                     </select>
                 </label>
             </header>
-            <main className="mx-auto grid max-w-6xl gap-4 px-4 pb-10 sm:px-8">
+            <main id="main-content" tabIndex={-1} className="mx-auto grid max-w-6xl gap-4 px-4 pb-10 sm:px-8">
                 <div>
                     <h1 className="text-3xl font-black sm:text-4xl">{title}</h1>
                     <p className="mt-1 text-sm text-[#51645e]">{manifest.translations[locale].description}</p>

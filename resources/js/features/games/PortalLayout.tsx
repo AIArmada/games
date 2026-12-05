@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import type { Locale } from './contracts';
 import { messages } from './localization';
+import SkipToContent from './SkipToContent';
 
 interface Props {
     children: ReactNode;
@@ -14,6 +15,7 @@ export default function PortalLayout({ children, locale, onLocaleChange }: Props
 
     return (
         <div className="min-h-dvh bg-[#fff8ee] text-[#182b29]">
+            <SkipToContent locale={locale} />
             <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8">
                 <Link href="/" className="flex items-center gap-2 text-2xl font-black tracking-tight">
                     <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-white">P</span>
@@ -38,7 +40,9 @@ export default function PortalLayout({ children, locale, onLocaleChange }: Props
                     </select>
                 </label>
             </header>
-            <main className="mx-auto max-w-6xl px-5 pb-12 sm:px-8">{children}</main>
+            <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-5 pb-12 sm:px-8">
+                {children}
+            </main>
             <footer className="mx-auto max-w-6xl px-5 pb-8 text-sm text-[#51645e] sm:px-8">{copy.noAccount}</footer>
         </div>
     );

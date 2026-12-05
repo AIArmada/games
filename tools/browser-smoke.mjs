@@ -8,6 +8,7 @@ import { verifyCartridgeRecovery, verifyPartyCartridgeRecovery } from './cartrid
 import { verifyDeviceCapabilities } from './device-capabilities.mjs';
 import { verifyHeldInput } from './held-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
+import { verifySkipToContent } from './keyboard-accessibility.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
@@ -66,6 +67,7 @@ try {
     );
     assert.equal(blockedInlineScript, true, 'An actual browser must block inline executable scripts');
     await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+    await verifySkipToContent(page);
     for (const { manifest } of selected) {
         await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
     }
@@ -108,6 +110,7 @@ try {
                 await localized.getByRole('heading', { name: heading }).waitFor();
                 assert.equal(await localized.locator('html').getAttribute('lang'), expected);
                 if (expected === 'ms') {
+                    await verifySkipToContent(localized, 'Langkau ke kandungan');
                     await localized.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
                     await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
                     await localized.reload();
