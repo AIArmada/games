@@ -26,7 +26,25 @@ impl Credential {
             return None;
         }
 
-        let token = request.cookie(&cookie_name(channel, request.is_secure()))?;
+        let name = cookie_name(channel, request.is_secure());
+        let mut found = false;
+        for header in request.headers().get_all("cookie").iter() {
+            for pair in header.to_str().ok()?.split(';') {
+                if let Some((candidate, _)) = pair.trim().split_once('=')
+                    && candidate == name
+                {
+                    if found {
+                        return None;
+                    }
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            return None;
+        }
+
+        let token = request.cookie(&name)?;
         Some(Self {
             channel: channel.to_owned(),
             token,
