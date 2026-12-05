@@ -62,7 +62,7 @@ try {
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
 
-    for (const { directory, manifest } of selected) {
+    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.includes('solo'))) {
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
         const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
@@ -96,6 +96,8 @@ try {
             }
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
+    }
+    if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.includes('party'))) {
         await page.getByRole('link', { name: 'Private party' }).click();
         await page.getByRole('button', { name: 'Create a room' }).click();
         await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
@@ -185,17 +187,43 @@ try {
             headers: { 'X-Party-Admission': guestChannel, Accept: 'application/json' },
         });
         assert.equal(unauthorized.status(), 404);
-        const partyGames = selected.filter(({ manifest }) => manifest.modes.includes('party'));
+        const partyGames = selected
+            .filter(({ manifest }) => manifest.modes.includes('party'))
+            .sort((a, b) => a.manifest.minPlayers - b.manifest.minPlayers);
         assert.ok(partyGames.length > 0);
+        const guests = [guest];
+        const extraContexts = [];
         let previousRound;
-        async function startGame({ directory, manifest }) {
-            const [started, observed] = await Promise.all([
-                page.waitForResponse(
-                    (response) =>
-                        response.request().method() === 'POST' &&
-                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
-                ),
-                guest.waitForResponse(async (response) => {
+
+        async function expandRoster(minimum) {
+            if (guests.length === 1 && minimum > 1) {
+                await new Promise((resolve) => setTimeout(resolve, 61000));
+            }
+            while (guests.length < minimum) {
+                const extraContext = await browser.newContext({
+                    viewport: { width: 390, height: 844 },
+                    isMobile: true,
+                    hasTouch: true,
+                });
+                extraContexts.push(extraContext);
+                const extra = await extraContext.newPage();
+                extra.on('pageerror', (error) => errors.push(error.message));
+                await extra.goto(invite);
+                await extra.getByRole('button', { name: 'Request to join' }).click();
+                await extra.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+                const pair = await extra.getByTestId('pairing-code').textContent();
+                await page.getByText(pair, { exact: true }).waitFor();
+                await page.getByRole('button', { name: 'Approve' }).click();
+                await extra.getByRole('heading', { name: 'You are in!' }).waitFor();
+                await extra.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+                guests.push(extra);
+            }
+        }
+
+        async function startRound(manifest) {
+            assert.ok(guests.length >= manifest.minPlayers && guests.length <= manifest.maxPlayers);
+            const observations = guests.map((player) =>
+                player.waitForResponse(async (response) => {
                     if (
                         response.request().method() !== 'GET' ||
                         !response.url().endsWith('/api/rooms/' + roomCode) ||
@@ -206,6 +234,14 @@ try {
                     const snapshot = await response.json();
                     return snapshot.round?.game === manifest.id && snapshot.round.id !== previousRound;
                 }),
+            );
+            const [started, ...observed] = await Promise.all([
+                page.waitForResponse(
+                    (response) =>
+                        response.request().method() === 'POST' &&
+                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
+                ),
+                ...observations,
                 page.getByRole('button', { name: 'Start ' + manifest.translations.en.title, exact: true }).click(),
             ]);
             assert.ok(started.ok());
@@ -213,72 +249,112 @@ try {
             assert.equal(snapshot.round.game, manifest.id);
             assert.notEqual(snapshot.round.id, previousRound);
             assert.ok(snapshot.round.scores.every((score) => score.score === 0));
-            const playerSnapshot = await observed.json();
-            assert.equal(playerSnapshot.round.id, snapshot.round.id);
-            assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
+            const playerSnapshots = await Promise.all(
+                observed.slice(0, guests.length).map((response) => response.json()),
+            );
+            for (const playerSnapshot of playerSnapshots) {
+                assert.equal(playerSnapshot.round.id, snapshot.round.id);
+                assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
+            }
             previousRound = snapshot.round.id;
+            return {
+                hostRound: snapshot.round,
+                guestRounds: playerSnapshots.map((playerSnapshot) => playerSnapshot.round),
+            };
+        }
+
+        async function startGame({ directory, manifest }) {
+            const { hostRound, guestRounds } = await startRound(manifest);
             const journey = await import(pathToFileURL(resolve(directory, 'party.test.mjs')).href);
-            await journey.verifyStart({ page, guest, hostRound: snapshot.round, guestRound: playerSnapshot.round });
+            await journey.verifyStart({
+                page,
+                guest,
+                guests: [...guests],
+                hostRound,
+                guestRound: guestRounds[0],
+                guestRounds,
+            });
             return journey.default;
         }
 
         for (const game of partyGames) {
+            await expandRoster(game.manifest.minPlayers);
             const verify = await startGame(game);
-            await verify({ page, guest, output });
-            console.log('Browser party journey passed: ' + game.manifest.id);
+            await verify({ page, guest, guests: [...guests], output });
+            console.log('Browser party journey passed: ' + game.manifest.id + ' (' + guests.length + ' players)');
         }
-        await page.getByRole('checkbox', { name: 'Brain Battle', exact: true }).uncheck();
-        const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
-        await fastTapChoice.uncheck();
-        await page.getByRole('status').filter({ hasText: 'Select at least one game to start a playlist.' }).waitFor();
-        assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
-        await fastTapChoice.check();
-        await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
-        assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
-        await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
-        const playlistStart = page.waitForResponse(
-            (response) =>
-                response.request().method() === 'POST' &&
-                response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1/5/fast-tap'),
-        );
-        await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
-        const playlistResponse = await playlistStart;
-        assert.ok(playlistResponse.ok());
-        const initialPlaylist = (await playlistResponse.json()).playlist;
-        assert.ok(initialPlaylist.games.length >= 2);
-        assert.ok(initialPlaylist.games.every((game) => game === 'fast-tap'));
-        const total = initialPlaylist.games.length;
-        for (const participant of [page, guest]) {
-            await participant
+        for (const extra of guests.slice(1)) {
+            await extra.getByRole('button', { name: 'Leave room' }).click();
+            await extra.getByRole('button', { name: 'Create a room' }).waitFor();
+        }
+        guests.splice(1);
+        for (const extraContext of extraContexts) await extraContext.close();
+        if (!process.argv[2]) {
+            const choices = page.getByRole('checkbox');
+            for (const choice of await choices.all()) await choice.uncheck();
+            const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
+            await page
+                .getByRole('status')
+                .filter({ hasText: 'Select at least one game to start a playlist.' })
+                .waitFor();
+            assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
+            await fastTapChoice.check();
+            await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
+            assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
+            await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
+            const playlistStart = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1/5/fast-tap'),
+            );
+            await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
+            const playlistResponse = await playlistStart;
+            assert.ok(playlistResponse.ok());
+            const initialPlaylist = (await playlistResponse.json()).playlist;
+            assert.ok(initialPlaylist.games.length >= 2);
+            assert.ok(initialPlaylist.games.every((game) => game === 'fast-tap'));
+            const total = initialPlaylist.games.length;
+            for (const participant of [page, guest]) {
+                await participant
+                    .getByTestId('playlist-progress')
+                    .filter({ hasText: '1/' + total })
+                    .waitFor();
+            }
+            await guest.reload();
+            await guest
                 .getByTestId('playlist-progress')
                 .filter({ hasText: '1/' + total })
                 .waitFor();
+            for (const participant of [page, guest]) {
+                await participant
+                    .getByTestId('playlist-progress')
+                    .filter({ hasText: '2/' + total })
+                    .waitFor({ timeout: 45000 });
+            }
+            for (const participant of [page, guest]) {
+                await participant
+                    .getByRole('status')
+                    .filter({ hasText: `Round 2/${total}: Fast Tap` })
+                    .waitFor();
+            }
+            await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
+            await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
+            await page.getByRole('button', { name: 'Stop playlist' }).click();
+            await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            await expandRoster(2);
+            const fastTap = partyGames.find(({ manifest }) => manifest.id === 'fast-tap');
+            assert.ok(fastTap);
+            const { hostRound, guestRounds } = await startRound(fastTap.manifest);
+            assert.equal(hostRound.scores.length, 2);
+            assert.equal(guestRounds.length, 2);
+            assert.equal(new Set(hostRound.scores.map((score) => score.id)).size, 2);
         }
-        await guest.reload();
-        await guest
-            .getByTestId('playlist-progress')
-            .filter({ hasText: '1/' + total })
-            .waitFor();
-        for (const participant of [page, guest]) {
-            await participant
-                .getByTestId('playlist-progress')
-                .filter({ hasText: '2/' + total })
-                .waitFor({ timeout: 45000 });
-        }
-        for (const participant of [page, guest]) {
-            await participant
-                .getByRole('status')
-                .filter({ hasText: `Round 2/${total}: Fast Tap` })
-                .waitFor();
-        }
-        await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
-        await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
-        await page.getByRole('button', { name: 'Stop playlist' }).click();
-        await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
-        await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
-        await startGame(partyGames[0]);
         await page.getByRole('button', { name: 'Close room' }).click();
-        await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+        for (const player of guests) {
+            await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+        }
+        if (!process.argv[2]) console.log('Shared two-guest browser roster and revocation passed');
         await guestContext.close();
     }
     assert.deepEqual(errors, []);

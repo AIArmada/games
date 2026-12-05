@@ -64,7 +64,7 @@ await test('rejects invalid slugs, missing source and inconsistent party declara
     options.spec.manifest.modes = ['solo'];
     writeFileSync(specPath, JSON.stringify(options.spec));
     rmSync(join(options.source, 'browser.test.mjs'));
-    assert.throws(() => createCartridge(options), /Missing browser.test.mjs/);
+    assert.throws(() => createCartridge(options), /Solo entrypoint.*browser.test.mjs/);
     assert.deepEqual(readdirSync(join(options.root, 'games')), []);
     assert.deepEqual(readdirSync(options.root).sort(), ['games', 'source']);
 });
@@ -91,4 +91,25 @@ await test('rejects invalid solo player range before publication', (t) => {
     options.spec.manifest.minPlayers = 2;
     writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
     assert.throws(() => createCartridge(options), /Invalid player range/);
+});
+
+await test('party-only sources publish without generated WASM or solo entrypoints', (t) => {
+    const options = fixture(t);
+    options.spec.manifest.modes = ['party'];
+    options.spec.manifest.minPlayers = 2;
+    options.spec.manifest.maxPlayers = 4;
+    delete options.spec.wasmExports;
+    for (const name of ['Game.tsx', 'rules.rs', 'wasm.rs', 'wasm.test.mjs', 'browser.test.mjs']) {
+        rmSync(join(options.source, name));
+    }
+    for (const name of ['Party.tsx', 'party.rs', 'party.test.mjs']) {
+        cpSync(join('games/fast-tap', name), join(options.source, name));
+    }
+    cpSync(join('games/fast-tap', 'rules.rs'), join(options.source, 'rules.rs'));
+    writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
+    const result = createCartridge(options);
+    assert.deepEqual(result.generated, ['game.json']);
+    assert.equal(inspectCartridge(result.directory, options.id).manifest.runtime, 'rust-server');
+    assert.ok(!existsSync(join(result.directory, 'Game.tsx')));
+    assert.ok(!existsSync(join(result.directory, 'wasm.ts')));
 });
