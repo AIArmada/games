@@ -162,8 +162,10 @@ try {
     await writeFile(join(output, 'room-recovery.json'), JSON.stringify(phases, null, 2) + '\n');
     console.log('Actual process-crash and reconnect smoke: ' + JSON.stringify(phases));
 } catch (error) {
-    if (page) await page.screenshot({ path: join(output, 'recovery-host-failure.png'), fullPage: true }).catch(() => {});
-    if (guest) await guest.screenshot({ path: join(output, 'recovery-guest-failure.png'), fullPage: true }).catch(() => {});
+    if (page)
+        await page.screenshot({ path: join(output, 'recovery-host-failure.png'), fullPage: true }).catch(() => {});
+    if (guest)
+        await guest.screenshot({ path: join(output, 'recovery-guest-failure.png'), fullPage: true }).catch(() => {});
     throw error;
 } finally {
     if (browser) await browser.close();

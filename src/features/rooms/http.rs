@@ -28,7 +28,10 @@ fn matches_browser_header(request: &Request, name: &'static str, expected: &str)
 pub async fn room_boundary(request: Request, next: Next) -> laravel::Result<Response> {
     let config = laravel::config();
     if config.app.env.as_str() != "testing"
-        && !matches!(config.cache.stores.get(&config.cache.default), Some(StoreConfig::Redis(_)))
+        && !matches!(
+            config.cache.stores.get(&config.cache.default),
+            Some(StoreConfig::Redis(_))
+        )
     {
         return Err(laravel::abort(503));
     }
