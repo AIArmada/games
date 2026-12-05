@@ -20,9 +20,9 @@ Status: VERIFIED = specified automated evidence at named revision; IMPLEMENTED =
 | I-01 | Global localization/content architecture | TODO | Separate locale/region, versioned content, reviewed Chinese/Tamil, pseudolocale/RTL |
 | UX-01 | Party Director/playlists, accessible adaptive controllers | ACTIVE; automatic time-budgeted sessions, cumulative points and cancellation verified 456202c0; merged | Session length/player constraints, seamless transitions, real user testing |
 | D-01 | Family accounts/achievements/durable results | TODO | Privacy review, Postgres ownership/transactions, untrusted solo records isolated |
-| G-05 | Expand catalog: Congkak, cooking, racing, drawing, puzzles | ACTIVE; Number Trail verified 8ce1365; Skyline Sprint verified 37bf4e0c; merged; offline trial verified bea3f380; merged; Sudoku Prism 3D implemented, CI pending | Each game independently meets cartridge gates |
+| G-05 | Expand catalog: Congkak, cooking, racing, drawing, puzzles | ACTIVE; Number Trail verified 8ce1365; Skyline Sprint verified 37bf4e0c; merged; offline trial verified bea3f380; merged; Sudoku Prism verified e3950cfb; merged; local resume implemented, CI pending | Each game independently meets cartridge gates |
 | O-01 | Staging, release, observability, backups | BLOCKED on approved hosting target; issue #24 | Actual deployment, HTTPS, Redis/Postgres, rollback and restore verified |
 | B-01 | Parent entitlements/payment/monetization | TODO D-01/O-01 | Server prices, signed idempotent webhook, legal review, no child targeting |
 | Q-01 | Physical-device, human playtest, independent audit | TODO continuous | Low-end Android/iOS/desktop/TV reference matrix, accessibility, safety, performance |
 
-Current immediate order: verify and merge the requested Sudoku Prism cartridge and offline trial; continue staging, independent safety and device qualification. Future priorities may be changed by user; update this ledger rather than silently changing scope.
+Current immediate order: verify Sudoku local resume; continue staging, independent safety and device qualification. Future priorities may be changed by user; update this ledger rather than silently changing scope.

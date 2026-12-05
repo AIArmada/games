@@ -5,6 +5,7 @@ import { completedUnits, createScene } from './scene';
 import type { Cell, HitArea, Quality, SudokuScene } from './scene';
 import { loadRules } from './wasm';
 import type { Rules } from './wasm';
+import { restore, save } from './checkpoint';
 
 const translations = {
     en: {
@@ -50,6 +51,9 @@ const translations = {
         board: 'Sudoku crystal board',
         noPressure: 'No time limit. Enjoy the puzzle at your own pace.',
         score: 'Numbers remaining',
+        saved: 'Progress saved on this device',
+        unsaved: 'Progress is not saved in this browser',
+        resumed: 'Puzzle resumed',
     },
     ms: {
         eyebrow: 'KOLEKSI KRISTAL',
@@ -94,6 +98,9 @@ const translations = {
         board: 'Papan kristal Sudoku',
         noPressure: 'Tiada had masa. Nikmati permainan mengikut rentak anda.',
         score: 'Nombor berbaki',
+        saved: 'Kemajuan disimpan pada peranti ini',
+        unsaved: 'Kemajuan tidak disimpan dalam pelayar ini',
+        resumed: 'Teka-teki disambung',
     },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -135,7 +142,7 @@ export default function Game({ locale }: GameProps) {
     const copy = translations[locale];
     const canvas = useRef<HTMLCanvasElement>(null);
     const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-    const engine = useRef<{ rules: Rules; scene: SudokuScene } | null>(null);
+    const engine = useRef<{ rules: Rules; scene: SudokuScene; seed: number } | null>(null);
     const [board, setBoard] = useState<Board | null>(null);
     const [layout, setLayout] = useState<HitArea[]>([]);
     const [selected, setSelected] = useState(-1);
@@ -147,6 +154,8 @@ export default function Game({ locale }: GameProps) {
     const [status, setStatus] = useState<Status>('loading');
     const [attempt, setAttempt] = useState(0);
     const [seconds, setSeconds] = useState(0);
+    const [saved, setSaved] = useState<boolean | null>(null);
+    const [resumed, setResumed] = useState(false);
 
     useEffect(() => {
         const element = canvas.current;
@@ -161,12 +170,18 @@ export default function Game({ locale }: GameProps) {
         void loadRules()
             .then((rules) => {
                 if (cancelled) return;
-                rules.reset(newSeed(), 0);
+                const checkpoint = restore(rules);
+                const seed = checkpoint?.seed ?? newSeed();
+                if (!checkpoint) rules.reset(seed, 0);
                 scene = createScene(element, setLayout);
-                engine.current = { rules, scene };
+                engine.current = { rules, scene, seed };
                 const initial = read(rules);
                 setBoard(initial);
-                setSelected(initial.cells.findIndex((cell) => !cell.given));
+                setSelected(checkpoint?.selected ?? initial.cells.findIndex((cell) => !cell.given));
+                setDifficulty(checkpoint?.difficulty ?? 0);
+                setSeconds(checkpoint?.seconds ?? 0);
+                setNotes(checkpoint?.pencil ?? false);
+                setResumed(Boolean(checkpoint));
                 setStatus('playing');
             })
             .catch(() => {
@@ -197,10 +212,28 @@ export default function Game({ locale }: GameProps) {
         return () => window.clearInterval(interval);
     }, [status, finished]);
 
+    useEffect(() => {
+        const current = engine.current;
+        if (!current || status !== 'playing' || !board || selected < 0) return;
+        setSaved(
+            save({
+                seed: current.seed,
+                difficulty,
+                hints: board.hints,
+                seconds,
+                selected,
+                pencil: notes,
+                cells: board.cells.map((cell) => [cell.value, cell.notes]),
+            }),
+        );
+    }, [board, difficulty, seconds, selected, notes, status]);
+
     function reset(level: number) {
         const current = engine.current;
         if (!current) return;
-        current.rules.reset(newSeed(), level);
+        current.seed = newSeed();
+        current.rules.reset(current.seed, level);
+        setResumed(false);
         const next = read(current.rules);
         setBoard(next);
         setSelected(next.cells.findIndex((cell) => !cell.given));
@@ -219,6 +252,7 @@ export default function Game({ locale }: GameProps) {
     function changed(rules: Rules) {
         setChecked(false);
         setMessage(null);
+        setResumed(false);
         setBoard(read(rules));
     }
 
@@ -309,6 +343,12 @@ export default function Game({ locale }: GameProps) {
                     <p className="text-xs font-black tracking-[0.22em] text-[#648f75]">{copy.eyebrow}</p>
                     <h2 className="mt-2 text-3xl font-black tracking-tight text-[#244e42] sm:text-4xl">{copy.title}</h2>
                     <p className="mt-2 text-sm leading-relaxed text-[#476b5a]">{copy.subtitle}</p>
+                    {saved !== null && (
+                        <p data-testid="sudoku-save-status" className="mt-2 text-xs font-semibold text-[#476b5a]">
+                            {resumed ? copy.resumed + ' · ' : ''}
+                            {saved ? copy.saved : copy.unsaved}
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                     <label className="grid gap-1 text-xs font-bold">
@@ -445,6 +485,8 @@ export default function Game({ locale }: GameProps) {
                                             setBoard(null);
                                             setDifficulty(0);
                                             setSeconds(0);
+                                            setSaved(null);
+                                            setResumed(false);
                                             setNotes(false);
                                             setChecked(false);
                                             setMessage(null);
