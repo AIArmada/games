@@ -14,6 +14,7 @@ struct RoomStorage {
 
 const MAX_RETRIES: u64 = 16;
 const CREATE: &str = r#"
+if redis.call('EXISTS', KEYS[3]) == 1 then return -1 end
 local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
 redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
@@ -61,6 +62,10 @@ fn capacity_key() -> String {
     format!("{}:party:active", namespace())
 }
 
+fn creation_pause_key() -> String {
+    format!("{}:party:creation-paused", namespace())
+}
+
 pub fn key(code: &str) -> laravel::Result<String> {
     if code.len() != 4 || !code.bytes().all(|byte| byte.is_ascii_uppercase()) {
         return Err(laravel::abort(404));
@@ -98,6 +103,7 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
         .eval(CREATE)
         .key(key)
         .key(capacity_key())
+        .key(creation_pause_key())
         .arg(serde_json::to_string(room)?)
         .arg(remaining)
         .arg(max_active)
@@ -197,6 +203,38 @@ mod tests {
             .arg(capacity_key())
             .await?;
         assert_eq!(count, 0);
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn maintenance_pause_blocks_creation_without_blocking_existing_rooms() -> laravel::Result<()> {
+        let first = key("TEST")?;
+        let second = key("NEXT")?;
+        assert!(create(&first, &room("TEST")).await?);
+        let _: String = redis::default_connection()?
+            .command("SET")
+            .arg(creation_pause_key())
+            .arg("1")
+            .await?;
+        assert!(create(&second, &room("NEXT")).await.is_err());
+        assert!(read(&second).await?.is_none());
+        let count: i64 = redis::default_connection()?
+            .command("ZCARD")
+            .arg(capacity_key())
+            .await?;
+        assert_eq!(count, 1);
+        let mut existing = version(&first).await?.unwrap();
+        existing.room.set_locked(true);
+        assert!(replace(&first, &existing).await?);
+        let existing = version(&first).await?.unwrap();
+        assert!(delete(&first, &existing).await?);
+        assert!(create(&second, &room("NEXT")).await.is_err());
+        let removed: i64 = redis::default_connection()?
+            .command("DEL")
+            .arg(creation_pause_key())
+            .await?;
+        assert_eq!(removed, 1);
+        assert!(create(&second, &room("NEXT")).await?);
         Ok(())
     }
 

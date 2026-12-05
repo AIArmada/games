@@ -4,11 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { redisCommand, verifyRoomDrain } from './room-drain.mjs';
 
-function fake({ role = ['master'], active = 0, pages = [['0', []]] } = {}) {
+function fake({ role = ['master'], active = 0, pages = [['0', []]], paused = [1, 1] } = {}) {
     return (...args) => {
         switch (args[0]) {
             case 'ROLE':
                 return role;
+            case 'EXISTS':
+                assert.deepEqual(args.slice(1), ['test:party:creation-paused']);
+                return paused.shift();
             case 'TIME':
                 return ['100', '500000'];
             case 'ZCOUNT':
@@ -55,6 +58,8 @@ await test('fails closed on wrong namespace, replica, malformed response or miss
     assert.throws(() => verifyRoomDrain(fake(), '*'), /Invalid room namespace/);
     assert.throws(() => verifyRoomDrain(fake({ role: ['slave'] }), 'test'), /primary/);
     assert.throws(() => verifyRoomDrain(fake({ active: '0' }), 'test'), /Invalid active-room count/);
+    assert.throws(() => verifyRoomDrain(fake({ paused: [0] }), 'test'), /pause is not active/);
+    assert.throws(() => verifyRoomDrain(fake({ paused: [1, 0] }), 'test'), /pause was removed/);
     assert.throws(() => verifyRoomDrain(fake({ pages: [null] }), 'test'), /Invalid Redis scan response/);
     assert.throws(() => redisCommand({}), /Explicit Redis host/);
 });
@@ -65,6 +70,7 @@ await test('real disposable Redis drain checks', { skip: !process.env.CI_REDIS_C
     assert.equal(process.env.GITHUB_ACTIONS, 'true');
     const namespace = 'drain-test-' + randomUUID();
     const index = namespace + ':party:active';
+    const pause = namespace + ':party:creation-paused';
     const room = namespace + ':party:room:PLAY';
     const other = namespace + '-other:party:room:PLAY';
     const command = (...args) =>
@@ -73,6 +79,8 @@ await test('real disposable Redis drain checks', { skip: !process.env.CI_REDIS_C
         );
     try {
         command('SET', other, 'synthetic', 'EX', '60');
+        assert.throws(() => verifyRoomDrain(command, namespace), /pause is not active/);
+        command('SET', pause, '1');
         verifyRoomDrain(command, namespace);
         const [seconds] = command('TIME');
         command('ZADD', index, String(Number(seconds) * 1000 + 60_000), room);
@@ -85,6 +93,6 @@ await test('real disposable Redis drain checks', { skip: !process.env.CI_REDIS_C
         command('DEL', room);
         verifyRoomDrain(command, namespace);
     } finally {
-        command('DEL', index, room, other);
+        command('DEL', index, room, other, pause);
     }
 });
