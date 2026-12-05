@@ -31,14 +31,16 @@ pub enum Change<T> {
     Delete(T),
 }
 
+pub(super) fn namespace() -> String {
+    laravel::config().section::<RoomStorage>().namespace.clone()
+}
+
 pub fn key(code: &str) -> laravel::Result<String> {
     if code.len() != 4 || !code.bytes().all(|byte| byte.is_ascii_uppercase()) {
         return Err(laravel::abort(404));
     }
 
-    let config = laravel::config();
-    let namespace = &config.section::<RoomStorage>().namespace;
-    Ok(format!("{namespace}:party:room:{code}"))
+    Ok(format!("{}:party:room:{code}", namespace()))
 }
 
 async fn version(key: &str) -> laravel::Result<Option<Version>> {

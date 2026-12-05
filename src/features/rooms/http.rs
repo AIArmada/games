@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::credential::{self, Budget, Credential};
+use super::limits::AdmissionAction;
 use super::{self as rooms, Admission, HostAction};
 
 #[middleware]
@@ -77,6 +78,7 @@ fn full_browser(budget: Budget) -> Response {
 }
 
 pub async fn create(request: Request) -> laravel::Result<Response> {
+    AdmissionAction::Create.enforce().await?;
     let budget = Budget::inspect(&request).await?;
     if budget.full() {
         return Ok(full_browser(budget));
@@ -85,6 +87,7 @@ pub async fn create(request: Request) -> laravel::Result<Response> {
 }
 
 pub async fn join(Params(code): Params<String>, request: Request) -> laravel::Result<Response> {
+    AdmissionAction::Join.enforce().await?;
     let budget = Budget::inspect(&request).await?;
     if budget.full() {
         return Ok(full_browser(budget));
