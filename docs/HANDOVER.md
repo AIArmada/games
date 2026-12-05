@@ -146,3 +146,7 @@ PR #34 rejects duplicate occurrences of the selected cookie before native parsin
 Branch test/sustained-playlist-load stacked on PR #34 at eb51d100. Extend existing real two-server harness with opt-in six-room, 24-player, 16-round natural completion workload (3,072 scored inputs). Default three-room cancellation coverage unchanged; manual CI dispatch profile selects sustained. Verify each round and final authoritative state across nodes; capture latency and elapsed time in separate artifact. No runtime dependencies or framework API changes. Full CI and actual sustained run pending.
 
 Initial CI 47499812926 detected one formatter-only hunk in sustained artifact writing; applied exact suggested formatting. Full CI and sustained dispatch remain pending.
+
+## UX-01 Snapshot availability and network restoration
+
+Branch fix/room-snapshot-availability stacked on #35 at 7ee41012. Distinguish an authorized room snapshot outage from a healthy realtime socket: localized connection status remains unavailable until successful snapshot refresh, never falsely shows live updates during a read failure. Browser online event enters the existing coalesced invalidation path, honoring retry budget/cooldown; no new polling or mutation retry. Recovery harness verifies stale status during HTTP failures and exactly one successful online-triggered read while healthy. Full CI pending. Actual network restoration during a long server-directed cooldown still requires a later invalidation or manual reconnect.
