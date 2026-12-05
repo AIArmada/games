@@ -4,7 +4,7 @@ import { violations } from './check-cartridge-boundaries.mjs';
 
 const game = 'games/brain-battle/Game.tsx';
 
-test('allows own browser files, dependencies and the public platform contracts', () => {
+await test('allows own browser files, dependencies and the public platform contracts', () => {
     assert.deepEqual(
         violations(
             game,
@@ -21,7 +21,7 @@ test('allows own browser files, dependencies and the public platform contracts',
     );
 });
 
-test('rejects sibling cartridges, private platform internals and server assets', () => {
+await test('rejects sibling cartridges, private platform internals and server assets', () => {
     for (const source of [
         "import x from '../fast-tap/wasm';",
         "export * from '../memory-match/Game';",
@@ -38,7 +38,7 @@ test('rejects sibling cartridges, private platform internals and server assets',
     }
 });
 
-test('only approved platform adapters may discover public cartridge entrypoints', () => {
+await test('only approved platform adapters may discover public cartridge entrypoints', () => {
     const adapter = 'resources/js/features/games/cartridges.ts';
     assert.deepEqual(violations(adapter, "import.meta.glob('../../../../games/*/Game.tsx');"), []);
     assert.deepEqual(

@@ -31,6 +31,10 @@
 
 - PR #18 passed the bounded eight-player scoring/replay and actual process-crash/reconnect tests at 4ec58e00 (CI 47486094533); combined CI with Skyline Sprint passed 47486760279 at 651b42ca and merged. Observed p95 17.01 ms and primary crash recovery 329 ms in CI, not production SLOs.
 
+- Browser admission hygiene and fixed capability lifetime verified 25f7a327, CI 47487325651; PR #20 merged.
+- Party Director short automatic playlists, cumulative points, frozen roster and host cancellation verified 456202c0, CI 47488113094; PR #21 merged. Physical-device/human playtest and longer sessions/preferences remain open.
+- Standalone offline Skyline Sprint HTML verified by actual offline Chromium at fc584b28, CI Rust job 145575720126; PR #22 integration pending. 882,854 bytes raw, 246,939 bytes gzip. No public hosting claim.
+
 ## Not implemented or certified
 
 - Production Reverb deployment/load certification, optimized high-frequency gameplay transport, further multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Review the HttpOnly cookie threat model and deploy with HTTPS, restrictive CSP and no third-party scripts; production and device verification remain pending.

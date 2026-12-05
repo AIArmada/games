@@ -36,7 +36,7 @@ function fixture(t) {
     return { root, id: 'number-trail', source, spec };
 }
 
-test('dry run and generation reproduce the actual Number Trail cartridge without leftovers', (t) => {
+await test('dry run and generation reproduce the actual Number Trail cartridge without leftovers', (t) => {
     const options = fixture(t);
     const dry = createCartridge({ ...options, dryRun: true });
     assert.equal(dry.created, false);
@@ -54,7 +54,7 @@ test('dry run and generation reproduce the actual Number Trail cartridge without
     assert.throws(() => createCartridge(options), /already exists/);
 });
 
-test('rejects invalid slugs, missing source and inconsistent party declarations without publishing', (t) => {
+await test('rejects invalid slugs, missing source and inconsistent party declarations without publishing', (t) => {
     const options = fixture(t);
     assert.throws(() => createCartridge({ ...options, id: '../escape' }), /Invalid cartridge slug/);
     const specPath = join(options.source, 'cartridge.json');
@@ -69,7 +69,7 @@ test('rejects invalid slugs, missing source and inconsistent party declarations 
     assert.deepEqual(readdirSync(options.root).sort(), ['games', 'source']);
 });
 
-test('rejects duplicate or unsafe exports and staged symlinks', (t) => {
+await test('rejects duplicate or unsafe exports and staged symlinks', (t) => {
     const options = fixture(t);
     const specPath = join(options.source, 'cartridge.json');
     const exports = options.spec.wasmExports;

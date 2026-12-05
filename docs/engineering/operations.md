@@ -46,3 +46,9 @@ The repository's .cargo/config.toml uses the framework's shared build directory,
 - Room 404: confirm room code, expiry and correct admission selector and cookie; not an authorization bypass. 409: lifecycle/capacity/sequence; 429: throttle. Check server log with secrets redacted.
 - Phone cannot join localhost: use reachable application origin, QR includes only code. Check host/guest separately.
 - Bevy timeout: check evidence/status/coordinates; game stops when final target collected, assert terminal game outcome rather than exact center. Do not relax unrelated requirements.
+
+## Portable solo trial
+
+`npm run games:trial -- skyline-sprint` compiles the selected cartridge's actual Rust/WASM rules and builds a self-contained HTML trial at `trial-artifacts/skyline-sprint.html` using the existing React/Three.js and Tailwind source. Open the file directly in a WebGL2-capable browser, without Laravel, Postgres, Redis, npm, or a web server. It contains no accounts, room credentials, telemetry, multiplayer or external requests. The CI artifact `skyline-sprint-trial` includes the HTML and an actual offline screenshot after Chromium plays to the finish. The file uses an exact script hash CSP and embedded assets; it is a separate solo trial delivery adapter, not the portal or a production CSP exception. Other solo games can be selected by manifest slug but only Skyline Sprint is currently qualified by this offline harness. Public portal hosting remains unconfigured. Build from trusted source/artifacts only.
+
+Portable HTML includes third-party software notices directly below the game. The builder reads actual installed dependency notices, not an independently maintained license version list; missing notices fail the build. Keep the notices intact when distributing the trial.
