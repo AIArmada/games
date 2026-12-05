@@ -8,7 +8,7 @@ export function verifyRoomDrain(command, namespace) {
         throw new Error('Room drain requires the authoritative Redis primary');
     }
     const pause = namespace + ':party:creation-paused';
-    if (command('EXISTS', pause) !== 1) throw new Error('Redis room creation pause is not active');
+    if (command('PTTL', pause) !== -1) throw new Error('Redis room creation pause must exist without expiry');
     const time = command('TIME');
     if (!Array.isArray(time) || time.length !== 2 || !time.every((part) => /^\d+$/.test(part))) {
         throw new Error('Invalid Redis clock');
@@ -30,7 +30,7 @@ export function verifyRoomDrain(command, namespace) {
         if (page[1].length > 0) throw new Error('Room keys remain, including possible unindexed rooms');
         cursor = String(page[0]);
     } while (cursor !== '0');
-    if (command('EXISTS', pause) !== 1) throw new Error('Redis room creation pause was removed during verification');
+    if (command('PTTL', pause) !== -1) throw new Error('Redis room creation pause changed during verification');
 }
 
 export function redisCommand(env) {
@@ -65,7 +65,9 @@ export function redisCommand(env) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     try {
         if (process.argv.length !== 3 || process.argv[2] !== '--admissions-paused') {
-            throw new Error('Activate the Redis creation pause on all writers and drain in-flight requests before --admissions-paused');
+            throw new Error(
+                'Activate the Redis creation pause on all writers and drain in-flight requests before --admissions-paused',
+            );
         }
         verifyRoomDrain(redisCommand(process.env), process.env.ROOM_REDIS_NAMESPACE);
         console.log('Room drain verified on the selected Redis primary; keep all admissions paused until cutover');

@@ -4,12 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { redisCommand, verifyRoomDrain } from './room-drain.mjs';
 
-function fake({ role = ['master'], active = 0, pages = [['0', []]], paused = [1, 1] } = {}) {
+function fake({ role = ['master'], active = 0, pages = [['0', []]], paused = [-1, -1] } = {}) {
     return (...args) => {
         switch (args[0]) {
             case 'ROLE':
                 return role;
-            case 'EXISTS':
+            case 'PTTL':
                 assert.deepEqual(args.slice(1), ['test:party:creation-paused']);
                 return paused.shift();
             case 'TIME':
@@ -58,8 +58,10 @@ await test('fails closed on wrong namespace, replica, malformed response or miss
     assert.throws(() => verifyRoomDrain(fake(), '*'), /Invalid room namespace/);
     assert.throws(() => verifyRoomDrain(fake({ role: ['slave'] }), 'test'), /primary/);
     assert.throws(() => verifyRoomDrain(fake({ active: '0' }), 'test'), /Invalid active-room count/);
-    assert.throws(() => verifyRoomDrain(fake({ paused: [0] }), 'test'), /pause is not active/);
-    assert.throws(() => verifyRoomDrain(fake({ paused: [1, 0] }), 'test'), /pause was removed/);
+    assert.throws(() => verifyRoomDrain(fake({ paused: [-2] }), 'test'), /without expiry/);
+    assert.throws(() => verifyRoomDrain(fake({ paused: [1000] }), 'test'), /without expiry/);
+    assert.throws(() => verifyRoomDrain(fake({ paused: [-1, -2] }), 'test'), /pause changed/);
+    assert.throws(() => verifyRoomDrain(fake({ paused: [-1, 1000] }), 'test'), /pause changed/);
     assert.throws(() => verifyRoomDrain(fake({ pages: [null] }), 'test'), /Invalid Redis scan response/);
     assert.throws(() => redisCommand({}), /Explicit Redis host/);
 });
@@ -79,7 +81,9 @@ await test('real disposable Redis drain checks', { skip: !process.env.CI_REDIS_C
         );
     try {
         command('SET', other, 'synthetic', 'EX', '60');
-        assert.throws(() => verifyRoomDrain(command, namespace), /pause is not active/);
+        assert.throws(() => verifyRoomDrain(command, namespace), /without expiry/);
+        command('SET', pause, '1', 'EX', '60');
+        assert.throws(() => verifyRoomDrain(command, namespace), /without expiry/);
         command('SET', pause, '1');
         verifyRoomDrain(command, namespace);
         const [seconds] = command('TIME');
