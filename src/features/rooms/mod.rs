@@ -109,7 +109,7 @@ enum HostAction {
     Lock(bool),
     Close,
     StartRound(String),
-    StartPlaylist(u32),
+    StartPlaylist(director::PlaylistOptions),
     StopPlaylist,
 }
 
@@ -146,9 +146,9 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
                     u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
                 )
                 .map_err(|_| laravel::abort(409))?,
-            HostAction::StartPlaylist(minutes) => room
+            HostAction::StartPlaylist(options) => room
                 .start_playlist(
-                    *minutes,
+                    options,
                     str::uuid7().to_string(),
                     at,
                     u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),

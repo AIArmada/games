@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::director::{Playlist, PlaylistView, Session};
+use super::director::{Playlist, PlaylistOptions, PlaylistView, Session};
 use super::rounds::{PartyRound, RoundView};
 
 const MAX_PLAYERS: usize = 8;
@@ -300,12 +300,12 @@ impl Room {
         Ok(())
     }
 
-    pub fn start_playlist(&mut self, minutes: u32, id: String, now: i64, seed: u32) -> Result<(), ()> {
+    pub fn start_playlist(&mut self, options: &PlaylistOptions, id: String, now: i64, seed: u32) -> Result<(), ()> {
         if self.session_active(now) {
             return Err(());
         }
         let playlist =
-            Playlist::new(minutes, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
+            Playlist::new(options, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
         self.session = Some(Session::Playlist(playlist));
         self.revision += 1;
         Ok(())

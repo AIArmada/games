@@ -106,10 +106,14 @@ Branch fix/version-pinned-quiz-content stacked on Sudoku local resume 8d0cd8d0. 
 
 Branch fix/room-snapshot-recovery stacked on #27 at 07772442. HTTP requests have 10-second deadlines; transient snapshot failures retry after 1/2/4/8 seconds, honor Retry-After up to 30 seconds, suppress automatic invalidations for at least 30 seconds on exhaustion/nonretryable errors; manual reconnect restarts the budget. Successful reads reset the budget, 404 revokes admission immediately, no polling while healthy. Failed/ambiguous commands trigger a snapshot read, never replay the mutation. Actual process recovery harness injects 503 and 429 with Retry-After into browser reads, verifies bounded retries/idle and drops a committed host unlock response while Reverb is unavailable to prove authoritative reconciliation without replay. No new dependencies, changes to transport or framework APIs. Initial CI 47495135333 stopped frontend on formatting; applied exact output at 9f195515. Added fresh bounded retry budget after cooldown, one visibility-resume refresh, and a Retry-After test exceeding the exponential delay. PR head initially lagged the branch reference after retargeting; verify the exact latest head and run before merge. Full CI pending.
 
+## UX-01 Host playlist preferences
+
+Branch feature/party-director-preferences stacked on recovery PR #28 at e146dc55. Host selects eligible games via accessible checkboxes, one/three/five-minute upper time budgets and 5/10/15-second intermissions. One-minute UI uses five seconds. Canonical POST path /api/rooms/{code}/playlist/{minutes}/{break_seconds}/{games} replaces earlier path without legacy route; comma-separated manifest IDs validated against current approved roster, unique, bounded to eight IDs and 512 chars. Server pins ordered selected rounds, cycles choices, permits repeated single-game sessions, requires at least two rounds, respects room expiry and max 16 rounds. No mutation to active sessions, no client authority, no new dependencies. Native tests cover order, selection, invalid inputs, insufficient time and cap; HTTP checks auth, invalid selection and longer single-game plan; actual browser excludes a game, selects a break and verifies automatic transition/reload/cancel. Longer 15-minute product remains separate pending sustained load and additional content. Initial CI 47495951950 stopped both jobs on formatter-only differences; applied exact output and elided the unnecessary lifetime in selected-game validation. Full CI pending.
+
 ## Resume order
 
 1. Verify bounded snapshot recovery and merge #28.
-2. Continue Party Director controls and multi-room qualification.
+2. Verify host playlist preferences and merge after #28; continue multi-room qualification.
 3. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
 4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
 
