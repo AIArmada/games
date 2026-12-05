@@ -207,6 +207,7 @@ async function multiRoomPlaylists() {
         assert.equal(new Set(rooms.map((room) => room.host.code)).size, roomCount);
 
         for (const [index, room] of rooms.entries()) {
+            if (sustained && index === 2) await delay(61000);
             room.guests = await Promise.all(
                 Array.from({ length: playersPerRoom }, (_, player) =>
                     request((index + player) % 2 ? peer : primary, room.path + '/members', 'POST'),

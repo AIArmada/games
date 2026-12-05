@@ -148,3 +148,5 @@ Branch test/sustained-playlist-load stacked on PR #34 at eb51d100. Extend existi
 Initial CI 47499812926 detected one formatter-only hunk in sustained artifact writing; applied exact suggested formatting. Full CI and sustained dispatch remain pending.
 
 Routine CI 47500042699 passed at 7ee41012. Added reusable sustained-load PR label trigger for explicit qualification, preserving the default smoke profile; label applied to PR #35. The subsequent synchronization run must exercise sustained workload before qualification is marked verified.
+
+Sustained CI 47500989059 confirmed the label selected the sustained profile, but encountered HTTP 429 during admissions (shared loopback IP, 20 joins/minute). Preserve production throttles: stagger sustained room admissions after the first two rooms by 61 seconds, then start all six playlists together. Full sustained qualification pending. PR #36 routine CI 47500636597 passed at 089d1f6e; stacked integration still pending.
