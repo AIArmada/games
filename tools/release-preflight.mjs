@@ -8,9 +8,11 @@ import { cartridges } from './cartridges.mjs';
 export function releaseOrigin(raw, local = false) {
     const url = new URL(raw);
     assert.ok(!url.username && !url.password && url.pathname === '/' && !url.search && !url.hash);
+    if (local) {
+        assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), 'Local verification requires loopback');
+    }
     assert.ok(
-        url.protocol === 'https:' ||
-            (local && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)),
+        url.protocol === 'https:' || (local && url.protocol === 'http:'),
         'Release verification requires HTTPS; HTTP is permitted only for explicit loopback CI',
     );
     return url.origin;
@@ -56,7 +58,7 @@ export function verifyPageHeaders(headers, local = false) {
     const socket = new URL(source);
     assert.ok(socket.protocol === 'wss:' || (local && socket.protocol === 'ws:'));
     assert.ok(!socket.username && !socket.password && socket.pathname === '/' && !socket.search && !socket.hash);
-    assert.ok(!source.endsWith(':0'), 'Reverb port must be nonzero');
+    assert.notEqual(socket.port, '0', 'Reverb port must be nonzero');
 }
 
 function digest(bytes) {
@@ -86,6 +88,7 @@ export function verifyFixtureIsolation(games, manifest, integration = false) {
 
 export async function verifyRelease(origin, local, integration = false) {
     assert.ok(!integration || local, 'Fixture verification is restricted to local CI');
+    origin = releaseOrigin(origin, local);
     const games = cartridges().map(({ manifest }) => manifest);
     const directory = 'public/build';
     const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));

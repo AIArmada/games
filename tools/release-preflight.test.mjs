@@ -6,6 +6,8 @@ await test('requires an HTTPS origin outside explicit loopback verification', ()
     assert.equal(releaseOrigin('https://games.example/'), 'https://games.example');
     assert.equal(releaseOrigin('http://127.0.0.1:8000', true), 'http://127.0.0.1:8000');
     assert.throws(() => releaseOrigin('http://games.example', true));
+    assert.throws(() => releaseOrigin('https://games.example', true), /requires loopback/);
+    assert.equal(releaseOrigin('https://localhost:8443', true), 'https://localhost:8443');
     assert.throws(() => releaseOrigin('http://127.0.0.1:8000'));
     assert.throws(() => releaseOrigin('https://user:secret@games.example'));
     assert.throws(() => releaseOrigin('https://games.example/path'));
@@ -26,6 +28,7 @@ await test('rejects insecure CSP and mismatched deployed asset content or MIME',
         policy.replace('games.example:443', '*.example:443'),
         policy.replace('games.example:443', 'games.example:*'),
         policy.replace('games.example:443', 'games.example:0'),
+        policy.replace('games.example:443', 'games.example:000'),
         policy.replace('games.example:443', 'games.example:443/path'),
         policy.replace('games.example:443', 'games.example:65536'),
         policy + ' wss://other.example:443',
