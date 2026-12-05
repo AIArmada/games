@@ -5,6 +5,13 @@ mod game_manifest;
 
 use game_manifest::Manifest;
 
+struct PartyCartridge {
+    id: String,
+    version: String,
+    path: PathBuf,
+    player_range: (u8, u8),
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=database/migrations");
     println!("cargo::rerun-if-changed=database/schema");
@@ -39,11 +46,12 @@ fn main() {
         }
         let supports_party = game.supports_party();
         if supports_party {
-            party.push((
-                id.to_owned(),
-                path.join("party.rs").canonicalize().expect("party source"),
-                game.party_player_range(),
-            ));
+            party.push(PartyCartridge {
+                id: id.to_owned(),
+                version: game.version().to_owned(),
+                path: path.join("party.rs").canonicalize().expect("party source"),
+                player_range: game.party_player_range(),
+            });
         }
         games.push(game);
     }
@@ -58,9 +66,9 @@ fn main() {
     .expect("write game catalog");
 }
 
-fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
+fn party_source(party: &[PartyCartridge]) -> String {
     let mut source = String::new();
-    for (id, path, _) in party {
+    for PartyCartridge { id, path, .. } in party {
         let module = id.replace('-', "_");
         writeln!(source, "#[path = {:?}] mod game_{module};", path.to_str().unwrap()).unwrap();
         writeln!(
@@ -70,36 +78,45 @@ fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
         .unwrap();
     }
     source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\")] pub enum PartyRound {\n");
-    for (index, (id, _, _)) in party.iter().enumerate() {
+    for (index, PartyCartridge { id, version, .. }) in party.iter().enumerate() {
         let module = id.replace('-', "_");
+        let tag = format!("{id}@{version}");
         writeln!(
             source,
-            "#[serde(rename = {id:?})] Game{index}(game_{module}::PartyRound),"
+            "#[serde(rename = {tag:?})] Game{index}(game_{module}::PartyRound),"
         )
         .unwrap();
     }
     source.push_str("}\nimpl PartyRound {\n");
     source.push_str("pub fn eligible(players: usize) -> Vec<&'static str> { [\n");
-    for (id, _, (min, max)) in party {
+    for cartridge in party {
+        let id = &cartridge.id;
+        let (min, max) = cartridge.player_range;
         writeln!(source, "({id:?}, {min}usize, {max}usize),").unwrap();
     }
     source.push_str(
         "].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n",
     );
     source.push_str("pub fn game(&self) -> &'static str { match self {\n");
-    for (index, (id, _, _)) in party.iter().enumerate() {
+    for (index, PartyCartridge { id, .. }) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(_) => {id:?},").unwrap();
     }
     source.push_str("}}\n");
 
+    source.push_str("pub fn version(&self) -> &'static str { match self {\n");
+    for (index, PartyCartridge { version, .. }) in party.iter().enumerate() {
+        writeln!(source, "Self::Game{index}(_) => {version:?},").unwrap();
+    }
+    source.push_str("}}\n");
+
     source.push_str("pub fn duration(game: &str) -> Option<i64> { match game {\n");
-    for (id, _, _) in party {
+    for PartyCartridge { id, .. } in party {
         let module = id.replace('-', "_");
         writeln!(source, "{id:?} => Some(game_{module}::TOTAL_DURATION_MS),").unwrap();
     }
     source.push_str("_ => None, }}\n");
     source.push_str("pub fn new(game: &str, id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { if !Self::eligible(players.len()).contains(&game) || !valid_roster(&players) { return None; } match game {\n");
-    for (index, (id, _, _)) in party.iter().enumerate() {
+    for (index, PartyCartridge { id, .. }) in party.iter().enumerate() {
         let module = id.replace('-', "_");
         writeln!(
             source,
@@ -125,7 +142,7 @@ fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
     }
     source.push_str("}}\n");
     source.push_str("pub fn view(&self, now: i64, viewer: Option<&str>) -> RoundView { match self {\n");
-    for (index, (id, _, _)) in party.iter().enumerate() {
+    for (index, PartyCartridge { id, .. }) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(round) => round.view({id:?}, now, viewer),").unwrap();
     }
     source.push_str("}}\n}\n");
