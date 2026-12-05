@@ -749,15 +749,18 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
     let other = AdmissionAuth::from(&pending);
     let other_id = pending.json()["room"]["own_id"].as_str().unwrap().to_owned();
     let playlist = format!("{path}/playlist");
-    let start = format!("{playlist}/1");
+    let start = format!("{playlist}/1/5/fast-tap,brain-battle");
     app.post(&start).party(&guest).await.assert_not_found();
-    app.post(format!("{playlist}/4")).party(&host).await.assert_status(409);
+    for invalid in ["4/5/fast-tap", "1/0/fast-tap", "1/5/sudoku", "1/5/fast-tap,fast-tap"] {
+        app.post(format!("{playlist}/{invalid}")).party(&host).await.assert_status(409);
+    }
     let response = app.post(&start).party(&host).await;
     response
         .assert_ok()
         .assert_json_path("playlist.current", 1)
         .assert_json_path("playlist.completed", 0);
     let body = response.json();
+    assert_eq!(body["playlist"]["games"], serde_json::json!(["fast-tap", "brain-battle"]));
     let first = body["round"]["id"].as_str().unwrap().to_owned();
     let first_end = body["round"]["ends_at"].as_i64().unwrap();
     let now = body["server_now_ms"].as_i64().unwrap();
@@ -816,6 +819,13 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
         .party(&guest)
         .await
         .assert_status(409);
+    let longer = app.post(format!("{playlist}/5/10/brain-battle")).party(&host).await;
+    longer.assert_ok();
+    let longer = longer.json();
+    assert!(longer["playlist"]["games"].as_array().unwrap().len() > 2);
+    assert!(longer["playlist"]["games"].as_array().unwrap().iter().all(|game| game == "brain-battle"));
+    assert!(longer["playlist"]["ends_at"].as_i64().unwrap() <= longer["server_now_ms"].as_i64().unwrap() + 300_000);
+    app.delete(&playlist).party(&host).await.assert_ok();
     app.post(format!("{path}/rounds/fast-tap"))
         .party(&host)
         .await

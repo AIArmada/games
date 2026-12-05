@@ -13,7 +13,7 @@ interface Props {
     locale: Locale;
     busy: boolean;
     onStart: (game: string) => void;
-    onPlaylist: (minutes: number) => void;
+    onPlaylist: (minutes: number, breakSeconds: number, games: string[]) => void;
     onStop: () => void;
     onInput: PartyProps['onInput'];
 }
@@ -21,6 +21,8 @@ interface Props {
 export default function PartyStage({ room, games, locale, busy, onStart, onPlaylist, onStop, onInput }: Props) {
     const copy = partyCopy[locale];
     const [now, setNow] = useState(room.server_now_ms);
+    const [excluded, setExcluded] = useState<string[]>([]);
+    const [breakSeconds, setBreakSeconds] = useState(5);
     const clock = useRef({ server: room.server_now_ms, local: performance.now() });
     useEffect(() => {
         const local = performance.now();
@@ -40,6 +42,7 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
     const eligible = games.filter(
         (game) => room.players.length >= game.minPlayers && room.players.length <= game.maxPlayers,
     );
+    const selected = eligible.filter((game) => !excluded.includes(game.id));
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
     return (
@@ -131,14 +134,46 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                 <section className="grid gap-3 rounded-2xl bg-[#f2f6f3] p-4">
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
-                    {eligible.length < 2 && <p>{copy.playlistEligibility}</p>}
+                    {!eligible.length && <p>{copy.playlistEligibility}</p>}
+                    <fieldset className="grid gap-2">
+                        <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
+                        {games.map((game) => (
+                            <label key={game.id} className="flex min-h-12 items-center gap-3 rounded-xl bg-white p-3">
+                                <input
+                                    type="checkbox"
+                                    className="size-5 accent-[#196f62]"
+                                    checked={eligible.includes(game) && !excluded.includes(game.id)}
+                                    disabled={busy || !eligible.includes(game)}
+                                    onChange={(event) => {
+                                        const checked = event.target.checked;
+                                        setExcluded((previous) => checked ? previous.filter((id) => id !== game.id) : [...previous, game.id]);
+                                    }}
+                                />
+                                <span className="font-semibold">{game.translations[locale].title}</span>
+                            </label>
+                        ))}
+                    </fieldset>
+                    <label className="grid gap-2 font-bold">
+                        {copy.playlistBreak}
+                        <select
+                            className="min-h-12 rounded-xl border border-[#a5b3ad] bg-white p-3"
+                            value={breakSeconds}
+                            disabled={busy}
+                            onChange={(event) => setBreakSeconds(Number(event.target.value))}
+                        >
+                            {[5, 10, 15].map((seconds) => (
+                                <option key={seconds} value={seconds}>{seconds} {copy.seconds}</option>
+                            ))}
+                        </select>
+                    </label>
+                    <p className="text-sm text-[#51645e]">{copy.playlistBudget}</p>
                     <div className="grid gap-2 sm:grid-cols-3">
-                        {[1, 2, 3].map((minutes) => (
+                        {[1, 3, 5].map((minutes) => (
                             <button
                                 key={minutes}
                                 type="button"
-                                disabled={busy || eligible.length < 2}
-                                onClick={() => onPlaylist(minutes)}
+                                disabled={busy || !selected.length || (minutes === 1 && breakSeconds !== 5)}
+                                onClick={() => onPlaylist(minutes, breakSeconds, selected.map((game) => game.id))}
                                 className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                             >
                                 {copy.startPlaylist.replace('{minutes}', String(minutes))}

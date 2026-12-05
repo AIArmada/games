@@ -204,16 +204,21 @@ try {
             await verify({ page, guest, output });
             console.log('Browser party journey passed: ' + game.manifest.id);
         }
+        await page.getByRole('checkbox', { name: 'Brain Battle', exact: true }).uncheck();
+        await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
+        assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
+        await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
         const playlistStart = page.waitForResponse(
             (response) =>
                 response.request().method() === 'POST' &&
-                response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1'),
+                response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1/5/fast-tap'),
         );
         await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
         const playlistResponse = await playlistStart;
         assert.ok(playlistResponse.ok());
         const initialPlaylist = (await playlistResponse.json()).playlist;
         assert.ok(initialPlaylist.games.length >= 2);
+        assert.ok(initialPlaylist.games.every((game) => game === 'fast-tap'));
         const total = initialPlaylist.games.length;
         for (const participant of [page, guest]) {
             await participant

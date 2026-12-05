@@ -135,10 +135,11 @@ pub async fn start_round(
 }
 
 pub async fn start_playlist(
-    Params((code, minutes)): Params<(String, u32)>,
+    Params((code, minutes, break_seconds, games)): Params<(String, u32, u32, String)>,
     request: Request,
 ) -> laravel::Result<Json<Value>> {
-    manage(&code, &request, HostAction::StartPlaylist(minutes)).await
+    let options = super::director::PlaylistOptions { minutes, break_seconds, games };
+    manage(&code, &request, HostAction::StartPlaylist(options)).await
 }
 
 pub async fn stop_playlist(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
