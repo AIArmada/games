@@ -230,8 +230,9 @@ try {
     const quotas = {
         ROOM_REDIS_NAMESPACE: quotaNamespace,
         CACHE_PREFIX: quotaNamespace,
-        ROOM_CREATE_PER_MINUTE: '2',
+        ROOM_CREATE_PER_MINUTE: '4',
         ROOM_JOIN_PER_MINUTE: '2',
+        ROOM_MAX_ACTIVE: '2',
     };
     const quotaPrimary = start('quota-primary', [], quotas);
     const quotaPeer = start('quota-peer', [], { ...quotas, SERVER_PORT: '8001' });
@@ -266,10 +267,16 @@ try {
     const [first, second] = await Promise.all([createAdmission(base, ''), createAdmission(peer, '')]);
     const firstPath = '/' + first.body.code;
     const secondPath = '/' + second.body.code;
-    assertThrottled(await admissionRequest(peer, ''));
+    const full = await admissionRequest(peer, '');
+    assert.equal(full.status, 503);
+    assert.match(full.headers.get('cache-control') ?? '', /no-store/);
+    assert.equal((await admissionRequest(base, secondPath, 'DELETE', second.headers)).status, 200);
+    const third = await createAdmission(peer, '');
+    const thirdPath = '/' + third.body.code;
+    assertThrottled(await admissionRequest(base, ''));
     const player = await createAdmission(peer, firstPath + '/members');
     assert.equal((await admissionRequest(base, '/invalid/members')).status, 404);
-    assertThrottled(await admissionRequest(peer, secondPath + '/members'));
+    assertThrottled(await admissionRequest(peer, thirdPath + '/members'));
     const approval = await admissionRequest(
         base,
         firstPath + '/members/' + player.body.room.own_id + '/approval',
@@ -281,8 +288,9 @@ try {
     assert.equal(playerView.status, 200);
     assert.equal((await playerView.json()).role, 'player');
     assert.equal((await admissionRequest(peer, firstPath, 'DELETE', first.headers)).status, 200);
-    assert.equal((await admissionRequest(base, secondPath, 'DELETE', second.headers)).status, 200);
-    phases.globalAdmissionBudgets = { create: 2, join: 2, processes: 2, existingRoomUnaffected: true };
+    assert.equal((await admissionRequest(base, thirdPath, 'DELETE', third.headers)).status, 200);
+    phases.globalAdmissionBudgets = { create: 4, join: 2, processes: 2, existingRoomUnaffected: true };
+    phases.activeRoomCapacity = { maximum: 2, sharedAcrossProcesses: true, reclaimedOnClose: true };
     console.log('Cross-server global admission budgets passed');
 
     await writeFile(join(output, 'room-recovery.json'), JSON.stringify(phases, null, 2) + '\n');
