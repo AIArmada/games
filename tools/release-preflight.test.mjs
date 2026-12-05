@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { releaseOrigin, verifyAsset, verifyPageHeaders } from './release-preflight.mjs';
+import { releaseOrigin, verifyAsset, verifyFixtureIsolation, verifyPageHeaders } from './release-preflight.mjs';
 
 await test('requires an HTTPS origin outside explicit loopback verification', () => {
     assert.equal(releaseOrigin('https://games.example/'), 'https://games.example');
@@ -45,4 +45,17 @@ await test('rejects insecure CSP and mismatched deployed asset content or MIME',
     assert.doesNotThrow(() => verifyAsset('rules.wasm', 'application/wasm', bytes, bytes));
     assert.throws(() => verifyAsset('rules.wasm', 'text/html', bytes, bytes));
     assert.throws(() => verifyAsset('rules.wasm', 'application/wasm', bytes, Buffer.from('wrong')));
+});
+
+await test('release qualification excludes temporary integration cartridge and stale entries', () => {
+    const fixture = { id: 'verification-party-fixture', modes: ['party'] };
+    const game = { id: 'fast-tap', modes: ['solo', 'party'] };
+    const manifest = { 'games/fast-tap/Game.tsx': {} };
+    const integration = { ...manifest, 'games/verification-party-fixture/Party.tsx': {} };
+    assert.doesNotThrow(() => verifyFixtureIsolation([game], manifest));
+    assert.throws(() => verifyFixtureIsolation([game, fixture], manifest), /cannot enter a release/);
+    assert.throws(() => verifyFixtureIsolation([game], integration), /cannot enter a release/);
+    assert.doesNotThrow(() => verifyFixtureIsolation([game, fixture], integration, true));
+    assert.throws(() => verifyFixtureIsolation([game], integration, true));
+    assert.throws(() => verifyFixtureIsolation([game, fixture], manifest, true));
 });

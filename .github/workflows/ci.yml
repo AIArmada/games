@@ -168,13 +168,33 @@ jobs:
                       fi
                   done
                   node --test tools/release-preflight.test.mjs
-                  node tools/release-preflight.mjs "$APP_URL" --local
+                  node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
                   node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
                   kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
                   wait "$server" "$peer" "$reverb" 2>/dev/null || true
                   trap - EXIT
                   ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
+
+                  # Qualify the actual catalog without the generated integration cartridge.
+                  fixture_entry="$(node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file")"
+                  rm -rf games/verification-party-fixture public/build
+                  npm run build
+                  node tools/asset-budget.mjs
+                  node tools/verify-party-assets.mjs
+                  cargo build --locked
+                  test ! -e "public/build/$fixture_entry"
+                  target/debug/games > "$RUNNER_TEMP/games-release.log" 2>&1 &
+                  release_server=$!
+                  trap 'kill "$release_server" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 60); do
+                      if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
+                      if ! kill -0 "$release_server" 2>/dev/null; then break; fi
+                      sleep 2
+                  done
+                  curl --fail --silent "$APP_URL/up" >/dev/null
+                  node tools/release-preflight.mjs "$APP_URL" --local
+                  test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
 
             - name: Remove temporary party-only verification cartridge
               if: always()
@@ -213,6 +233,7 @@ jobs:
                       ${{ runner.temp }}/games-server.log
                       ${{ runner.temp }}/games-peer.log
                       ${{ runner.temp }}/games-reverb.log
+                      ${{ runner.temp }}/games-release.log
                   if-no-files-found: ignore
 
     frontend:
