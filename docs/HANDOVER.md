@@ -1,6 +1,6 @@
 # Current handover — December 5, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `410acd1023f9020aeb7a856ccda20aa3e100c487`. #59 and policy-only #63 merged; exact PR-head CI passed for both. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `8c5adbf207128b8bcfd203b7965941edc290321b`. #64 merged after both jobs passed at `adce274e`. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
 
 ## Start here
 
@@ -42,4 +42,6 @@ Sustained workload #35 verified b61b8188, [CI 47501975818](https://github.com/AI
 
 Policy-only #63 passed both jobs in [CI 47525928177](https://github.com/AIArmada/games/actions/runs/47525928177) at `6ffbc6f6` and merged into `410acd10`. It records approved objectives and proposed defaults, not collection or personal-data authorization. No schema, ingestion, ranking or dashboard exists. Independent cartridge development is unblocked.
 
-The runtime catalog now deserializes the same typed manifest used by the build validator; solo and party routing and roster tests consume typed mode/range accessors rather than JSON field lookups. Source-to-runtime serialization equality is checked for every discovered cartridge, including the temporary CI party-only fixture. Implementation pending full CI on `refactor/typed-runtime-catalog`; no behavior or policy expansion.
+The runtime catalog now deserializes the same typed manifest used by the build validator; solo and party routing and roster tests consume typed mode/range accessors rather than JSON field lookups. Source-to-runtime serialization equality is checked for every discovered cartridge, including the temporary CI party-only fixture. Verified by [CI 47528531137](https://github.com/AIArmada/games/actions/runs/47528531137) at `adce274e`; merged #64 into `8c5adbf2`.
+
+Versioned party authority: generated private Redis round tags now include the manifest game version, and completed round results carry that server-owned version. Mismatched and unversioned round tags are rejected; browser snapshots retain the existing contract. Full CI pending on `fix/versioned-party-round-authority`. Drain rooms before deploying this incompatible state format; no compatibility decoder, durable result store or public ranking. Version bumps must accompany rules changes; a version tag alone is not a rules fingerprint.

@@ -25,6 +25,7 @@ include!(concat!(env!("OUT_DIR"), "/party.rs"));
 #[derive(Serialize)]
 pub(super) struct CompletedRound {
     pub game: &'static str,
+    pub game_version: &'static str,
     pub id: String,
     pub ends_at: i64,
     pub scores: Vec<CompletedScore>,
@@ -49,6 +50,7 @@ impl PartyRound {
         let final_view = self.view(view.ends_at, None);
         Some(CompletedRound {
             game: final_view.game,
+            game_version: self.version(),
             id: final_view.id,
             ends_at: final_view.ends_at,
             scores: final_view
@@ -110,6 +112,7 @@ mod contract_tests {
                 };
                 let start = round.view(now, None);
                 assert_eq!(round.game(), id);
+                assert_eq!(round.version(), game.version());
                 assert_eq!(start.game, id);
                 assert_eq!(start.id, "round");
                 assert!(start.starts_at >= now && start.starts_at < start.ends_at);
@@ -120,7 +123,14 @@ mod contract_tests {
                 assert!(!round.input("round", "not-admitted", 1, 0, start.starts_at));
                 assert!(!round.input("round", &players[0].0, 1, 0, start.ends_at));
                 let encoded = serde_json::to_value(&round).unwrap();
-                assert_eq!(encoded["game"], id);
+                assert_eq!(encoded["game"], format!("{id}@{}", game.version()));
+                let mut incompatible = encoded.clone();
+                let other_version = if game.version() == "0.0.0" { "0.0.1" } else { "0.0.0" };
+                incompatible["game"] = serde_json::json!(format!("{id}@{other_version}"));
+                assert!(serde_json::from_value::<PartyRound>(incompatible).is_err());
+                let mut unversioned = encoded.clone();
+                unversioned["game"] = serde_json::json!(id);
+                assert!(serde_json::from_value::<PartyRound>(unversioned).is_err());
                 let restored: PartyRound = serde_json::from_value(encoded.clone()).unwrap();
                 assert_eq!(serde_json::to_value(&restored).unwrap(), encoded);
                 for at in [now, start.starts_at, start.ends_at] {
@@ -142,6 +152,7 @@ mod contract_tests {
                 let final_result = round.completed_result(start.ends_at).unwrap();
                 let result_json = serde_json::to_value(&final_result).unwrap();
                 assert_eq!(result_json["game"], id);
+                assert_eq!(result_json["game_version"], game.version());
                 assert_eq!(result_json["id"], "round");
                 assert_eq!(result_json["ends_at"], start.ends_at);
                 assert!(result_json.get("data").is_none());

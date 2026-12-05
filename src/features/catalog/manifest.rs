@@ -121,6 +121,10 @@ impl Manifest {
         Ok(manifest)
     }
 
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
     pub fn supports_solo(&self) -> bool {
         self.modes.contains(&Mode::Solo)
     }
