@@ -9,10 +9,20 @@ import { verifyDeviceCapabilities } from './device-capabilities.mjs';
 import { verifyHeldInput } from './held-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 import { verifySkipToContent } from './keyboard-accessibility.mjs';
+import { releaseOrigin } from './release-preflight.mjs';
+import { verifyAdmissionCookie } from './browser-admission.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
-const base = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
+const requested = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
+const target = new URL(requested);
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
+const base = releaseOrigin(requested, local);
+const secure = target.protocol === 'https:';
+if (!local) {
+    assert.equal(process.env.BROWSER_APPROVED_STAGING, base, 'Explicit staging origin approval is required');
+    assert.equal(process.argv[2], 'fast-tap', 'Remote qualification is limited to the scoped Fast Tap journey');
+}
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
 const selected = cartridges(process.argv[2]);
 await mkdir(output, { recursive: true });
@@ -26,10 +36,13 @@ const page = await context.newPage();
 const errors = [];
 let hostRoomReads = 0;
 let hostInvalidations = 0;
+let createdRoom = null;
+const hostSocketProtocols = new Set();
 page.on('request', (request) => {
     if (request.method() === 'GET' && /\/api\/rooms\/[A-Z]{4}$/.test(request.url())) hostRoomReads++;
 });
 page.on('websocket', (socket) => {
+    hostSocketProtocols.add(new URL(socket.url()).protocol);
     socket.on('framereceived', ({ payload }) => {
         if (String(payload).includes('RoomChanged')) hostInvalidations++;
     });
@@ -125,8 +138,16 @@ try {
     }
     if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.includes('party'))) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();
+        const creation = page.waitForResponse(
+            (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
+        );
         await page.getByRole('button', { name: 'Create a room' }).click();
+        const created = await creation;
+        assert.ok(created.ok(), 'Room creation failed');
+        const admission = await created.json();
+        createdRoom = { code: admission.code, channel: admission.room.channel };
         await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+        await verifyAdmissionCookie({ context, page, response: created, channel: createdRoom.channel, base });
         await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
         await new Promise((resolve) => setTimeout(resolve, 1000));
         const idleReads = hostRoomReads;
@@ -134,6 +155,9 @@ try {
         assert.equal(hostRoomReads, idleReads, 'No recurring HTTP polling while connected and idle');
         const roomCode = await page.getByTestId('party-code').textContent();
         assert.match(roomCode, /^[A-Z]{4}$/);
+        assert.equal(roomCode, createdRoom.code);
+        assert.ok(hostSocketProtocols.has(secure ? 'wss:' : 'ws:'), 'Expected actual WebSocket transport');
+        if (secure) assert.deepEqual([...hostSocketProtocols], ['wss:']);
         const invite = await page.getByLabel('Invite link').inputValue();
         assert.equal(invite, base + '/party?code=' + roomCode);
         const qr = page.getByRole('img', { name: 'Scan to request to join' });
@@ -161,20 +185,32 @@ try {
             hasTouch: true,
         });
         const guest = await guestContext.newPage();
+        const guestSocketProtocols = new Set();
+        guest.on('websocket', (socket) => guestSocketProtocols.add(new URL(socket.url()).protocol));
         guest.on('pageerror', (error) => errors.push(error.message));
         await guest.goto(invite);
+        const joining = guest.waitForResponse(
+            (response) =>
+                response.url() === base + '/api/rooms/' + roomCode + '/members' &&
+                response.request().method() === 'POST',
+        );
         await guest.getByRole('button', { name: 'Request to join' }).click();
+        const joined = await joining;
+        assert.ok(joined.ok(), 'Guest admission failed');
         await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
         const abandonedPair = await guest.getByTestId('pairing-code').textContent();
         const abandoned = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')));
         assert.deepEqual(Object.keys(abandoned).sort(), ['channel', 'code']);
-        const admissionCookie = (await guestContext.cookies()).find(
-            (cookie) => cookie.name === 'party-' + abandoned.channel,
-        );
-        assert.ok(admissionCookie?.httpOnly);
-        assert.equal(admissionCookie.sameSite, 'Strict');
-        assert.ok(!(await guest.evaluate(() => document.cookie)).includes(admissionCookie.name + '='));
+        const admissionCookie = await verifyAdmissionCookie({
+            context: guestContext,
+            page: guest,
+            response: joined,
+            channel: abandoned.channel,
+            base,
+        });
+        assert.ok(guestSocketProtocols.has(secure ? 'wss:' : 'ws:'), 'Expected actual guest WebSocket transport');
+        if (secure) assert.deepEqual([...guestSocketProtocols], ['wss:']);
         await page.getByText(abandonedPair, { exact: true }).waitFor();
         assert.ok(hostInvalidations > 0, 'Host received a real Reverb notification');
         await guest.getByRole('button', { name: 'Leave room' }).click();
@@ -426,7 +462,11 @@ try {
         for (const player of guests) {
             await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
         }
+        createdRoom = null;
         if (!process.argv[2]) console.log('Shared two-guest browser roster and revocation passed');
+        console.log(
+            'Host and guest admission cookie and WebSocket transport verified: ' + (secure ? 'HTTPS/WSS' : 'local HTTP/WS'),
+        );
         await guestContext.close();
     }
     assert.deepEqual(errors, []);
@@ -435,5 +475,16 @@ try {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
     throw error;
 } finally {
+    if (createdRoom) {
+        try {
+            const response = await context.request.delete(base + '/api/rooms/' + createdRoom.code, {
+                headers: { 'X-Party-Admission': createdRoom.channel, Accept: 'application/json' },
+                timeout: 10000,
+            });
+            if (!response.ok() && response.status() !== 404) console.error('Test room cleanup failed');
+        } catch {
+            console.error('Test room cleanup failed');
+        }
+    }
     await browser.close();
 }
