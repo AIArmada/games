@@ -101,7 +101,7 @@ pub struct PartyRound {
     starts_at: i64,
     ends_at: i64,
     pack: PackIdentity,
-    questions: [Question; QUESTIONS],
+    questions: Box<[Question; QUESTIONS]>,
     options: [[usize; 4]; QUESTIONS],
     players: Vec<Participant>,
 }
@@ -132,7 +132,7 @@ impl PartyRound {
             starts_at: now + COUNTDOWN_MS,
             ends_at: now + TOTAL_DURATION_MS,
             pack: pack.identity.clone(),
-            questions: std::array::from_fn(|index| pack.questions[questions[index]].clone()),
+            questions: Box::new(std::array::from_fn(|index| pack.questions[questions[index]].clone())),
             options,
             players: players
                 .into_iter()
