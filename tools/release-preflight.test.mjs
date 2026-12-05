@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { releaseOrigin, verifyAsset, verifyFixtureIsolation, verifyPageHeaders } from './release-preflight.mjs';
+import {
+    releaseOrigin,
+    verifyAsset,
+    verifyFixtureIsolation,
+    verifyInertiaHeaders,
+    verifyInertiaPage,
+    verifyPageHeaders,
+} from './release-preflight.mjs';
 
 await test('requires an HTTPS origin outside explicit loopback verification', () => {
     assert.equal(releaseOrigin('https://games.example/'), 'https://games.example');
@@ -61,4 +68,30 @@ await test('release qualification excludes temporary integration cartridge and s
     assert.doesNotThrow(() => verifyFixtureIsolation([game, fixture], integration, true));
     assert.throws(() => verifyFixtureIsolation([game], integration, true));
     assert.throws(() => verifyFixtureIsolation([game, fixture], manifest, true));
+});
+
+await test('Inertia HTML and JSON representations cannot be interchanged', () => {
+    const html = new Headers({ 'content-type': 'text/html; charset=utf-8', vary: 'Accept-Encoding, X-Inertia' });
+    const json = new Headers({ 'content-type': 'application/json', vary: 'x-inertia', 'x-inertia': 'true' });
+    assert.doesNotThrow(() => verifyInertiaHeaders(html, false));
+    assert.doesNotThrow(() => verifyInertiaHeaders(json, true));
+    assert.throws(() => verifyInertiaHeaders(html, true));
+    assert.throws(() => verifyInertiaHeaders(json, false));
+    html.delete('vary');
+    assert.throws(() => verifyInertiaHeaders(html, false), /vary on X-Inertia/);
+    json.set('vary', 'Accept-Encoding');
+    assert.throws(() => verifyInertiaHeaders(json, true), /vary on X-Inertia/);
+});
+
+await test('Inertia page matches the deployed route, component and locked manifest', () => {
+    const game = { id: 'demo', version: '1.0.0' };
+    const path = '/play/demo';
+    const page = { component: 'Games/Play', url: path, props: { game, name: 'Playroom' } };
+    assert.doesNotThrow(() => verifyInertiaPage(page, path, 'Games/Play', { game }));
+    assert.throws(() => verifyInertiaPage(page, '/', 'Games/Play', { game }), /Unexpected Inertia URL/);
+    assert.throws(() => verifyInertiaPage(page, path, 'Games/Index', { game }), /Unexpected Inertia component/);
+    assert.throws(
+        () => verifyInertiaPage(page, path, 'Games/Play', { game: { ...game, version: '0.9.0' } }),
+        /Unexpected Inertia property/,
+    );
 });

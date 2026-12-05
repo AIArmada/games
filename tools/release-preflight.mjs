@@ -61,6 +61,27 @@ export function verifyPageHeaders(headers, local = false) {
     assert.notEqual(socket.port, '0', 'Reverb port must be nonzero');
 }
 
+export function verifyInertiaHeaders(headers, inertia) {
+    const vary = (headers.get('vary') ?? '').toLowerCase().split(',').map((field) => field.trim());
+    assert.ok(vary.includes('x-inertia'), 'HTML and Inertia responses must vary on X-Inertia');
+    const contentType = headers.get('content-type') ?? '';
+    if (inertia) {
+        assert.equal(headers.get('x-inertia'), 'true');
+        assert.match(contentType, /^application\/json(?:;|$)/i);
+    } else {
+        assert.equal(headers.get('x-inertia'), null);
+        assert.match(contentType, /^text\/html(?:;|$)/i);
+    }
+}
+
+export function verifyInertiaPage(page, path, component, props) {
+    assert.equal(page.component, component, 'Unexpected Inertia component: ' + path);
+    assert.equal(page.url, path, 'Unexpected Inertia URL: ' + path);
+    for (const [key, value] of Object.entries(props)) {
+        assert.deepEqual(page.props[key], value, 'Unexpected Inertia property: ' + path + ' / ' + key);
+    }
+}
+
 function digest(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
@@ -93,7 +114,7 @@ export async function verifyRelease(origin, local, integration = false) {
     const directory = 'public/build';
     const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
     verifyFixtureIsolation(games, manifest, integration);
-    const report = { origin, local, integration, routes: [], assets: [] };
+    const report = { origin, local, integration, routes: [], inertia: [], assets: [] };
     async function get(path, status = 200, accept = 'text/html') {
         const response = await fetch(origin + path, {
             headers: { Accept: accept },
@@ -104,23 +125,45 @@ export async function verifyRelease(origin, local, integration = false) {
         report.routes.push({ path, status });
         return response;
     }
+    async function verifyPage(path, component, props) {
+        const html = await get(path);
+        verifyPageHeaders(html.headers, local);
+        verifyInertiaHeaders(html.headers, false);
+        await html.arrayBuffer();
+        const response = await fetch(origin + path, {
+            headers: {
+                Accept: 'text/html, application/xhtml+xml',
+                'X-Inertia': 'true',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000),
+        });
+        assert.equal(response.status, 200, path);
+        verifyInertiaHeaders(response.headers, true);
+        verifyPageHeaders(response.headers, local);
+        verifyInertiaPage(await response.json(), path, component, props);
+        report.inertia.push({ path, component, status: response.status });
+    }
+
     const health = await get('/up');
     await health.arrayBuffer();
-    const home = await get('/');
-    verifyPageHeaders(home.headers, local);
-    await home.arrayBuffer();
-    const party = await get('/party');
-    verifyPageHeaders(party.headers, local);
-    await party.arrayBuffer();
+    const sortedGames = [...games].sort((a, b) => a.id.localeCompare(b.id));
+    await verifyPage('/', 'Games/Index', { games: sortedGames });
+    await verifyPage('/party', 'Party/Index', { games: sortedGames.filter((game) => game.modes.includes('party')) });
     const catalog = await get('/api/games', 200, 'application/json');
     const remote = await catalog.json();
     const sort = (items) => [...items].sort((a, b) => a.id.localeCompare(b.id));
     assert.deepEqual(sort(remote), sort(games), 'Deployed catalog differs from the locked build');
     for (const game of games) {
         const solo = game.modes.includes('solo');
-        const response = await get('/play/' + game.id, solo ? 200 : 404);
-        if (solo) verifyPageHeaders(response.headers, local);
-        await response.arrayBuffer();
+        const path = '/play/' + game.id;
+        if (solo) {
+            await verifyPage(path, 'Games/Play', { game });
+        } else {
+            const response = await get(path, 404);
+            await response.arrayBuffer();
+        }
     }
     const denied = await get('/api/rooms/ZZZZ', 404, 'application/json');
     assert.match(denied.headers.get('cache-control') ?? '', /(?:^|,\s*)no-store(?:,|$)/);
@@ -168,6 +211,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const output = integration ? 'integration-preflight.json' : 'release-preflight.json';
     writeFileSync(join('browser-artifacts', output), JSON.stringify(report, null, 2) + '\n');
     console.log(
-        'Read-only release preflight passed: ' + report.routes.length + ' routes, ' + report.assets.length + ' assets',
+        'Read-only release preflight passed: ' +
+            report.routes.length +
+            ' routes, ' +
+            report.inertia.length +
+            ' Inertia responses, ' +
+            report.assets.length +
+            ' assets',
     );
 }

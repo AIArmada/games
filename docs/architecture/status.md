@@ -57,4 +57,6 @@ See [roadmap](../ROADMAP.md) and [handover](../HANDOVER.md) for current prioriti
 
 See [current handover](../HANDOVER.md) for exact evidence through #57; the older milestone descriptions above are historical, not live pending statuses. Current platform includes compiler WASM ownership, per-client 3D capability gating, cartridge recovery, authoritative playlist feasibility, database restore rehearsal, clean release qualification, localized keyboard bypass and a staging browser harness verified locally. Live staging and durable result policy remain tracked in issues #24 and #58.
 
-- Completed party round projections include the manifest game version; private round serialization rejects different or missing versions. CI pending. No durable result storage or ranking activation.
+- Completed party round projections include the manifest game version; private round serialization rejects different or missing versions. Verified #65, with the version progression gate verified #66. No durable result storage or ranking activation.
+
+- Atomic Redis room creation pause and read-only drain gate verified #67. Native Inertia HTML/JSON representation preflight implemented, CI pending. No new adapter, durable storage or analytics activation.
