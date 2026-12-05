@@ -4,13 +4,13 @@ Global, family-friendly browser games. Malaysia is the first market, with Englis
 
 ## Project handbook
 
-Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). The repository contains the full product, architecture, game, multiplayer, safety, verification, operations and agent handover documentation. No prior conversation is required.
+Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). The repository contains the full product, architecture, game, multiplayer, safety, verification, operations and agent handover documentation. No prior conversation is required. **Assigned game developers: start with [game developer quick start](docs/games/quick-start.md) and [submission checklist](docs/games/submission.md).**
 
 Official framework references: [Laravel Rust](https://laravel.com/rust), [installation](https://laravel.com/rust/docs/installation), [development](https://laravel.com/rust/docs/development). See [version-matched framework workflow](docs/engineering/laravel-rust.md) for the mandatory agent procedure.
 
 ## Local development
 
-Requires Rust 1.99+, Node supported by package.json, PostgreSQL and Laravel Rust CLI (or the equivalent Cargo commands).
+Requires Rust 1.99+, Node supported by package.json, PostgreSQL, Redis/Valkey for party and Laravel Rust CLI (or equivalent Cargo commands). Use isolated local services; see operations.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -21,7 +21,7 @@ laravel migrate
 npm run dev
 ```
 
-Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select any discovered solo game: Fast Tap, Memory Match, Brain Battle, Treasure Island or Number Trail. Each is available at /play/<slug>. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
+Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select any discovered solo game. `npm run games:list` lists the actual catalog. Each is available at /play/<slug>. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
 
 ## Verification
 
@@ -51,7 +51,8 @@ npm run games:create -- <slug> <complete-source-directory> --dry-run
 npm run games:factory:test
 npm run games:build -- fast-tap
 npm run games:test -- memory-match
+npm run games:verify -- fast-tap
 npm run games:test
 ```
 
-Game manifests, native rules, WASM contracts and browser journeys are discovered from the owning cartridge directory. The factory generates a manifest and WASM adapter from complete sources without editing a central registry.
+The scoped verifier expects a freshly built running server, Playwright and Reverb for party. Game manifests, native rules, WASM contracts and browser journeys are discovered from the owning cartridge directory. The factory generates a manifest and WASM adapter from complete sources without editing a central registry.

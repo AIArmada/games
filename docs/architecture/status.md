@@ -51,3 +51,7 @@
 - Startup budget and device compatibility are not certified by a build or a WASM byte-size gate.
 
 See [roadmap](../ROADMAP.md) and [handover](../HANDOVER.md) for current priorities and branch-specific state. QR rendering is implemented; scanning on physical devices is not yet verified.
+
+## Current shared-platform checkpoint
+
+See [current handover](../HANDOVER.md) for exact evidence through #57; the older milestone descriptions above are historical, not live pending statuses. Current platform includes compiler WASM ownership, per-client 3D capability gating, cartridge recovery, authoritative playlist feasibility, database restore rehearsal, clean release qualification, localized keyboard bypass and a staging browser harness verified locally. Live staging and durable result policy remain tracked in issues #24 and #58.
