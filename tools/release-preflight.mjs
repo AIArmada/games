@@ -62,7 +62,10 @@ export function verifyPageHeaders(headers, local = false) {
 }
 
 export function verifyInertiaHeaders(headers, inertia) {
-    const vary = (headers.get('vary') ?? '').toLowerCase().split(',').map((field) => field.trim());
+    const vary = (headers.get('vary') ?? '')
+        .toLowerCase()
+        .split(',')
+        .map((field) => field.trim());
     assert.ok(vary.includes('x-inertia'), 'HTML and Inertia responses must vary on X-Inertia');
     const contentType = headers.get('content-type') ?? '';
     if (inertia) {
@@ -72,6 +75,19 @@ export function verifyInertiaHeaders(headers, inertia) {
         assert.equal(headers.get('x-inertia'), null);
         assert.match(contentType, /^text\/html(?:;|$)/i);
     }
+}
+
+export function initialInertiaPage(html) {
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+    const pages = scripts.filter(
+        ([, attributes]) =>
+            /\sdata-page\s*=\s*["']app["']/i.test(attributes) &&
+            /\stype\s*=\s*["']application\/json["']/i.test(attributes),
+    );
+    assert.equal(pages.length, 1, 'Expected one native Inertia v3 initial page');
+    const page = JSON.parse(pages[0][2]);
+    assert.ok(typeof page.version === 'string' && page.version.length > 0, 'Missing release asset version');
+    return page;
 }
 
 export function verifyInertiaPage(page, path, component, props) {
@@ -125,15 +141,20 @@ export async function verifyRelease(origin, local, integration = false) {
         report.routes.push({ path, status });
         return response;
     }
+    let version;
     async function verifyPage(path, component, props) {
         const html = await get(path);
         verifyPageHeaders(html.headers, local);
         verifyInertiaHeaders(html.headers, false);
-        await html.arrayBuffer();
+        const initial = initialInertiaPage(await html.text());
+        verifyInertiaPage(initial, path, component, props);
+        version ??= initial.version;
+        assert.equal(initial.version, version, 'Inconsistent initial asset version: ' + path);
         const response = await fetch(origin + path, {
             headers: {
                 Accept: 'text/html, application/xhtml+xml',
                 'X-Inertia': 'true',
+                'X-Inertia-Version': version,
                 'X-Requested-With': 'XMLHttpRequest',
             },
             redirect: 'error',
@@ -142,7 +163,9 @@ export async function verifyRelease(origin, local, integration = false) {
         assert.equal(response.status, 200, path);
         verifyInertiaHeaders(response.headers, true);
         verifyPageHeaders(response.headers, local);
-        verifyInertiaPage(await response.json(), path, component, props);
+        const page = await response.json();
+        verifyInertiaPage(page, path, component, props);
+        assert.equal(page.version, version, 'Inconsistent navigation asset version: ' + path);
         report.inertia.push({ path, component, status: response.status });
     }
 
@@ -150,6 +173,22 @@ export async function verifyRelease(origin, local, integration = false) {
     await health.arrayBuffer();
     const sortedGames = [...games].sort((a, b) => a.id.localeCompare(b.id));
     await verifyPage('/', 'Games/Index', { games: sortedGames });
+    const outdated = await fetch(origin + '/', {
+        headers: {
+            Accept: 'text/html, application/xhtml+xml',
+            'X-Inertia': 'true',
+            'X-Inertia-Version': version + '-outdated',
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(outdated.status, 409, 'Stale Inertia asset version must force a full reload');
+    const location = outdated.headers.get('x-inertia-location');
+    assert.ok(location, 'Missing stale-version reload location');
+    assert.equal(new URL(location, origin).href, origin + '/');
+    await outdated.arrayBuffer();
+    report.inertia.push({ path: '/', status: 409, staleVersion: true });
     await verifyPage('/party', 'Party/Index', { games: sortedGames.filter((game) => game.modes.includes('party')) });
     const catalog = await get('/api/games', 200, 'application/json');
     const remote = await catalog.json();

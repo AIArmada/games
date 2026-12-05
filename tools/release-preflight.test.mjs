@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+    initialInertiaPage,
     releaseOrigin,
     verifyAsset,
     verifyFixtureIsolation,
@@ -94,4 +95,13 @@ await test('Inertia page matches the deployed route, component and locked manife
         () => verifyInertiaPage(page, path, 'Games/Play', { game: { ...game, version: '0.9.0' } }),
         /Unexpected Inertia property/,
     );
+});
+
+await test('reads the native Inertia v3 page version and rejects missing or duplicate initial pages', () => {
+    const page = { component: 'Games/Index', version: 'build-hash', props: { games: [] }, url: '/' };
+    const script = '<script data-page="app" type="application/json">' + JSON.stringify(page) + '</script>';
+    assert.deepEqual(initialInertiaPage('<html><body>' + script + '<div id="app"></div></body></html>'), page);
+    assert.throws(() => initialInertiaPage('<div id="app"></div>'), /one native Inertia/);
+    assert.throws(() => initialInertiaPage(script + script), /one native Inertia/);
+    assert.throws(() => initialInertiaPage(script.replace('build-hash', '')), /Missing release asset version/);
 });
