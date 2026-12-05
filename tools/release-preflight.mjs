@@ -100,7 +100,10 @@ export async function verifyRelease(origin, local) {
             files.add(file);
         }
     }
-    assert.ok([...files].some((file) => file.endsWith('.wasm')), 'No emitted WASM assets');
+    assert.ok(
+        [...files].some((file) => file.endsWith('.wasm')),
+        'No emitted WASM assets',
+    );
     for (const file of [...files].sort()) {
         const response = await fetch(origin + '/build/' + file, {
             redirect: 'error',

@@ -121,7 +121,7 @@ try {
         console.log('Browser locale negotiation and explicit preference persistence passed');
     }
     if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.includes('party'))) {
-        await page.getByRole('link', { name: 'Private party' }).click();
+        await page.getByRole('link', { name: 'Private party', exact: true }).click();
         await page.getByRole('button', { name: 'Create a room' }).click();
         await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
         await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
@@ -215,7 +215,6 @@ try {
             .sort((a, b) => a.manifest.minPlayers - b.manifest.minPlayers);
         assert.ok(partyGames.length > 0);
         const guests = [guest];
-        const extraContexts = [];
         let previousRound;
 
         async function expandRoster(minimum) {
@@ -228,7 +227,6 @@ try {
                     isMobile: true,
                     hasTouch: true,
                 });
-                extraContexts.push(extraContext);
                 const extra = await extraContext.newPage();
                 extra.on('pageerror', (error) => errors.push(error.message));
                 await extra.goto(invite);
@@ -240,6 +238,28 @@ try {
                 await extra.getByRole('heading', { name: 'You are in!' }).waitFor();
                 await extra.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
                 guests.push(extra);
+            }
+        }
+
+        async function shrinkRoster(maximum) {
+            while (guests.length > maximum) {
+                const extra = guests.pop();
+                const credential = await extra.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')));
+                const snapshot = page.waitForResponse(async (response) => {
+                    if (
+                        response.request().method() !== 'GET' ||
+                        !response.url().endsWith('/api/rooms/' + roomCode) ||
+                        !response.ok()
+                    ) {
+                        return false;
+                    }
+                    const room = await response.json();
+                    return room.players.every((player) => !credential.channel.endsWith('.' + player.id));
+                });
+                await extra.getByRole('button', { name: 'Leave room' }).click();
+                await snapshot;
+                await extra.getByRole('button', { name: 'Create a room' }).waitFor();
+                await extra.context().close();
             }
         }
 
@@ -301,6 +321,7 @@ try {
         }
 
         for (const game of partyGames) {
+            await shrinkRoster(game.manifest.maxPlayers);
             if (guests.length < game.manifest.minPlayers) {
                 const start = page.getByRole('button', {
                     name: 'Start ' + game.manifest.translations.en.title,
@@ -320,14 +341,12 @@ try {
             await expandRoster(game.manifest.minPlayers);
             const verify = await startGame(game);
             await verify({ page, guest, guests: [...guests], output });
+            await page
+                .getByRole('button', { name: 'Start ' + game.manifest.translations.en.title, exact: true })
+                .waitFor();
             console.log('Browser party journey passed: ' + game.manifest.id + ' (' + guests.length + ' players)');
         }
-        for (const extra of guests.slice(1)) {
-            await extra.getByRole('button', { name: 'Leave room' }).click();
-            await extra.getByRole('button', { name: 'Create a room' }).waitFor();
-        }
-        guests.splice(1);
-        for (const extraContext of extraContexts) await extraContext.close();
+        await shrinkRoster(1);
         if (!process.argv[2]) {
             await page.getByTestId('playlist-selection-limit').filter({ hasText: 'of 8 games selected' }).waitFor();
             const choices = page.getByRole('checkbox');
