@@ -332,7 +332,10 @@ async function multiRoomPlaylists() {
         };
         const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
         await mkdir(output, { recursive: true });
-        await writeFile(join(output, sustained ? 'room-sustained.json' : 'room-multiload.json'), JSON.stringify(metrics, null, 2) + '\n');
+        await writeFile(
+            join(output, sustained ? 'room-sustained.json' : 'room-multiload.json'),
+            JSON.stringify(metrics, null, 2) + '\n',
+        );
         console.log('Concurrent playlist load passed: ' + JSON.stringify(metrics));
     } finally {
         await Promise.allSettled(rooms.map((room) => request(primary, room.path, 'DELETE', room.host.auth)));
