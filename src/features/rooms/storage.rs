@@ -185,11 +185,17 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(2_100)).await;
         assert!(read(&first).await?.is_none());
         assert!(create(&second, &room("NEXT")).await?);
-        let count: i64 = redis::default_connection()?.command("ZCARD").arg(capacity_key()).await?;
+        let count: i64 = redis::default_connection()?
+            .command("ZCARD")
+            .arg(capacity_key())
+            .await?;
         assert_eq!(count, 1);
         let stored = version(&second).await?.unwrap();
         assert!(delete(&second, &stored).await?);
-        let count: i64 = redis::default_connection()?.command("ZCARD").arg(capacity_key()).await?;
+        let count: i64 = redis::default_connection()?
+            .command("ZCARD")
+            .arg(capacity_key())
+            .await?;
         assert_eq!(count, 0);
         Ok(())
     }
@@ -219,7 +225,10 @@ mod tests {
         assert!(create(&key, &replacement).await?);
         assert!(!replace(&key, &locked).await?);
         assert!(!delete(&key, &locked).await?);
-        let count: i64 = redis::default_connection()?.command("ZCARD").arg(capacity_key()).await?;
+        let count: i64 = redis::default_connection()?
+            .command("ZCARD")
+            .arg(capacity_key())
+            .await?;
         assert_eq!(count, 1);
         let current = version(&key).await?.unwrap();
         assert_eq!(current.room.channel(Role::Host), replacement.channel(Role::Host));
