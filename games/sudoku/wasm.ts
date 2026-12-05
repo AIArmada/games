@@ -18,6 +18,9 @@ export async function loadRules() {
         pencil: exported('pencil'),
         undo: exported('undo'),
         hint: exported('hint'),
+        restoreBegin: exported('restore_begin'),
+        restoreCell: exported('restore_cell'),
+        restoreCommit: exported('restore_commit'),
     };
 }
 

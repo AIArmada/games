@@ -79,6 +79,32 @@ export async function playPuzzle(page, output, prefix) {
 
 export default async function verify({ page, browser, base, output, errors }) {
     await playPuzzle(page, output, 'sudoku');
+    const before = await boardValues(page);
+    const blank = before.indexOf(0);
+    const second = before.findIndex((value, index) => !value && index !== blank);
+    await cell(page, blank).click();
+    await page.getByRole('button', { name: /^Hint / }).click();
+    await cell(page, second).click();
+    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await digit(page, 9).click();
+    await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
+    const edited = await boardValues(page);
+    await page.reload();
+    await page.getByTestId('sudoku-save-status').filter({ hasText: 'Puzzle resumed' }).waitFor();
+    assert.deepEqual(await boardValues(page), edited);
+    assert.equal(await cell(page, second).getAttribute('data-notes'), '256');
+    assert.equal(await cell(page, second).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByRole('button', { name: 'Notes', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByTestId('sudoku-hints').textContent(), '2/3');
+    assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(), true);
+    await page.getByLabel('Puzzle level').selectOption('0');
+    await page.evaluate(() => {
+        localStorage.setItem('playroom.sudoku.checkpoint', '{malformed');
+    });
+    await page.reload();
+    await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
+    assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
+    assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
     const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
@@ -88,8 +114,16 @@ export default async function verify({ page, browser, base, output, errors }) {
     try {
         const mobile = await context.newPage();
         mobile.on('pageerror', (error) => errors.push(error.message));
+        await mobile.addInitScript(() => {
+            const original = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (key, value) {
+                if (key === 'playroom.sudoku.checkpoint') throw new DOMException('Storage blocked', 'SecurityError');
+                original.call(this, key, value);
+            };
+        });
         await mobile.goto(base + '/play/sudoku');
         const board = await boardValues(mobile);
+        await mobile.getByTestId('sudoku-save-status').filter({ hasText: 'Progress is not saved in this browser' }).waitFor();
         await mobile.getByLabel('Graphics').selectOption('low');
         const blank = board.indexOf(0);
         await cell(mobile, blank).tap();

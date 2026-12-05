@@ -2,14 +2,16 @@ mod rules;
 
 use std::cell::RefCell;
 
-use rules::Puzzle;
+use rules::{Checkpoint, Puzzle};
 
 thread_local! {
     static PUZZLE: RefCell<Puzzle> = RefCell::new(Puzzle::new(1, 0));
+    static CHECKPOINT: RefCell<Option<Checkpoint>> = const { RefCell::new(None) };
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reset(seed: u32, difficulty: u32) {
+    CHECKPOINT.with(|checkpoint| *checkpoint.borrow_mut() = None);
     PUZZLE.with(|round| *round.borrow_mut() = Puzzle::new(seed, difficulty));
 }
 
@@ -76,4 +78,36 @@ pub extern "C" fn undo() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn hint(index: u32) -> u32 {
     PUZZLE.with(|round| u32::from(round.borrow_mut().hint(index as usize)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn restore_begin(seed: u32, difficulty: u32, hints: u32) -> u32 {
+    CHECKPOINT.with(|checkpoint| {
+        let mut checkpoint = checkpoint.borrow_mut();
+        *checkpoint = Checkpoint::new(seed, difficulty, hints);
+        u32::from(checkpoint.is_some())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn restore_cell(value: u32, notes: u32) -> u32 {
+    CHECKPOINT.with(|checkpoint| {
+        u32::from(
+            checkpoint
+                .borrow_mut()
+                .as_mut()
+                .is_some_and(|state| state.push(value, notes)),
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn restore_commit() -> u32 {
+    let puzzle = CHECKPOINT.with(|checkpoint| checkpoint.borrow_mut().take().and_then(Checkpoint::finish));
+    if let Some(puzzle) = puzzle {
+        PUZZLE.with(|round| *round.borrow_mut() = puzzle);
+        1
+    } else {
+        0
+    }
 }

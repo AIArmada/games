@@ -51,6 +51,43 @@ pub struct Puzzle {
     hints: u32,
 }
 
+pub struct Checkpoint {
+    puzzle: Puzzle,
+    next: usize,
+}
+
+impl Checkpoint {
+    pub fn new(seed: u32, difficulty: u32, hints: u32) -> Option<Self> {
+        if difficulty > 2 || hints > MAX_HINTS {
+            return None;
+        }
+        let mut puzzle = Puzzle::new(seed, difficulty);
+        puzzle.hints = hints;
+        Some(Self { puzzle, next: 0 })
+    }
+
+    pub fn push(&mut self, value: u32, notes: u32) -> bool {
+        let index = self.next;
+        if index >= SIZE
+            || value > 9
+            || notes > 0x1ff
+            || (value != 0 && notes != 0)
+            || (self.puzzle.given(index) && self.puzzle.value(index) != value)
+        {
+            self.next = SIZE + 1;
+            return false;
+        }
+        self.puzzle.values[index] = value as u8;
+        self.puzzle.notes[index] = notes as u16;
+        self.next += 1;
+        true
+    }
+
+    pub fn finish(self) -> Option<Puzzle> {
+        (self.next == SIZE).then_some(self.puzzle)
+    }
+}
+
 fn random(state: &mut u32) -> u32 {
     *state ^= *state << 13;
     *state ^= *state >> 17;
@@ -307,6 +344,46 @@ mod tests {
         assert!(!puzzle.hint(blank));
         assert_eq!(puzzle.undo(), 0);
         assert_eq!(puzzle.filled(), 81);
+    }
+
+    #[test]
+    fn checkpoint_preserves_entries_notes_and_hint_budget_without_restoring_history() {
+        let mut original = Puzzle::new(42, 1);
+        let blanks: Vec<_> = (0..SIZE).filter(|index| !original.given(*index)).collect();
+        assert!(original.hint(blanks[0]));
+        assert!(original.pencil(blanks[1], 9));
+        let mut checkpoint = Checkpoint::new(42, 1, original.hints()).unwrap();
+        for index in 0..SIZE {
+            assert!(checkpoint.push(original.value(index), original.notes(index)));
+        }
+        let mut restored = checkpoint.finish().unwrap();
+        assert_eq!(restored.values, original.values);
+        assert_eq!(restored.notes, original.notes);
+        assert_eq!(restored.hints(), 2);
+        assert!(!restored.can_undo());
+        assert!(restored.pencil(blanks[1], 2));
+        assert_eq!(restored.undo(), blanks[1] as u32 + 1);
+        assert_eq!(restored.notes(blanks[1]), 256);
+    }
+
+    #[test]
+    fn checkpoint_rejects_invalid_or_incomplete_state() {
+        assert!(Checkpoint::new(1, 3, 3).is_none());
+        assert!(Checkpoint::new(1, 0, 4).is_none());
+        assert!(Checkpoint::new(1, 0, 3).unwrap().finish().is_none());
+        let original = Puzzle::new(1, 0);
+        let fixed = (0..SIZE).find(|index| original.given(*index)).unwrap();
+        let mut checkpoint = Checkpoint::new(1, 0, 3).unwrap();
+        for index in 0..fixed {
+            assert!(checkpoint.push(original.value(index), 0));
+        }
+        assert!(!checkpoint.push(0, 0));
+        assert!(checkpoint.finish().is_none());
+        for (value, notes) in [(10, 0), (0, 512), (1, 1)] {
+            let mut checkpoint = Checkpoint::new(1, 0, 3).unwrap();
+            assert!(!checkpoint.push(value, notes));
+            assert!(checkpoint.finish().is_none());
+        }
     }
 
     #[test]
