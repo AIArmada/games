@@ -13,6 +13,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Game development](games/cartridge.md) | End-to-end cartridge implementation and asset/content contract |
 | [Brain Battle](games/brain-battle.md) | Trivia cartridge contract and evidence |
 | [Treasure Island](games/treasure-island.md) | First Three.js exploration cartridge and evidence |
+| [Skyline Sprint](games/skyline-sprint.md) | Advanced 3D racing trial, simulation and rendering contract |
 | [Number Trail](games/number-trail.md) | Sequential puzzle and first complete-source factory consumer |
 | [Multiplayer](architecture/multiplayer.md) | Actual HTTP protocol, state and future realtime design |
 | [Security and safety](engineering/security.md) | Threat model, privacy, data and release gates |

@@ -1,0 +1,21 @@
+# Skyline Sprint — advanced 3D racing trial
+
+G-05 trial requested independently of the multiplayer security and recovery work. Solo direct-play browser racing, designed as a short family-friendly 620 m time/rank challenge (55 active seconds). Three scripted rival trajectories compete on the same course; rivals are non-colliding to keep the challenge readable. Automatic acceleration, continuous lateral steering, braking and energy-limited boost. Six visible turquoise gates replenish energy when crossed in the correct lane; six orange barriers slow the player when crossed. Rank compares the player's progress/finish time to the three deterministic rival trajectories. No competitive online claim or account-backed record. Course curves and elevation are rendered relative to the authoritative longitudinal/lateral coordinates; steering is an arcade track-relative model, not a free-body vehicle physics simulator.
+
+## Ownership and controls
+
+- Manifest: solo, one player, rust-wasm, three, keyboard/touch/pointer, EN/MS.
+- Rules: pure Rust fixed 60 Hz steps; finite input, capped frame delta, bounded lateral position, crossing tests, deterministic rivals, finish/timeout freeze. Rust/WASM exposes geometry-independent course events and state. JS cannot write an authoritative multiplayer score.
+- Render: existing Three.js 0.187.0, procedural road strip with curves/elevation, instanced lane markings, rails, pylons, buildings, islands and lamps, coastal fog/lighting, three rival cars and original racer models, gates/barriers/checkered finish, perspective chase camera and boost effect. No third-party models, textures, sounds or network calls. Original code and thumbnail SVG created for this repository. No added dependencies.
+- Keyboard A/D or left/right; S/down brakes; Space/up boosts. Multi-pointer controls support simultaneous steering/boost, with release/cancel/blur handling. Explicit pause, visibility/blur pause, retry on WebGL loss, replay, standard/low pixel ratio, reduced-motion boost camera behavior, responsive HUD and GPU resource disposal.
+- Game trial route: /play/skyline-sprint through existing automatic catalog discovery. No public host has been provisioned.
+
+## Verification
+
+Run `npm run games:test -- skyline-sprint`, `cargo test --locked --test cartridge_rules game_skyline_sprint::`, frontend type/lint/build, then `node tools/browser-smoke.mjs skyline-sprint` on a built local portal. Native rules test gates/hazards, boost/brake, fixed-step frequency, bounds/invalid time, completion/rank and timeout; actual WASM test repeats authority and terminal/reset checks, 100 KiB cap. Chromium drives keyboard acceleration, first gate, boost, pause/resume, steering, finish, replay, actual CDP mobile touch, low graphics and navigation; screenshots are CI artifacts. Full CI required before merge. No production throughput, frame pacing, phone compatibility or fun claim without physical device/human verification.
+
+The earlier measured same-scene engine comparison favored Three.js over Bevy for web transfer/startup/software rendering; this trial reuses the installed renderer for the distinct racing workload rather than adding another unqualified runtime. Evaluate future requirements and compare real device metrics before changing engines.
+
+## Verified trial evidence
+
+CI [47486161032](https://github.com/AIArmada/games/actions/runs/47486161032) passed both jobs at 37bf4e0c. Actual Chromium race, finishing, reset, pause/resume and CDP touch/mobile journey passed. WASM artifact 55,714 bytes. Shared lazy Three.js chunk 544.72 kB raw / 135.39 kB estimated gzip; network/device metrics remain open. PR #19 merged into main 09d1ca39. No public server deployment or real device certification.
