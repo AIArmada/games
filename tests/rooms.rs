@@ -640,9 +640,16 @@ async fn room_admissions_fail_closed_on_a_shared_cookie_domain(app: Application)
 }
 
 fn local_memory_limiter() -> Application {
-    app::testing::configure()
-        .with_env("APP_ENV", "local")
-        .with_env("CACHE_STORE", "memory")
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("APP_ENV", "local"),
+            ("APP_DEBUG", "true"),
+            ("CACHE_STORE", "memory"),
+            ("SESSION_DRIVER", "memory"),
+            ("BROADCAST_CONNECTION", "discard"),
+            ("OTEL_SDK_DISABLED", "true"),
+        ])
         .create()
 }
 
