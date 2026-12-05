@@ -180,3 +180,7 @@ Stacked on #40 at 6bb3d2a1. Typed manifest and factory accept party-only mode wi
 Initial party-only CI 47505005406 passed factory, WASM and TypeScript checks; both jobs stopped on formatter-only hunks. Applied exact suggested formatting. Full verification pending.
 
 Synchronized #41 with #40 at c9786a84, preserving actual two-guest browser regression and party-only scoped routing. Dual-mode scoped browser verification now runs both modes. Generated server party module names are stable slug-based names, while serialized game tags are unchanged. Added `npm run games:verify -- <slug>` for native, applicable WASM and real scoped browser tests against a running freshly built server. Full CI remains mandatory. No game files changed; combined CI pending.
+
+## M-03 Shared authoritative round contract
+
+PR #38 isolated cartridge CI 47506336565 passed at 30b2cc96, merged main bad03d0f; combined main CI and physical playtest pending. Platform PR validates roster at generated constructor and compile-time positive duration below room lifetime. Catalog-driven contract test covers all party modes and roster counts 0–9, duplicate/invalid roster, identity, deadlines, stale/unauthorized input, serialization roundtrip, per-view refresh boundaries and exact final roster score ownership. No individual game files changed. Full CI pending.

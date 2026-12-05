@@ -21,3 +21,102 @@ pub struct Score {
 }
 
 include!(concat!(env!("OUT_DIR"), "/party.rs"));
+
+fn valid_roster(players: &[(String, u32)]) -> bool {
+    players.iter().enumerate().all(|(index, (id, number))| {
+        !id.is_empty()
+            && (1..=8).contains(number)
+            && !players[..index]
+                .iter()
+                .any(|(previous_id, previous_number)| previous_id == id || previous_number == number)
+    })
+}
+
+#[cfg(test)]
+mod contract_tests {
+    use super::*;
+    use crate::features::catalog;
+
+    fn roster(count: usize) -> Vec<(String, u32)> {
+        (1..=count)
+            .map(|number| (format!("player-{number}"), number as u32))
+            .collect()
+    }
+
+    #[test]
+    fn every_party_cartridge_enforces_roster_and_authoritative_round_boundaries() {
+        let now = 1_000_000;
+        for game in catalog::games() {
+            let id = game["id"].as_str().unwrap();
+            let party = game["modes"].as_array().unwrap().iter().any(|mode| mode == "party");
+            assert_eq!(PartyRound::duration(id).is_some(), party, "{id}");
+            if !party {
+                assert!(PartyRound::new(id, "round".into(), now, roster(1), 42).is_none());
+                continue;
+            }
+            let duration = PartyRound::duration(id).unwrap();
+            let min = game["minPlayers"].as_u64().unwrap() as usize;
+            let max = game["maxPlayers"].as_u64().unwrap() as usize;
+            for count in 0..=9 {
+                let players = roster(count);
+                let expected = (min..=max).contains(&count);
+                assert_eq!(PartyRound::eligible(count).contains(&id), expected, "{id}/{count}");
+                let round = PartyRound::new(id, "round".into(), now, players.clone(), 42);
+                assert_eq!(round.is_some(), expected, "{id}/{count}");
+                let Some(mut round) = round else {
+                    continue;
+                };
+                let start = round.view(now, None);
+                assert_eq!(round.game(), id);
+                assert_eq!(start.game, id);
+                assert_eq!(start.id, "round");
+                assert!(start.starts_at >= now && start.starts_at < start.ends_at);
+                assert_eq!(start.ends_at, now + duration, "{id} declared duration");
+                assert!(round.active(now));
+                assert!(!round.active(start.ends_at));
+                assert!(!round.input("stale-round", &players[0].0, 1, 0, start.starts_at));
+                assert!(!round.input("round", "not-admitted", 1, 0, start.starts_at));
+                assert!(!round.input("round", &players[0].0, 1, 0, start.ends_at));
+                let encoded = serde_json::to_value(&round).unwrap();
+                assert_eq!(encoded["game"], id);
+                let restored: PartyRound = serde_json::from_value(encoded.clone()).unwrap();
+                assert_eq!(serde_json::to_value(&restored).unwrap(), encoded);
+                for at in [now, start.starts_at, start.ends_at] {
+                    for viewer in std::iter::once(None).chain(players.iter().map(|(id, _)| Some(id.as_str()))) {
+                        let view = round.view(at, viewer);
+                        assert_eq!(view.game, id);
+                        assert_eq!(view.id, "round");
+                        assert_eq!(view.ends_at, start.ends_at);
+                        if let Some(next) = view.next_refresh_at {
+                            assert!(next > at && next <= start.ends_at, "{id} refresh boundary");
+                        }
+                        assert_eq!(
+                            serde_json::to_value(&view).unwrap(),
+                            serde_json::to_value(restored.view(at, viewer)).unwrap()
+                        );
+                    }
+                }
+                let mut scores: Vec<_> = round
+                    .view(start.ends_at, None)
+                    .scores
+                    .into_iter()
+                    .map(|score| (score.id, score.number))
+                    .collect();
+                scores.sort_by_key(|(_, number)| *number);
+                assert_eq!(scores, players, "{id} final authoritative roster");
+            }
+            let mut invalid = roster(max);
+            invalid[0].0.clear();
+            assert!(PartyRound::new(id, "round".into(), now, invalid, 42).is_none());
+            let mut invalid = roster(max);
+            invalid[0].1 = 0;
+            assert!(PartyRound::new(id, "round".into(), now, invalid, 42).is_none());
+            let mut invalid = roster(max);
+            invalid[1].0 = invalid[0].0.clone();
+            assert!(PartyRound::new(id, "round".into(), now, invalid, 42).is_none());
+            let mut invalid = roster(max);
+            invalid[1].1 = invalid[0].1;
+            assert!(PartyRound::new(id, "round".into(), now, invalid, 42).is_none());
+        }
+    }
+}

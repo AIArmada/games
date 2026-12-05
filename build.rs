@@ -63,6 +63,11 @@ fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
     for (id, path, _) in party {
         let module = id.replace('-', "_");
         writeln!(source, "#[path = {:?}] mod game_{module};", path.to_str().unwrap()).unwrap();
+        writeln!(
+            source,
+            "const _: () = assert!(game_{module}::TOTAL_DURATION_MS > 0 && game_{module}::TOTAL_DURATION_MS < super::MAX_ROOM_AGE * 1000);"
+        )
+        .unwrap();
     }
     source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\")] pub enum PartyRound {\n");
     for (index, (id, _, _)) in party.iter().enumerate() {
@@ -93,7 +98,7 @@ fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
         writeln!(source, "{id:?} => Some(game_{module}::TOTAL_DURATION_MS),").unwrap();
     }
     source.push_str("_ => None, }}\n");
-    source.push_str("pub fn new(game: &str, id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { match game {\n");
+    source.push_str("pub fn new(game: &str, id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { if !Self::eligible(players.len()).contains(&game) || !valid_roster(&players) { return None; } match game {\n");
     for (index, (id, _, _)) in party.iter().enumerate() {
         let module = id.replace('-', "_");
         writeln!(
