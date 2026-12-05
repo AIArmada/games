@@ -91,10 +91,7 @@ async fn delete(key: &str, stored: &Version) -> laravel::Result<bool> {
     Ok(changed == 1)
 }
 
-pub async fn change<T>(
-    key: &str,
-    apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>,
-) -> laravel::Result<T> {
+pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>) -> laravel::Result<T> {
     for attempt in 0..MAX_RETRIES {
         let mut stored = version(key).await?.ok_or_else(|| laravel::abort(404))?;
         let result = apply(&mut stored.room, now_ms())?;
