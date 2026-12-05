@@ -9,7 +9,7 @@ pub fn routes(route: &mut Router) {
 
     let private = MiddlewareGroup::new()
         .with(rooms::private_response)
-        .with(rooms::same_origin)
+        .with(rooms::room_boundary)
         .with(LimitBody::bytes(4_096))
         .with(LimitUploads::bytes(4_096));
 

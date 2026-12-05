@@ -36,9 +36,8 @@ async function requireFreePort(port) {
 
 function start(name, args = [], overrides = {}) {
     const log = openSync(join(output, 'recovery-' + name + '.log'), 'w');
-    let child;
     try {
-        child = spawn(resolve(executable), args, {
+        const child = spawn(resolve(executable), args, {
             env: {
                 ...process.env,
                 APP_ENV: 'local',
@@ -47,10 +46,14 @@ function start(name, args = [], overrides = {}) {
                 ROOM_REDIS_NAMESPACE: namespace,
                 CACHE_PREFIX: namespace,
                 CACHE_STORE: 'redis',
+                SESSION_DRIVER: 'memory',
+                BROADCAST_CONNECTION: 'reverb',
                 REVERB_HOST: '127.0.0.1',
                 REVERB_PORT: '8080',
                 REVERB_SERVER_HOST: '127.0.0.1',
                 REVERB_SERVER_PORT: '8080',
+                REVERB_APP_ALLOWED_ORIGINS: '127.0.0.1',
+                REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: 'none',
                 ...overrides,
             },
             stdio: ['ignore', log, log],
