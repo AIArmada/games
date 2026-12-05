@@ -145,6 +145,10 @@ jobs:
                   done
                   node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
+                  kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
+                  wait "$server" "$peer" "$reverb" 2>/dev/null || true
+                  trap - EXIT
+                  ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
 
             - name: Browser verification evidence
               if: always()

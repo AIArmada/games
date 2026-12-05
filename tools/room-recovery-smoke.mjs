@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { closeSync, openSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+const executable = process.env.ROOM_RECOVERY_EXECUTABLE;
+assert.ok(executable, 'Supply an already-built local server executable');
+assert.equal(process.env.APP_ENV, 'local', 'Recovery tests require an isolated local environment');
+assert.ok(process.env.REVERB_APP_KEY && process.env.REVERB_APP_SECRET);
+const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+const base = 'http://127.0.0.1:8000';
+const peer = 'http://127.0.0.1:8001';
+const reverbUrl = 'http://127.0.0.1:8080';
+const namespace = 'recovery-' + randomUUID();
+const modulePath = process.env.PLAYWRIGHT_MODULE;
+const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
+const children = new Set();
+const failures = [];
+const phases = {};
+await mkdir(output, { recursive: true });
+
+async function requireFreePort(port) {
+    const listener = createServer();
+    listener.listen(port, '127.0.0.1');
+    await once(listener, 'listening');
+    await new Promise((resolve, reject) => {
+        listener.close((error) => (error ? reject(error) : resolve()));
+    });
+}
+
+function start(name, args = [], overrides = {}) {
+    const log = openSync(join(output, 'recovery-' + name + '.log'), 'w');
+    try {
+        const child = spawn(resolve(executable), args, {
+            env: {
+                ...process.env,
+                APP_ENV: 'local',
+                APP_URL: base,
+                SERVER_PORT: '8000',
+                ROOM_REDIS_NAMESPACE: namespace,
+                CACHE_PREFIX: namespace,
+                CACHE_STORE: 'redis',
+                SESSION_DRIVER: 'memory',
+                BROADCAST_CONNECTION: 'reverb',
+                REVERB_HOST: '127.0.0.1',
+                REVERB_PORT: '8080',
+                REVERB_SERVER_HOST: '127.0.0.1',
+                REVERB_SERVER_PORT: '8080',
+                REVERB_APP_ALLOWED_ORIGINS: '127.0.0.1',
+                REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: 'none',
+                ...overrides,
+            },
+            stdio: ['ignore', log, log],
+        });
+        child.on('error', (error) => failures.push(error.message));
+        children.add(child);
+        return child;
+    } finally {
+        closeSync(log);
+    }
+}
+
+async function ready(child, url, anyStatus = false) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+        assert.ok(child.pid && child.exitCode === null && child.signalCode === null, 'Owned server exited: ' + url);
+        try {
+            const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+            if (anyStatus || response.ok) return;
+        } catch {
+            // A server may still be starting.
+        }
+        await delay(200);
+    }
+    assert.fail('Owned server did not become ready: ' + url);
+}
+
+async function crash(child) {
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit', { signal: AbortSignal.timeout(10000) });
+        assert.ok(child.kill('SIGKILL'));
+        await exited;
+    }
+    children.delete(child);
+}
+
+let browser;
+let page;
+let guest;
+try {
+    for (const port of [8000, 8001, 8080]) await requireFreePort(port);
+    let reverb = start('reverb-initial', ['reverb:start']);
+    let primary = start('primary-initial');
+    const secondary = start('peer', [], { SERVER_PORT: '8001' });
+    await Promise.all([ready(reverb, reverbUrl, true), ready(primary, base + '/up'), ready(secondary, peer + '/up')]);
+
+    browser = await chromium.launch();
+    const hostContext = await browser.newContext();
+    const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    page = await hostContext.newPage();
+    guest = await guestContext.newPage();
+    page.on('pageerror', (error) => failures.push(error.message));
+    guest.on('pageerror', (error) => failures.push(error.message));
+    await page.goto(base + '/party');
+    await page.getByRole('button', { name: 'Create a room' }).click();
+    await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    const roomCode = await page.getByTestId('party-code').textContent();
+    const selector = await page.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).channel);
+    const headers = { 'X-Party-Admission': selector, Accept: 'application/json' };
+    const path = '/api/rooms/' + roomCode;
+    await guest.goto(await page.getByLabel('Invite link').inputValue());
+    await guest.getByRole('button', { name: 'Request to join' }).click();
+    await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    await page.getByText(await guest.getByTestId('pairing-code').textContent(), { exact: true }).waitFor();
+
+    const outageAt = performance.now();
+    await crash(reverb);
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Connecting to live updates' }).waitFor();
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByText('Player 1', { exact: true }).waitFor({ timeout: 30000 });
+    const committed = await page.request.get(peer + path, { headers });
+    assert.equal(committed.status(), 200);
+    assert.equal((await committed.json()).players.length, 1);
+    phases.reverbOutageCommitMs = Math.round(performance.now() - outageAt);
+
+    const restartAt = performance.now();
+    reverb = start('reverb-restarted', ['reverb:start']);
+    await ready(reverb, reverbUrl, true);
+    await guest.getByRole('button', { name: 'Reconnect' }).click();
+    await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    await page.getByRole('button', { name: 'Reconnect' }).click();
+    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    phases.reverbReconnectMs = Math.round(performance.now() - restartAt);
+
+    const appOutageAt = performance.now();
+    await crash(primary);
+    const locked = await page.request.post(peer + path + '/lock', { headers });
+    assert.equal(locked.status(), 200);
+    assert.equal((await locked.json()).locked, true);
+    primary = start('primary-restarted');
+    await ready(primary, base + '/up');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+    await page.getByRole('button', { name: 'Unlock room' }).waitFor();
+    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    await guest.reload();
+    await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    phases.appCrashRecoveryMs = Math.round(performance.now() - appOutageAt);
+
+    await page.getByRole('button', { name: 'Close room' }).click();
+    await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+    assert.deepEqual(failures, []);
+    await writeFile(join(output, 'room-recovery.json'), JSON.stringify(phases, null, 2) + '\n');
+    console.log('Actual process-crash and reconnect smoke: ' + JSON.stringify(phases));
+} catch (error) {
+    if (page)
+        await page.screenshot({ path: join(output, 'recovery-host-failure.png'), fullPage: true }).catch(() => {});
+    if (guest)
+        await guest.screenshot({ path: join(output, 'recovery-guest-failure.png'), fullPage: true }).catch(() => {});
+    throw error;
+} finally {
+    if (browser) await browser.close();
+    await Promise.all([...children].map(crash));
+}

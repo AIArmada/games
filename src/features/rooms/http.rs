@@ -1,3 +1,4 @@
+use laravel::config::cache::StoreConfig;
 use laravel::http::{Next, middleware};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -24,8 +25,16 @@ fn matches_browser_header(request: &Request, name: &'static str, expected: &str)
 }
 
 #[middleware]
-pub async fn same_origin(request: Request, next: Next) -> laravel::Result<Response> {
+pub async fn room_boundary(request: Request, next: Next) -> laravel::Result<Response> {
     let config = laravel::config();
+    if config.app.env.as_str() != "testing"
+        && !matches!(
+            config.cache.stores.get(&config.cache.default),
+            Some(StoreConfig::Redis(_))
+        )
+    {
+        return Err(laravel::abort(503));
+    }
     if config.session.domain.is_some() {
         return Err(laravel::abort(503));
     }

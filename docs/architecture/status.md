@@ -8,7 +8,7 @@
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
 - Brain Battle third solo cartridge, ten randomized bilingual questions, Rust/WASM rules, answer feedback and replay. Combined CI passed at 2788221, merged into main 6005c5f.
 - Native Rust rule tests are discovered from manifests into a single integration target; HTTP route tests cover every catalog entry. Cartridge-owned Node WASM contract tests are wired into CI. Native discovery verified on d6af909e, PR #11 merged. Build/test/list commands accept a game ID for targeted agent work.
-- Chromium browser smoke journeys for all five solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
+- Chromium browser smoke journeys for all six solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy HttpOnly cookie credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses the framework's native Redis API with atomic creation and exact-value compare-and-replace/delete. Real Redis is required for rooms in every environment; generic framework cache remains configurable. Verified at 3d96c38, CI 47484686248; merged PR #17.
 - Browser host/player lobby, invitation link and locally generated QR code, tab-scoped public admission selectors and native Reverb/Echo admission notifications merged in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.
 - Fast Tap party round: host starts a three-second countdown and ten-second challenge; server computes scores from validated receipt times and per-player sequences using the same Rust rules as solo play. Phones send individual input commands, never scores. Room snapshots include a server clock and sorted scores.
@@ -23,11 +23,13 @@
 - G-04 merged in PR #8: Treasure Island solo 3D cartridge with Three.js 0.187.0, Rust/WASM authority, original procedural environment, keyboard/touch controls and pause/replay; combined CI 47397892686 passed. Physical device qualification remains.
 
 - EN-01 browser ownership gate merged in PR #10 after full CI 47401338602 passed. Static source checks complement the separate production private-asset scan; they are not a runtime sandbox.
-- Number Trail and the complete-source cartridge factory merged in PR #12; combined CI 47403683605 passed at 8ce1365, including native/WASM/browser and factory verification. Five solo games.
+- Number Trail and the complete-source cartridge factory merged in PR #12; combined CI 47403683605 passed at 8ce1365, including native/WASM/browser and factory verification. Five solo games at that revision.
 
 - M-01 pending-admission expiry merged in PR #13 at verified head 9cd86da (combined CI 47443167118). Browser-origin checks, body limits and CSP merged in PR #14 at 928d521; scoped rate budgets merged in PR #15 at 70470e6. HttpOnly cookie cutover merged in PR #16 at verified 002080d8 (CI 47483939314); atomic Redis authority merged PR #17 at 3d96c38 (CI 47484686248).
 
-- Skyline Sprint advanced solo 3D racing trial implemented on feature/skyline-sprint-3d. Original coastal skyway, three rivals, Rust/WASM fixed-step driving, boost gates and hazards, Three.js chase camera, bilingual touch/keyboard UI and replay. Full CI pending; no public deployment or physical-device certification.
+- Skyline Sprint advanced solo 3D racing trial merged in PR #19 at 37bf4e0c (CI 47486161032). Original coastal skyway, three rivals, Rust/WASM fixed-step driving, boost gates and hazards, Three.js chase camera, bilingual touch/keyboard UI and replay. Full CI passed, including real desktop/mobile Chromium; no public deployment or physical-device certification.
+
+- PR #18 passed the bounded eight-player scoring/replay and actual process-crash/reconnect tests at 4ec58e00 (CI 47486094533); combined CI with Skyline Sprint pending. Observed p95 17.01 ms and primary crash recovery 329 ms in CI, not production SLOs.
 
 ## Not implemented or certified
 

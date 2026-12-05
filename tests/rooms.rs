@@ -638,3 +638,23 @@ fn broad_cookie_domain() -> Application {
 async fn room_admissions_fail_closed_on_a_shared_cookie_domain(app: Application) {
     app.post("/api/rooms").await.assert_status(503);
 }
+
+fn local_memory_limiter() -> Application {
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("APP_ENV", "local"),
+            ("APP_DEBUG", "true"),
+            ("CACHE_STORE", "memory"),
+            ("SESSION_DRIVER", "memory"),
+            ("BROADCAST_CONNECTION", "discard"),
+            ("OTEL_SDK_DISABLED", "true"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = local_memory_limiter)]
+async fn room_runtime_requires_shared_redis_limits_without_affecting_catalog(app: Application) {
+    app.post("/api/rooms").await.assert_status(503);
+    app.get("/api/games").await.assert_ok();
+}
