@@ -741,7 +741,10 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
     let joined = app.post(format!("{path}/members")).await;
     let guest = AdmissionAuth::from(&joined);
     let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
-    app.post(format!("{path}/members/{id}/approval")).party(&host).await.assert_ok();
+    app.post(format!("{path}/members/{id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
     let pending = app.post(format!("{path}/members")).await;
     let other = AdmissionAuth::from(&pending);
     let other_id = pending.json()["room"]["own_id"].as_str().unwrap().to_owned();
@@ -750,36 +753,71 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
     app.post(&start).party(&guest).await.assert_not_found();
     app.post(format!("{playlist}/4")).party(&host).await.assert_status(409);
     let response = app.post(&start).party(&host).await;
-    response.assert_ok().assert_json_path("playlist.current", 1).assert_json_path("playlist.completed", 0);
+    response
+        .assert_ok()
+        .assert_json_path("playlist.current", 1)
+        .assert_json_path("playlist.completed", 0);
     let body = response.json();
     let first = body["round"]["id"].as_str().unwrap().to_owned();
     let first_end = body["round"]["ends_at"].as_i64().unwrap();
     let now = body["server_now_ms"].as_i64().unwrap();
-    app.get(&path).party(&guest).await.assert_ok().assert_json_path("round.id", first.as_str());
+    app.get(&path)
+        .party(&guest)
+        .await
+        .assert_ok()
+        .assert_json_path("round.id", first.as_str());
     let pending_view = app.get(&path).party(&other).await;
     pending_view.assert_ok();
     assert!(pending_view.json()["playlist"].is_null());
     assert!(pending_view.json()["round"].is_null());
-    app.post(format!("{path}/members/{other_id}/approval")).party(&host).await.assert_status(409);
+    app.post(format!("{path}/members/{other_id}/approval"))
+        .party(&host)
+        .await
+        .assert_status(409);
     app.post(format!("{path}/members")).await.assert_status(409);
-    app.post(format!("{path}/rounds/fast-tap")).party(&host).await.assert_status(409);
+    app.post(format!("{path}/rounds/fast-tap"))
+        .party(&host)
+        .await
+        .assert_status(409);
     app.delete(&playlist).party(&guest).await.assert_not_found();
 
     app.travel((first_end - now).milliseconds());
     let between = app.get(&path).party(&host).await;
-    between.assert_ok().assert_json_path("playlist.completed", 1).assert_json_path("round.id", first.as_str());
+    between
+        .assert_ok()
+        .assert_json_path("playlist.completed", 1)
+        .assert_json_path("round.id", first.as_str());
     assert_eq!(between.json()["round"]["next_refresh_at"], first_end + 5_000);
     app.travel(5.seconds());
     let next = app.get(&path).party(&guest).await;
     next.assert_ok().assert_json_path("playlist.current", 2);
     let second = next.json()["round"]["id"].as_str().unwrap().to_owned();
     assert_ne!(first, second);
-    app.post(format!("{path}/rounds/{first}/inputs/1/0")).party(&guest).await.assert_status(409);
+    app.post(format!("{path}/rounds/{first}/inputs/1/0"))
+        .party(&guest)
+        .await
+        .assert_status(409);
     let stopped = app.delete(&playlist).party(&host).await;
-    stopped.assert_ok().assert_json_path("playlist.cancelled", true).assert_json_path("playlist.completed", 1);
+    stopped
+        .assert_ok()
+        .assert_json_path("playlist.cancelled", true)
+        .assert_json_path("playlist.completed", 1);
     assert!(stopped.json()["round"].is_null());
-    app.get(&path).party(&guest).await.assert_ok().assert_json_path("playlist.finished", true);
-    app.post(format!("{path}/members/{other_id}/approval")).party(&host).await.assert_ok();
-    app.post(format!("{path}/rounds/{second}/inputs/1/0")).party(&guest).await.assert_status(409);
-    app.post(format!("{path}/rounds/fast-tap")).party(&host).await.assert_ok();
+    app.get(&path)
+        .party(&guest)
+        .await
+        .assert_ok()
+        .assert_json_path("playlist.finished", true);
+    app.post(format!("{path}/members/{other_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+    app.post(format!("{path}/rounds/{second}/inputs/1/0"))
+        .party(&guest)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/rounds/fast-tap"))
+        .party(&host)
+        .await
+        .assert_ok();
 }

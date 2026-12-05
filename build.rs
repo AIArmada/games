@@ -74,7 +74,9 @@ fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
     for (id, _, (min, max)) in party {
         writeln!(source, "({id:?}, {min}usize, {max}usize),").unwrap();
     }
-    source.push_str("].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n");
+    source.push_str(
+        "].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n",
+    );
     source.push_str("pub fn game(&self) -> &'static str { match self {\n");
     for (index, (id, _, _)) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(_) => {id:?},").unwrap();

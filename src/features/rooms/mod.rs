@@ -1,6 +1,6 @@
 mod credential;
-pub mod http;
 mod director;
+pub mod http;
 mod limits;
 mod realtime;
 mod rounds;

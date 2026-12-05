@@ -308,7 +308,13 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                         {copied ? copy.copied : copy.copy}
                                     </button>
                                     <p>{copy.private}</p>
-                                    <p>{room.playlist && !room.playlist.finished ? copy.playlistAdmission : room.locked ? copy.locked : copy.available}</p>
+                                    <p>
+                                        {room.playlist && !room.playlist.finished
+                                            ? copy.playlistAdmission
+                                            : room.locked
+                                              ? copy.locked
+                                              : copy.available}
+                                    </p>
                                     <button
                                         type="button"
                                         className={secondary}

@@ -140,7 +140,8 @@ impl Playlist {
     }
 
     fn end(&self) -> i64 {
-        self.cancelled_at.unwrap_or(self.rounds.last().expect("nonempty playlist").ends_at)
+        self.cancelled_at
+            .unwrap_or(self.rounds.last().expect("nonempty playlist").ends_at)
     }
 
     fn active(&self, now: i64) -> bool {

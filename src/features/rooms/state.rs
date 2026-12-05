@@ -293,7 +293,9 @@ impl Room {
             return Err(());
         }
 
-        self.session = Some(Session::Single(PartyRound::new(game, id, now, players, seed).ok_or(())?));
+        self.session = Some(Session::Single(
+            PartyRound::new(game, id, now, players, seed).ok_or(())?,
+        ));
         self.revision += 1;
         Ok(())
     }
@@ -302,8 +304,8 @@ impl Room {
         if self.session_active(now) {
             return Err(());
         }
-        let playlist = Playlist::new(minutes, id, now, self.expires_at * 1_000, self.approved_players(), seed)
-            .ok_or(())?;
+        let playlist =
+            Playlist::new(minutes, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
         self.session = Some(Session::Playlist(playlist));
         self.revision += 1;
         Ok(())
