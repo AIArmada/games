@@ -47,9 +47,12 @@ struct Text {
 fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && value
-            .split('-')
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()))
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
 }
 
 impl ContentPack {
@@ -65,9 +68,10 @@ impl ContentPack {
                     && [&question.en, &question.ms].into_iter().all(|text| {
                         !text.question.trim().is_empty()
                             && text.question.chars().count() <= 240
-                            && text.options.iter().all(|option| {
-                                !option.trim().is_empty() && option.chars().count() <= 100
-                            })
+                            && text
+                                .options
+                                .iter()
+                                .all(|option| !option.trim().is_empty() && option.chars().count() <= 100)
                             && text.options.iter().collect::<std::collections::HashSet<_>>().len() == 4
                     })
             })
@@ -77,7 +81,8 @@ impl ContentPack {
 fn bank() -> &'static ContentPack {
     static BANK: std::sync::OnceLock<ContentPack> = std::sync::OnceLock::new();
     BANK.get_or_init(|| {
-        let pack: ContentPack = serde_json::from_str(include_str!("party-questions.json")).expect("valid party questions");
+        let pack: ContentPack =
+            serde_json::from_str(include_str!("party-questions.json")).expect("valid party questions");
         assert!(pack.valid(), "invalid party content pack");
         pack
     })
@@ -249,7 +254,10 @@ mod tests {
         assert!(original.get("correct").is_none());
         assert!(original.get("questions").is_none());
         assert!(restored.input("pinned", "a", 1, correct, 3_000));
-        assert_eq!(restored.view("brain-battle", TOTAL_DURATION_MS, None).scores[0].score, 1);
+        assert_eq!(
+            restored.view("brain-battle", TOTAL_DURATION_MS, None).scores[0].score,
+            1
+        );
         let next = PartyRound::from_pack("next".into(), 0, vec![("a".into(), 1)], 42, &pack);
         assert_eq!(next.view("brain-battle", 3_000, None).data["pack"]["version"], 2);
     }
@@ -275,7 +283,12 @@ mod tests {
         assert!(bank().valid());
         let mut round = PartyRound::new("quiz".into(), 0, vec![("a".into(), 1), ("b".into(), 2)], 42);
         assert_eq!(
-            round.questions.iter().map(|question| &question.id).collect::<std::collections::HashSet<_>>().len(),
+            round
+                .questions
+                .iter()
+                .map(|question| &question.id)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
             QUESTIONS
         );
         let correct = round.options[0]
