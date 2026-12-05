@@ -1,9 +1,12 @@
 use laravel::cookie::{Cookie, SameSite};
 use laravel::prelude::*;
 
-use super::state::{Role, Room};
+use super::{now_ms, state::{Role, Room}, storage};
+use std::collections::BTreeSet;
 
 const HEADER: &str = "x-party-admission";
+const MAX_ACTIVE: usize = 8;
+const MAX_PRESENTED: usize = 32;
 
 pub struct Credential {
     channel: String,
@@ -36,6 +39,75 @@ impl Credential {
     }
 }
 
+pub struct Budget {
+    stale: Vec<String>,
+    active: usize,
+    secure: bool,
+}
+
+impl Budget {
+    pub async fn inspect(request: &Request) -> laravel::Result<Self> {
+        let secure = request.is_secure();
+        let mut channels = BTreeSet::new();
+        for header in request.headers().get_all("cookie").iter() {
+            let header = header.to_str().map_err(|_| laravel::abort(400))?;
+            for pair in header.split(';') {
+                let Some((name, _)) = pair.trim().split_once('=') else {
+                    continue;
+                };
+                let Some(channel) = name.strip_prefix(prefix(secure)) else {
+                    continue;
+                };
+                if !valid_channel(channel) {
+                    continue;
+                }
+                if !channels.insert(channel.to_owned()) {
+                    return Err(laravel::abort(400));
+                }
+                if channels.len() > MAX_PRESENTED {
+                    return Err(laravel::abort(431));
+                }
+            }
+        }
+
+        let mut budget = Self {
+            stale: Vec::new(),
+            active: 0,
+            secure,
+        };
+        for channel in channels {
+            let credential = request.cookie(&cookie_name(&channel, secure)).map(|token| Credential {
+                channel: channel.clone(),
+                token,
+            });
+            let code = &channel[6..10];
+            let live = if let Some(credential) = credential {
+                storage::read(&storage::key(code)?)
+                    .await?
+                    .is_some_and(|room| credential.role(&room, now_ms()).is_some())
+            } else {
+                false
+            };
+            if live {
+                budget.active += 1;
+            } else {
+                budget.stale.push(channel);
+            }
+        }
+        Ok(budget)
+    }
+
+    pub fn full(&self) -> bool {
+        self.active >= MAX_ACTIVE
+    }
+
+    pub fn clean(self, response: Response) -> Response {
+        self.stale.into_iter().fold(response, |response, channel| {
+            response.without_cookie(cookie(&channel, "", self.secure))
+        })
+    }
+}
+
 pub fn cookie(channel: &str, token: &str, secure: bool) -> Cookie {
     Cookie::new(cookie_name(channel, secure), token)
         .path("/")
@@ -44,9 +116,12 @@ pub fn cookie(channel: &str, token: &str, secure: bool) -> Cookie {
         .secure(secure)
 }
 
+fn prefix(secure: bool) -> &'static str {
+    if secure { "__Host-party-" } else { "party-" }
+}
+
 fn cookie_name(channel: &str, secure: bool) -> String {
-    let prefix = if secure { "__Host-party-" } else { "party-" };
-    format!("{prefix}{channel}")
+    format!("{}{channel}", prefix(secure))
 }
 
 fn valid_uuid(value: &str) -> bool {

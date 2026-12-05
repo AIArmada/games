@@ -191,7 +191,17 @@ export default function Index({ games }: { games: GameManifest[] }) {
 
     const inviteUrl = room && typeof window !== 'undefined' ? window.location.origin + '/party?code=' + room.code : '';
     const errorMessage =
-        error === 404 ? copy.lost : error === 409 ? copy.conflict : error === 429 ? copy.rate : copy.error;
+        error === 404
+            ? copy.lost
+            : error === 409
+              ? copy.conflict
+              : error === 422
+                ? copy.admissionLimit
+                : error === 429
+                  ? copy.rate
+                  : error === 431
+                    ? copy.headerLimit
+                    : copy.error;
 
     return (
         <PortalLayout locale={locale} onLocaleChange={setLocale}>
