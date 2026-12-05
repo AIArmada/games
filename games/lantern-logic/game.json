@@ -1,0 +1,22 @@
+{
+    "id": "lantern-logic",
+    "version": "0.1.0",
+    "modes": ["solo"],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "renderer": "dom",
+    "inputs": ["pointer", "keyboard", "touch"],
+    "translations": {
+        "en": {
+            "title": "Lantern Logic",
+            "description": "Turn off every lantern by finding the right pattern of moves.",
+            "category": "Puzzle"
+        },
+        "ms": {
+            "title": "Logik Tanglung",
+            "description": "Padamkan semua tanglung dengan mencari turutan langkah yang tepat.",
+            "category": "Teka-teki"
+        }
+    },
+    "runtime": "rust-wasm"
+}

@@ -69,3 +69,23 @@ await test('only approved platform adapters may discover public cartridge entryp
         1,
     );
 });
+
+await test('rejects alternate import forms and private directory aliases', () => {
+    for (const source of [
+        "import x from './server';",
+        "import x from './party-questions';",
+        "import x from './party.test';",
+        "import x from '/@fs/work/games/fast-tap/Game.tsx';",
+        "import x from 'file:///work/games/fast-tap/Game.tsx';",
+        "import x from '/@id/private-module';",
+        "import x = require('../fast-tap/wasm');",
+        "import.meta['glob']('./**/*.json');",
+    ]) {
+        assert.equal(violations(game, source).length, 1, source);
+    }
+    assert.deepEqual(violations(game, "import x from './party-controls.ts';"), []);
+    assert.equal(
+        violations('resources/js/app.tsx', "import x from '/@fs/work/games/brain-battle/party-questions.json';").length,
+        1,
+    );
+});

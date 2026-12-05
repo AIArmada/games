@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
 
 export function verifyNativeCoverage(output, games) {
-    const passed = output
-        .replace(/\x1b\[[0-9;]*m/g, '')
+    const passed = stripVTControlCharacters(output)
         .split(/\r?\n/)
         .flatMap((line) => {
             const match = /^test (\S+) \.\.\. ok$/.exec(line.trim());
