@@ -301,6 +301,22 @@ try {
         }
 
         for (const game of partyGames) {
+            if (guests.length < game.manifest.minPlayers) {
+                const start = page.getByRole('button', {
+                    name: 'Start ' + game.manifest.translations.en.title,
+                    exact: true,
+                });
+                await start.waitFor();
+                assert.equal(await start.isDisabled(), true, 'Insufficient roster must disable the game');
+                const channel = await page.evaluate(
+                    () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+                );
+                const rejected = await page.request.post(
+                    base + '/api/rooms/' + roomCode + '/rounds/' + game.manifest.id,
+                    { headers: { 'X-Party-Admission': channel, Accept: 'application/json' } },
+                );
+                assert.equal(rejected.status(), 409);
+            }
             await expandRoster(game.manifest.minPlayers);
             const verify = await startGame(game);
             await verify({ page, guest, guests: [...guests], output });

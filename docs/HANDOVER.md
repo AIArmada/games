@@ -194,3 +194,7 @@ PR #38 isolated cartridge CI 47506336565 passed at 30b2cc96, merged main bad03d0
 PR #45 full CI 47507510489 passed at 277717ef; integrated with main b5c7c4f2 after #42/#44 merged. Combined verification pending.
 
 Integration: #43/#45/#47/#48/#49 reconciled on main bf729711 (#46 verified CI 47508199959). Combined revision is the release candidate for all outstanding platform gates; do not merge component branches separately. #45 had passed full CI 47507510489 at 277717ef. Combined verification pending.
+
+## Consolidated platform qualification
+
+Integration #45 incorporates #43/#47/#48/#49 and merged #46 without separately rebasing shared files. Added temporary real party-only fixture (exact two approved guests; no solo files) to the Rust/browser CI job, authoritative ineligible roster rejection before host start, and a completed-round score projection used by actual playlist scoring. No additional persistent game entries or account tracking. Full combined CI pending. D-01 database/account work remains blocked by ownership/retention and privacy review; staging/physical devices still require approved infrastructure and human/device access.

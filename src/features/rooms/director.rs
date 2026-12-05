@@ -235,8 +235,10 @@ impl Playlist {
             .collect();
         let mut count = 0;
         for round in completed {
+            let Some(result) = round.round.completed_result(cutoff) else {
+                continue;
+            };
             count += 1;
-            let result = round.round.view(round.ends_at, None);
             for score in &mut scores {
                 if let Some(entry) = result.scores.iter().find(|entry| entry.id == score.id)
                     && entry.score > 0

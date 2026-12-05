@@ -58,6 +58,9 @@ jobs:
               with:
                   components: rustfmt, clippy
 
+            - name: Prepare temporary party-only verification cartridge
+              run: node tools/create-party-verification-fixture.mjs
+
             - name: Check formatting
               run: |
                   cargo fmt --check
@@ -126,7 +129,10 @@ jobs:
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
+                  npm run games:boundaries
+                  npm run types:check
                   npm run build
+                  node tools/asset-budget.mjs
                   node tools/verify-party-assets.mjs
                   cp .env.example .env
                   cargo run --locked -- key:generate
@@ -165,6 +171,10 @@ jobs:
                   wait "$server" "$peer" "$reverb" 2>/dev/null || true
                   trap - EXIT
                   ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
+
+            - name: Remove temporary party-only verification cartridge
+              if: always()
+              run: rm -rf games/verification-party-fixture
 
             - name: Build and verify portable game trial
               env:

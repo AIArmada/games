@@ -22,6 +22,48 @@ pub struct Score {
 
 include!(concat!(env!("OUT_DIR"), "/party.rs"));
 
+#[derive(Serialize)]
+pub(super) struct CompletedRound {
+    pub game: &'static str,
+    pub id: String,
+    pub ends_at: i64,
+    pub scores: Vec<CompletedScore>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CompletedScore {
+    pub id: String,
+    pub number: u32,
+    pub score: u32,
+}
+
+impl PartyRound {
+    pub(super) fn completed_result(&self, cutoff: i64) -> Option<CompletedRound> {
+        if self.active(cutoff) {
+            return None;
+        }
+        let view = self.view(cutoff, None);
+        if cutoff < view.ends_at {
+            return None;
+        }
+        let final_view = self.view(view.ends_at, None);
+        Some(CompletedRound {
+            game: final_view.game,
+            id: final_view.id,
+            ends_at: final_view.ends_at,
+            scores: final_view
+                .scores
+                .into_iter()
+                .map(|score| CompletedScore {
+                    id: score.id,
+                    number: score.number,
+                    score: score.score,
+                })
+                .collect(),
+        })
+    }
+}
+
 fn valid_roster(players: &[(String, u32)]) -> bool {
     players.iter().enumerate().all(|(index, (id, number))| {
         !id.is_empty()
@@ -96,8 +138,26 @@ mod contract_tests {
                         );
                     }
                 }
-                let mut scores: Vec<_> = round
-                    .view(start.ends_at, None)
+                assert!(round.completed_result(start.ends_at - 1).is_none());
+                let final_result = round.completed_result(start.ends_at).unwrap();
+                let result_json = serde_json::to_value(&final_result).unwrap();
+                assert_eq!(result_json["game"], id);
+                assert_eq!(result_json["id"], "round");
+                assert_eq!(result_json["ends_at"], start.ends_at);
+                assert!(result_json.get("data").is_none());
+                assert!(result_json.get("next_refresh_at").is_none());
+                assert!(
+                    result_json["scores"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .all(|score| score.get("sequence").is_none())
+                );
+                assert_eq!(
+                    serde_json::to_value(restored.completed_result(start.ends_at + 1000).unwrap()).unwrap(),
+                    result_json
+                );
+                let mut scores: Vec<_> = final_result
                     .scores
                     .into_iter()
                     .map(|score| (score.id, score.number))
