@@ -172,7 +172,7 @@ try {
         } else if (snapshotAttempts === 2) {
             await route.fulfill({
                 status: 429,
-                headers: { 'retry-after': '2' },
+                headers: { 'retry-after': '3' },
                 contentType: 'application/json',
                 body: '{}',
             });
@@ -186,7 +186,7 @@ try {
     await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     assert.equal(snapshotAttempts, 3);
     assert.ok(attemptedAt[1] - attemptedAt[0] >= 950);
-    assert.ok(attemptedAt[2] - attemptedAt[1] >= 1950);
+    assert.ok(attemptedAt[2] - attemptedAt[1] >= 2950);
     await delay(2600);
     assert.equal(snapshotAttempts, 3, 'Successful recovery must not turn into polling');
     await guest.unroute(snapshotUrl);

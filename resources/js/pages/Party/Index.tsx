@@ -68,6 +68,10 @@ export default function Index({ games }: { games: GameManifest[] }) {
 
         function invalidate() {
             if (!active() || performance.now() < blockedUntil) return;
+            if (blockedUntil > 0) {
+                blockedUntil = 0;
+                failures = 0;
+            }
             pending = true;
             if (running || timer !== undefined) return;
             schedule(500);
@@ -114,6 +118,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
             }
         }
 
+        function visible() {
+            if (!document.hidden) invalidate();
+        }
+
+        document.addEventListener('visibilitychange', visible);
         invalidateRef.current = invalidate;
         const unsubscribe = subscribe(credentials, invalidate, (value) => {
             if (active()) setConnected(value);
@@ -121,6 +130,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         void refresh();
         return () => {
             controller.abort();
+            document.removeEventListener('visibilitychange', visible);
             invalidateRef.current = null;
             unsubscribe();
             window.clearTimeout(timer);

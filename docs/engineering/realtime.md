@@ -15,3 +15,5 @@ M-02 exercises the actual eight-player Fast Tap round across two application pro
 ## Bounded browser snapshot recovery
 
 Snapshot GETs retry transient network/timeout, 408, 429 and 5xx failures with four attempts after 1/2/4/8 seconds, respecting finite Retry-After delays up to 30 seconds. Exhaustion or nonretryable failure suppresses automatic invalidations for at least 30 seconds (longer Retry-After respected); manual reconnect starts a new budget. No recurring healthy polling. Each HTTP request has a 10-second timeout and snapshot cancellation is tied to the active admission generation. 404 removes the local selector immediately. Ambiguous command failures and conflicts reconcile by authenticated GET, never replay a mutation. The recovery harness injects actual intercepted 503/429 responses and drops a successfully committed unlock response to verify read recovery and no duplicate command. This is not Redis failover evidence. Full CI pending.
+
+Returning to a visible party tab requests a coalesced snapshot to reconcile events missed while hidden. A new invalidation after the cooldown receives a fresh bounded retry budget. No interval polling is added.
