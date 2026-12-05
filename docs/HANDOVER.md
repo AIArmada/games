@@ -140,3 +140,7 @@ Branch test/redis-connectivity-recovery stacked on accessibility PR #32 at 51cec
 ## M-01 Unambiguous selected admission cookies
 
 PR #34 rejects duplicate occurrences of the selected cookie before native parsing for protected room operations and private channel authorization. Initial CI 47498975399 flagged one needless borrow in the regression test; corrected at c020647b. Synchronized with main after #32 and #33; combined CI required.
+
+## M-02 Sustained multiplayer qualification
+
+Branch test/sustained-playlist-load stacked on PR #34 at eb51d100. Extend existing real two-server harness with opt-in six-room, 24-player, 16-round natural completion workload (3,072 scored inputs). Default three-room cancellation coverage unchanged; manual CI dispatch profile selects sustained. Verify each round and final authoritative state across nodes; capture latency and elapsed time in separate artifact. No runtime dependencies or framework API changes. Full CI and actual sustained run pending.

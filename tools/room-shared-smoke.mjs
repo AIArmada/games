@@ -192,9 +192,10 @@ try {
 async function multiRoomPlaylists() {
     const rooms = [];
     const latencies = [];
-    const roomCount = 3;
-    const playersPerRoom = 3;
-    const rounds = 3;
+    const sustained = process.env.ROOM_LOAD_PROFILE === 'sustained';
+    const roomCount = sustained ? 6 : 3;
+    const playersPerRoom = sustained ? 4 : 3;
+    const rounds = sustained ? 16 : 3;
     const taps = 8;
     const startedAt = performance.now();
 
@@ -290,11 +291,20 @@ async function multiRoomPlaylists() {
                         room.snapshot = await request(primary, room.path, 'GET', room.host.auth);
                         assert.equal(room.snapshot.playlist.completed, rounds);
                         assert.ok(room.snapshot.playlist.scores.every((score) => score.points === rounds));
-                        const stopped = await request(peer, room.path + '/playlist', 'DELETE', room.host.auth);
-                        assert.equal(stopped.playlist.cancelled, true);
-                        assert.equal(stopped.playlist.completed, rounds);
-                        assert.deepEqual(stopped.playlist.scores, room.snapshot.playlist.scores);
-                        assert.equal(stopped.round, null);
+                        if (sustained) {
+                            assert.equal(room.snapshot.playlist.finished, true);
+                            assert.equal(room.snapshot.playlist.cancelled, false);
+                            assert.equal(room.snapshot.playlist.next_round_at, null);
+                            await request(peer, input + (taps + 1) + '/0', 'POST', room.guests[0].auth, 409);
+                            const final = await request(peer, room.path, 'GET', room.host.auth);
+                            assert.deepEqual(final.playlist, room.snapshot.playlist);
+                        } else {
+                            const stopped = await request(peer, room.path + '/playlist', 'DELETE', room.host.auth);
+                            assert.equal(stopped.playlist.cancelled, true);
+                            assert.equal(stopped.playlist.completed, rounds);
+                            assert.deepEqual(stopped.playlist.scores, room.snapshot.playlist.scores);
+                            assert.equal(stopped.round, null);
+                        }
                     }
                 }),
             );
@@ -304,7 +314,9 @@ async function multiRoomPlaylists() {
         assert.equal(samples.length, roomCount * playersPerRoom * rounds * taps);
         const percentile = (fraction) => Math.round(samples[Math.ceil(fraction * samples.length) - 1] * 100) / 100;
         const metrics = {
-            workload: 'three concurrent 16-round Fast Tap playlists, three played rounds per room, two app processes',
+            workload: 'Concurrent Fast Tap playlists across two app processes',
+            profile: sustained ? 'sustained' : 'smoke',
+            naturalCompletion: sustained,
             rooms: roomCount,
             players: roomCount * playersPerRoom,
             plannedRoundsPerRoom: 16,
@@ -320,7 +332,7 @@ async function multiRoomPlaylists() {
         };
         const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
         await mkdir(output, { recursive: true });
-        await writeFile(join(output, 'room-multiload.json'), JSON.stringify(metrics, null, 2) + '\n');
+        await writeFile(join(output, sustained ? 'room-sustained.json' : 'room-multiload.json'), JSON.stringify(metrics, null, 2) + '\n');
         console.log('Concurrent playlist load passed: ' + JSON.stringify(metrics));
     } finally {
         await Promise.allSettled(rooms.map((room) => request(primary, room.path, 'DELETE', room.host.auth)));
