@@ -3,8 +3,8 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::{self as rooms, Admission, HostAction};
 use super::credential::{self, Credential};
+use super::{self as rooms, Admission, HostAction};
 
 #[middleware]
 pub async fn private_response(request: Request, next: Next) -> Response {
@@ -115,7 +115,9 @@ pub async fn input(
     request: Request,
 ) -> laravel::Result<Json<Value>> {
     let credential = Credential::from_request(&request).ok_or_else(|| laravel::abort(404))?;
-    Ok(Json(json!(rooms::input(&code, &credential, &id, sequence, value).await?)))
+    Ok(Json(json!(
+        rooms::input(&code, &credential, &id, sequence, value).await?
+    )))
 }
 
 pub async fn leave(Params(code): Params<String>, request: Request) -> laravel::Result<Response> {

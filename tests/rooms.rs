@@ -15,11 +15,7 @@ impl AdmissionAuth {
         let name = format!("party-{channel}");
         let secret = response.cookie(&name).expect("admission cookie");
         assert_eq!(secret.len(), 48);
-        Self {
-            channel,
-            name,
-            secret,
-        }
+        Self { channel, name, secret }
     }
 }
 
@@ -575,10 +571,7 @@ async fn cookie_authority_requires_exact_selector_and_cannot_fall_back_to_bearer
     let guest = AdmissionAuth::from(&joined);
 
     app.get(&path).token(&host.secret).await.assert_not_found();
-    app.get(&path)
-        .cookie(&host.name, &host.secret)
-        .await
-        .assert_not_found();
+    app.get(&path).cookie(&host.name, &host.secret).await.assert_not_found();
     app.get(&path)
         .header("x-party-admission", &guest.channel)
         .cookie(&guest.name, &host.secret)
@@ -636,7 +629,9 @@ async fn https_admission_cookies_use_secure_host_prefix(app: Application) {
 }
 
 fn broad_cookie_domain() -> Application {
-    app::testing::configure().with_env("SESSION_DOMAIN", "example.com").create()
+    app::testing::configure()
+        .with_env("SESSION_DOMAIN", "example.com")
+        .create()
 }
 
 #[laravel::test(app = broad_cookie_domain)]

@@ -155,7 +155,9 @@ try {
             headers: { Accept: 'application/json' },
         });
         assert.equal(noToken.status(), 404);
-        const guestChannel = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).channel);
+        const guestChannel = await guest.evaluate(
+            () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+        );
         const unauthorized = await guest.request.delete(base + '/api/rooms/' + roomCode, {
             headers: { 'X-Party-Admission': guestChannel, Accept: 'application/json' },
         });
