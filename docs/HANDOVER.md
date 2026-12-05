@@ -182,3 +182,23 @@ Initial party-only CI 47505005406 passed factory, WASM and TypeScript checks; bo
 Synchronized #41 with #40 at c9786a84, preserving actual two-guest browser regression and party-only scoped routing. Dual-mode scoped browser verification now runs both modes. Generated server party module names are stable slug-based names, while serialized game tags are unchanged. Added `npm run games:verify -- <slug>` for native, applicable WASM and real scoped browser tests against a running freshly built server. Full CI remains mandatory. No game files changed; combined CI pending.
 
 PR #44 integrated lifecycle instrumentation with current main 63120ef5, corrected frontend formatting and added shared explicit reload recovery for missing/lazy-failed/render-failed cartridges. Actual browser fixture blocks the built Fast Tap JS chunk, restores network then clicks localized reload and verifies playable UI. No production instrumentation or game file edits. Full CI pending; party chunk failure separately unverified. PR #43 initial native coverage gate ran before browser stage; corrected frontend formatter hunks.
+
+## EN-02 Native test execution gate and asset budget integration
+
+PR #40 CI 47505377719 passed at c9786a84, merged a530294d. PR #41 CI 47505705884 passed at 2775057c, merged 63120ef5; actual party-only cartridge consumer remains pending. PR #43 initial frontend CI 47506010167 passed asset budget: shell 121889 gzip bytes; maximum incremental solo 172633 (Skyline Sprint), all nine mode entries below 5242880. Synchronized with current platform and added explicit native test execution gate (zero tests is not success) to both full CI and scoped verifier, using actual libtest output from stable slug-based modules. No individual game changes. Combined CI pending.
+
+## M-03 Shared authoritative round contract
+
+PR #38 isolated cartridge CI 47506336565 passed at 30b2cc96, merged main bad03d0f; combined main CI and physical playtest pending. Platform PR validates roster at generated constructor and compile-time positive duration below room lifetime. Catalog-driven contract test covers all party modes and roster counts 0–9, duplicate/invalid roster, identity, deadlines, stale/unauthorized input, serialization roundtrip, per-view refresh boundaries and exact final roster score ownership. No individual game files changed. Full CI pending.
+
+PR #45 full CI 47507510489 passed at 277717ef; integrated with main b5c7c4f2 after #42/#44 merged. Combined verification pending.
+
+Integration: #43/#45/#47/#48/#49 reconciled on main bf729711 (#46 verified CI 47508199959). Combined revision is the release candidate for all outstanding platform gates; do not merge component branches separately. #45 had passed full CI 47507510489 at 277717ef. Combined verification pending.
+
+## Consolidated platform qualification
+
+Integration #45 incorporates #43/#47/#48/#49 and merged #46 without separately rebasing shared files. Added temporary real party-only fixture (exact two approved guests; no solo files) to the Rust/browser CI job, authoritative ineligible roster rejection before host start, and a completed-round score projection used by actual playlist scoring. No additional persistent game entries or account tracking. Full combined CI pending. D-01 database/account work remains blocked by ownership/retention and privacy review; staging/physical devices still require approved infrastructure and human/device access.
+
+O-01: added executable read-only release preflight for HTTPS, locked catalog and asset identity, MIME, CSP and denied room access, with negative tests and actual loopback CI integration. Issue #24 remains blocked on approved hostname/provider and access. Corrected fixture journey formatter hunk from 47509549613. Combined CI pending.
+
+CI 47509834155 at b4070834: Rust formatting, Clippy, native suites (78 passed across nonempty suites), native coverage, production asset gate (max incremental 172909 gzip bytes), release preflight (14 routes, 40 assets), eight solo browser journeys and capability gate passed. Browser suite failed on ambiguous Private party link due to party-only catalog card; fixed exact accessible name and roster shrink handling. Frontend failed only release-preflight formatting; applied exact suggested hunk. Combined full CI still pending.

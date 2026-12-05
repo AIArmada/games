@@ -11,6 +11,7 @@ await test('allows own browser files, dependencies and the public platform contr
             `import React from 'react';
             import type { GameProps } from '../../resources/js/features/games/contracts';
             import { loadWasm } from '@/features/games/loadWasm';
+            import { createHeldInput } from '@/features/games/held-input';
             import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
             import questions from './questions.json';
             import url from './rules.wasm?url';

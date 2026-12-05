@@ -64,7 +64,11 @@ pub async fn page() -> Page {
                 .is_some_and(|modes| modes.iter().any(|mode| mode == "party"))
         })
         .collect();
-    inertia::render("Party/Index", props! { games })
+    let playlist_limits = json!({
+        "maxGames": super::director::MAX_SELECTED_GAMES,
+        "maxSelectionBytes": super::director::MAX_SELECTION_BYTES,
+    });
+    inertia::render("Party/Index", props! { games, playlistLimits => playlist_limits })
 }
 
 fn admission_response(admission: Admission, secure: bool) -> Response {

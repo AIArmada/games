@@ -269,6 +269,47 @@ try {
     await guest.unroute(snapshotUrl);
     phases.onlineRefresh = { reads: onlineReads };
 
+    const cooldownAttempts = [];
+    await guest.route(snapshotUrl, async (route) => {
+        if (route.request().method() !== 'GET') {
+            await route.continue();
+            return;
+        }
+        cooldownAttempts.push(performance.now());
+        if (cooldownAttempts.length === 1) {
+            await route.fulfill({
+                status: 429,
+                headers: { 'retry-after': '31' },
+                contentType: 'application/json',
+                body: '{}',
+            });
+        } else {
+            await route.continue();
+        }
+    });
+    await guest.evaluate(() => window.dispatchEvent(new Event('online')));
+    await guest.getByRole('alert').filter({ hasText: 'Too many requests.' }).waitFor();
+    const restoredSnapshot = guest.waitForResponse(
+        (response) => response.url() === snapshotUrl && response.request().method() === 'GET' && response.ok(),
+        { timeout: 40000 },
+    );
+    await guest.evaluate(() => {
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('online'));
+    });
+    await delay(1200);
+    assert.equal(cooldownAttempts.length, 1, 'Invalidation must respect Retry-After');
+    assert.ok((await restoredSnapshot).ok());
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    assert.ok(cooldownAttempts[1] - cooldownAttempts[0] >= 31000);
+    await delay(2600);
+    assert.equal(cooldownAttempts.length, 2, 'Deferred invalidations must coalesce without polling');
+    await guest.unroute(snapshotUrl);
+    phases.cooldownRecovery = {
+        attempts: cooldownAttempts.length,
+        delayMs: Math.round(cooldownAttempts[1] - cooldownAttempts[0]),
+    };
+
     await crash(reverb);
     await page.getByTestId('room-realtime').filter({ hasText: 'Connecting to live updates' }).waitFor();
     let commands = 0;

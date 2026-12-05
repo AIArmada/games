@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
 import type { GameProps, Locale } from '../../resources/js/features/games/contracts';
+import { createHeldInput } from '../../resources/js/features/games/held-input';
 import { createScene } from './scene';
 import type { RaceScene } from './scene';
 import { loadRules } from './wasm';
@@ -136,8 +136,7 @@ export default function Game({ locale }: GameProps) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const stage = useRef<HTMLDivElement>(null);
     const engine = useRef<{ rules: Rules; scene: RaceScene } | null>(null);
-    const keys = useRef(new Set<string>());
-    const pointers = useRef(new Map<number, Action>());
+    const [input] = useState(() => createHeldInput(actions));
     const [status, setStatus] = useState<Status>('loading');
     const [attempt, setAttempt] = useState(0);
     const [stats, setStats] = useState(initial);
@@ -150,8 +149,7 @@ export default function Game({ locale }: GameProps) {
         let scene: RaceScene | undefined;
 
         function clearAndPause() {
-            keys.current.clear();
-            pointers.current.clear();
+            input.clear();
             setStatus((current) => (current === 'playing' ? 'paused' : current));
         }
 
@@ -186,12 +184,11 @@ export default function Game({ locale }: GameProps) {
             window.removeEventListener('blur', clearAndPause);
             document.removeEventListener('visibilitychange', onVisibility);
             element.removeEventListener('webglcontextlost', onContextLost);
-            keys.current.clear();
-            pointers.current.clear();
+            input.clear();
             engine.current = null;
             scene?.dispose();
         };
-    }, [attempt]);
+    }, [attempt, input]);
 
     useEffect(() => {
         engine.current?.scene.quality(quality);
@@ -207,8 +204,7 @@ export default function Game({ locale }: GameProps) {
 
         function tick(now: number) {
             if (!current) return;
-            const active = new Set([...keys.current].map((key) => actions[key]));
-            for (const action of pointers.current.values()) active.add(action);
+            const active = input.active();
             const steer = Number(active.has('right')) - Number(active.has('left'));
             current.rules.advance(
                 steer,
@@ -224,8 +220,7 @@ export default function Game({ locale }: GameProps) {
                 setStats(read(current.rules));
             }
             if (done) {
-                keys.current.clear();
-                pointers.current.clear();
+                input.clear();
                 setStatus(current.rules.completed() ? 'finished' : 'timeout');
                 return;
             }
@@ -233,7 +228,7 @@ export default function Game({ locale }: GameProps) {
         }
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
-    }, [status]);
+    }, [status, input]);
 
     function start() {
         const current = engine.current;
@@ -243,40 +238,15 @@ export default function Game({ locale }: GameProps) {
             current.scene.draw(performance.now());
             setStats(read(current.rules));
         }
-        keys.current.clear();
-        pointers.current.clear();
+        input.clear();
         setStatus('playing');
         stage.current?.focus();
     }
 
     function pause() {
-        keys.current.clear();
-        pointers.current.clear();
+        input.clear();
         if (engine.current) setStats(read(engine.current.rules));
         setStatus('paused');
-    }
-
-    function keyDown(event: KeyboardEvent) {
-        if (!actions[event.code] || status !== 'playing' || event.target instanceof HTMLSelectElement) return;
-        event.preventDefault();
-        keys.current.add(event.code);
-    }
-
-    function keyUp(event: KeyboardEvent) {
-        if (!actions[event.code]) return;
-        keys.current.delete(event.code);
-        if (status === 'playing' && !(event.target instanceof HTMLSelectElement)) event.preventDefault();
-    }
-
-    function press(event: PointerEvent<HTMLButtonElement>, action: Action) {
-        if (status !== 'playing') return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        pointers.current.set(event.pointerId, action);
-    }
-
-    function release(event: PointerEvent<HTMLButtonElement>) {
-        pointers.current.delete(event.pointerId);
     }
 
     const result = status === 'finished' || status === 'timeout';
@@ -284,14 +254,9 @@ export default function Game({ locale }: GameProps) {
     return (
         <section
             className="grid gap-4 rounded-[2rem] bg-[#e5f1f5] p-3 text-[#17394e] sm:p-6"
-            onKeyDown={keyDown}
-            onKeyUp={keyUp}
-            onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) {
-                    keys.current.clear();
-                    pointers.current.clear();
-                }
-            }}
+            onKeyDown={(event) => input.keyDown(event, status === 'playing')}
+            onKeyUp={input.keyUp}
+            onBlur={input.blur}
         >
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="max-w-xl">
@@ -440,10 +405,10 @@ export default function Game({ locale }: GameProps) {
                         type="button"
                         aria-label={copy[action]}
                         disabled={status !== 'playing'}
-                        onPointerDown={(event) => press(event, action)}
-                        onPointerUp={release}
-                        onPointerCancel={release}
-                        onLostPointerCapture={release}
+                        onPointerDown={(event) => input.press(event, action, status === 'playing')}
+                        onPointerUp={input.release}
+                        onPointerCancel={input.release}
+                        onLostPointerCapture={input.release}
                         className={
                             style +
                             ' grid min-h-16 touch-none place-items-center rounded-2xl p-2 text-white shadow-sm focus-visible:outline-4 focus-visible:outline-[#ffbf32] disabled:opacity-40'

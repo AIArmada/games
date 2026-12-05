@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use super::rounds::{PartyRound, RoundView};
 
 const MAX_ROUNDS: usize = 16;
-const MAX_SELECTED_GAMES: usize = 8;
+pub(super) const MAX_SELECTED_GAMES: usize = 8;
+pub(super) const MAX_SELECTION_BYTES: usize = 512;
 
 pub struct PlaylistOptions {
     pub minutes: u32,
@@ -13,7 +14,10 @@ pub struct PlaylistOptions {
 
 impl PlaylistOptions {
     fn selected(&self, eligible: &[&'static str]) -> Option<Vec<&'static str>> {
-        if ![1, 3, 5].contains(&self.minutes) || ![5, 10, 15].contains(&self.break_seconds) || self.games.len() > 512 {
+        if ![1, 3, 5].contains(&self.minutes)
+            || ![5, 10, 15].contains(&self.break_seconds)
+            || self.games.len() > MAX_SELECTION_BYTES
+        {
             return None;
         }
         let mut selected = Vec::new();
@@ -231,8 +235,10 @@ impl Playlist {
             .collect();
         let mut count = 0;
         for round in completed {
+            let Some(result) = round.round.completed_result(cutoff) else {
+                continue;
+            };
             count += 1;
-            let result = round.round.view(round.ends_at, None);
             for score in &mut scores {
                 if let Some(entry) = result.scores.iter().find(|entry| entry.id == score.id)
                     && entry.score > 0

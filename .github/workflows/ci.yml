@@ -58,6 +58,9 @@ jobs:
               with:
                   components: rustfmt, clippy
 
+            - name: Prepare temporary party-only verification cartridge
+              run: node tools/create-party-verification-fixture.mjs
+
             - name: Check formatting
               run: |
                   cargo fmt --check
@@ -71,12 +74,19 @@ jobs:
               run: cargo clippy --locked --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test --locked
+              run: |
+                  set -o pipefail
+                  cargo test --locked -- --format pretty | tee "$RUNNER_TEMP/native-tests.log"
 
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
                   cache: npm
+
+            - name: Verify native cartridge test coverage
+              run: |
+                  node --test tools/check-native-coverage.test.mjs
+                  node tools/check-native-coverage.mjs "$RUNNER_TEMP/native-tests.log"
 
             - name: Verify framework documentation locator
               run: |
@@ -119,7 +129,10 @@ jobs:
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
+                  npm run games:boundaries
+                  npm run types:check
                   npm run build
+                  node tools/asset-budget.mjs
                   node tools/verify-party-assets.mjs
                   cp .env.example .env
                   cargo run --locked -- key:generate
@@ -152,12 +165,18 @@ jobs:
                           exit 1
                       fi
                   done
+                  node --test tools/release-preflight.test.mjs
+                  node tools/release-preflight.mjs "$APP_URL" --local
                   node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
                   kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
                   wait "$server" "$peer" "$reverb" 2>/dev/null || true
                   trap - EXIT
                   ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
+
+            - name: Remove temporary party-only verification cartridge
+              if: always()
+              run: rm -rf games/verification-party-fixture
 
             - name: Build and verify portable game trial
               env:
@@ -236,3 +255,13 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+            - name: Verify production cartridge asset budgets
+              run: npm run games:budget
+
+            - name: Cartridge asset budget evidence
+              uses: actions/upload-artifact@v4
+              with:
+                  name: cartridge-asset-budget
+                  path: browser-artifacts/asset-budget.json
+                  if-no-files-found: error

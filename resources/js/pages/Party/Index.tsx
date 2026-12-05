@@ -1,5 +1,6 @@
 import { Head } from '@inertiajs/react';
 import PartyStage from '../../features/rooms/PartyStage';
+import type { PlaylistLimits } from '../../features/rooms/playlist-selection';
 import type { GameManifest } from '../../features/games/contracts';
 import { useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
@@ -20,7 +21,7 @@ import { subscribe } from '../../features/rooms/realtime';
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
 
-export default function Index({ games }: { games: GameManifest[] }) {
+export default function Index({ games, playlistLimits }: { games: GameManifest[]; playlistLimits: PlaylistLimits }) {
     const [locale, setLocale] = useLocale();
     const copy = partyCopy[locale];
     const [credentials, setCredentials] = useState<Credentials | null>(restore);
@@ -62,25 +63,32 @@ export default function Index({ games }: { games: GameManifest[] }) {
 
         function schedule(delay: number) {
             if (!active() || timer !== undefined) return;
-            timer = window.setTimeout(() => {
-                timer = undefined;
-                void refresh();
-            }, delay);
+            timer = window.setTimeout(
+                () => {
+                    timer = undefined;
+                    void refresh();
+                },
+                Math.min(delay, 2_147_483_647),
+            );
         }
 
         function invalidate() {
-            if (!active() || performance.now() < blockedUntil) return;
-            if (blockedUntil > 0) {
-                blockedUntil = 0;
-                failures = 0;
-            }
+            if (!active()) return;
             pending = true;
             if (running || timer !== undefined) return;
-            schedule(500);
+            schedule(Math.max(500, blockedUntil - performance.now()));
         }
 
         async function refresh() {
             if (!credentials || !active() || running) return;
+            if (blockedUntil > performance.now()) {
+                schedule(blockedUntil - performance.now());
+                return;
+            }
+            if (blockedUntil > 0) {
+                blockedUntil = 0;
+                failures = 0;
+            }
             running = true;
             pending = false;
             try {
@@ -110,8 +118,8 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 setSnapshotUnavailable(true);
                 setError(failure instanceof RoomError ? failure.status : 0);
                 const delay = snapshotRetryDelay(failure, failures++);
-                pending = false;
                 if (delay !== null) {
+                    pending = false;
                     schedule(delay);
                 } else {
                     const retryAfter = failure instanceof RoomError ? (failure.retryAfter ?? 0) : 0;
@@ -413,6 +421,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                             <PartyStage
                                 room={room}
                                 games={games}
+                                playlistLimits={playlistLimits}
                                 locale={locale}
                                 busy={busy}
                                 onStart={(game) => void manage('/rounds/' + game, 'POST')}
