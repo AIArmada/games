@@ -1,4 +1,5 @@
 pub mod http;
+mod limits;
 mod realtime;
 mod rounds;
 mod state;
@@ -6,6 +7,7 @@ mod state;
 use laravel::cache;
 use laravel::prelude::*;
 use laravel::str;
+use limits::Action;
 use serde::Serialize;
 use state::{Role, Room};
 
@@ -92,10 +94,17 @@ async fn create() -> laravel::Result<Admission> {
 
 async fn join(code: &str) -> laravel::Result<Admission> {
     let key = key(code)?;
+    let current = load(&key).await?;
+    let instance = current.channel(Role::Host);
+    Action::Join.enforce(&instance).await?;
+
     let (admission, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
             let mut room = load(&key).await?;
+            if room.channel(Role::Host) != instance {
+                return Err(laravel::abort(404));
+            }
             let at = now_ms();
             let token = str::random(48);
             let id = str::uuid7().to_string();
@@ -122,6 +131,8 @@ async fn join(code: &str) -> laravel::Result<Admission> {
 
 async fn snapshot(code: &str, token: &str) -> laravel::Result<state::Snapshot> {
     let room = load(&key(code)?).await?;
+    let role = room.role(token, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    Action::Read.enforce(&room.channel(role)).await?;
     let at = now_ms();
     let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
     Ok(room.snapshot(role, at))
@@ -137,6 +148,12 @@ enum HostAction {
 
 async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
+    let current = load(&key).await?;
+    if current.role(token, now_ms()) != Some(Role::Host) {
+        return Err(laravel::abort(404));
+    }
+    Action::Manage.enforce(&current.channel(Role::Host)).await?;
+
     let (snapshot, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
@@ -183,6 +200,10 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
 
 async fn input(code: &str, token: &str, id: &str, sequence: u32, value: u32) -> laravel::Result<state::Snapshot> {
     let key = key(code)?;
+    let current = load(&key).await?;
+    let role = current.role(token, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    Action::Input.enforce(&current.channel(role)).await?;
+
     let (snapshot, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
         .get(async || {
