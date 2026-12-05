@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 export async function verifyStart({ page, guests, hostRound, guestRounds }) {
     assert.equal(guests.length, 2);
@@ -10,6 +11,34 @@ export async function verifyStart({ page, guests, hostRound, guestRounds }) {
         assert.equal(guestRound.id, hostRound.id);
     }
     await page.getByText('Fast Tap party', { exact: true }).waitFor();
+    const guest = guests[1];
+    const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
+    const file = manifest['games/verification-party-fixture/Party.tsx']?.file;
+    assert.ok(file);
+    const requests = [];
+    const track = (request) => requests.push(new URL(request.url()).pathname);
+    await guest.addInitScript(() => {
+        if (sessionStorage.getItem('verification.no-webgl') !== 'yes') return;
+        const getContext = Reflect.get(HTMLCanvasElement.prototype, 'getContext');
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            return type === 'webgl2' ? null : Reflect.apply(getContext, this, [type, ...args]);
+        };
+    });
+    await guest.evaluate(() => sessionStorage.setItem('verification.no-webgl', 'yes'));
+    guest.on('request', track);
+    try {
+        await guest.reload();
+        await guest.getByRole('alert').filter({ hasText: 'This 3D game requires WebGL 2' }).waitFor();
+        assert.ok(!requests.includes('/build/' + file), 'Unsupported guest downloaded the party entry');
+        await page.getByText('Fast Tap party', { exact: true }).waitFor();
+        await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
+        await guest.evaluate(() => sessionStorage.removeItem('verification.no-webgl'));
+        await guest.reload();
+        await guest.getByText('Fast Tap party', { exact: true }).waitFor();
+    } finally {
+        guest.off('request', track);
+    }
+    console.log('Unsupported 3D party guest stayed admitted and recovered independently');
 }
 
 export default async function verify({ page, guests, output }) {

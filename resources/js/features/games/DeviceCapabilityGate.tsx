@@ -5,8 +5,8 @@ import { messages } from './localization';
 
 type Requirement = 'wasm' | 'webgl2';
 
-function unsupported(game: GameManifest): Requirement | null {
-    if (game.runtime === 'rust-wasm') {
+function unsupported(game: GameManifest, mode: 'solo' | 'party'): Requirement | null {
+    if (mode === 'solo' && game.runtime === 'rust-wasm') {
         try {
             if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))) return 'wasm';
         } catch {
@@ -29,12 +29,14 @@ function unsupported(game: GameManifest): Requirement | null {
     return null;
 }
 
-export default function SoloCapabilityGate({
+export default function DeviceCapabilityGate({
     game,
+    mode,
     locale,
     children,
 }: {
     game: GameManifest;
+    mode: 'solo' | 'party';
     locale: Locale;
     children: ReactNode;
 }) {
@@ -42,8 +44,8 @@ export default function SoloCapabilityGate({
     const copy = messages[locale];
 
     useEffect(() => {
-        setResult(unsupported(game));
-    }, [game]);
+        setResult(unsupported(game, mode));
+    }, [game, mode]);
 
     if (result === undefined) return <p role="status">{copy.loading}</p>;
     if (result === null) return children;
@@ -52,7 +54,7 @@ export default function SoloCapabilityGate({
             <p role="alert" className="font-bold">
                 {result === 'wasm' ? copy.requiresWasm : copy.requiresWebgl2}
             </p>
-            <p>{copy.chooseCompatibleGame}</p>
+            <p>{mode === 'party' ? copy.partyDeviceUnsupported : copy.chooseCompatibleGame}</p>
         </section>
     );
 }

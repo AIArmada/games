@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
 import { installLifecycleProbe, lifecycleSnapshot, verifyLifecycleProbe } from './lifecycle-probe.mjs';
-import { verifyCartridgeRecovery } from './cartridge-recovery.mjs';
+import { verifyCartridgeRecovery, verifyPartyCartridgeRecovery } from './cartridge-recovery.mjs';
 import { verifyDeviceCapabilities } from './device-capabilities.mjs';
 import { verifyHeldInput } from './held-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
@@ -361,8 +361,15 @@ try {
             assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
             await fastTapChoice.check();
             await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
+            assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isEnabled(), true);
+            await fastTapChoice.uncheck();
+            const quizChoice = page.getByRole('checkbox', { name: 'Brain Battle', exact: true });
+            await quizChoice.check();
             assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
             await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
+            assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isEnabled(), true);
+            await quizChoice.uncheck();
+            await fastTapChoice.check();
             const playlistStart = page.waitForResponse(
                 (response) =>
                     response.request().method() === 'POST' &&
@@ -410,6 +417,7 @@ try {
             assert.equal(hostRound.scores.length, 2);
             assert.equal(guestRounds.length, 2);
             assert.equal(new Set(hostRound.scores.map((score) => score.id)).size, 2);
+            await verifyPartyCartridgeRecovery({ page, guest, roomCode, hostRound, base });
         }
         await page.getByRole('button', { name: 'Close room' }).click();
         for (const player of guests) {

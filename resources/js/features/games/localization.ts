@@ -21,6 +21,7 @@ export const messages = {
         requiresWasm: 'This game requires WebAssembly, which is unavailable in this browser.',
         requiresWebgl2: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
         chooseCompatibleGame: 'Choose another game or try a browser and device that support this game.',
+        partyDeviceUnsupported: 'Your room stays open. Try a supported device or ask the host to choose another game.',
     },
     ms: {
         brand: 'Playroom',
@@ -41,6 +42,8 @@ export const messages = {
         requiresWasm: 'Permainan ini memerlukan WebAssembly, yang tidak tersedia dalam pelayar ini.',
         requiresWebgl2: 'Permainan 3D ini memerlukan WebGL 2, yang tidak tersedia dalam pelayar ini.',
         chooseCompatibleGame: 'Pilih permainan lain atau cuba pelayar dan peranti yang menyokong permainan ini.',
+        partyDeviceUnsupported:
+            'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
     },
 } satisfies Record<Locale, Record<string, string>>;
 

@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import CartridgeBoundary, { CartridgeFailure } from '../games/CartridgeBoundary';
+import DeviceCapabilityGate from '../games/DeviceCapabilityGate';
 import type { GameManifest, Locale } from '../games/contracts';
 import { messages } from '../games/localization';
 import { findPartyCartridge } from './cartridges';
 import type { PartyProps } from './cartridges';
 import type { Snapshot } from './client';
 import { partyCopy } from './copy';
-import { canInclude, playlistSelection } from './playlist-selection';
+import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
 
 interface Props {
@@ -42,12 +43,15 @@ export default function PartyStage({
         const estimated = clock.current.server + local - clock.current.local;
         clock.current = { server: Math.max(estimated, room.server_now_ms), local };
         setNow(clock.current.server);
-        if (!room.round) return;
-        const timer = window.setInterval(() => {
-            setNow(clock.current.server + performance.now() - clock.current.local);
-        }, 100);
+        if (!room.round && room.role !== 'host') return;
+        const timer = window.setInterval(
+            () => {
+                setNow(clock.current.server + performance.now() - clock.current.local);
+            },
+            room.round ? 100 : 1000,
+        );
         return () => window.clearInterval(timer);
-    }, [room.server_now_ms, room.round?.id]);
+    }, [room.server_now_ms, room.round?.id, room.role]);
 
     const round = room.round;
     const playlist = room.playlist;
@@ -60,8 +64,10 @@ export default function PartyStage({
         preference,
         playlistLimits,
     );
+    const remainingMs = Math.floor(room.expires_at * 1000 - now);
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
+    const roundGame = round ? games.find((game) => game.id === round.game) : undefined;
     return (
         <div className="grid gap-4">
             {playlist && (
@@ -146,8 +152,10 @@ export default function PartyStage({
             {round && (
                 <CartridgeBoundary key={round.id} fallback={<CartridgeFailure locale={locale} />}>
                     <Suspense fallback={<p role="status">{messages[locale].loading}</p>}>
-                        {Cartridge ? (
-                            <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
+                        {Cartridge && roundGame ? (
+                            <DeviceCapabilityGate game={roundGame} mode="party" locale={locale}>
+                                <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
+                            </DeviceCapabilityGate>
                         ) : (
                             <CartridgeFailure locale={locale} />
                         )}
@@ -205,19 +213,26 @@ export default function PartyStage({
                             ))}
                         </select>
                     </label>
-                    <p className="text-sm text-[#51645e]">{copy.playlistBudget}</p>
+                    <p className="text-sm text-[#51645e]">
+                        {copy.playlistBudget
+                            .replace('{min}', String(playlistLimits.minRounds))
+                            .replace('{max}', String(playlistLimits.maxRounds))}
+                    </p>
                     <div className="grid gap-2 sm:grid-cols-3">
-                        {[1, 3, 5].map((minutes) => (
-                            <button
-                                key={minutes}
-                                type="button"
-                                disabled={busy || !selected.length || (minutes === 1 && breakSeconds !== 5)}
-                                onClick={() => onPlaylist(minutes, breakSeconds, selected)}
-                                className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
-                            >
-                                {copy.startPlaylist.replace('{minutes}', String(minutes))}
-                            </button>
-                        ))}
+                        {[1, 3, 5].map((minutes) => {
+                            const count = plannedRounds(selected, minutes, breakSeconds, remainingMs, playlistLimits);
+                            return (
+                                <button
+                                    key={minutes}
+                                    type="button"
+                                    disabled={busy || count < playlistLimits.minRounds}
+                                    onClick={() => onPlaylist(minutes, breakSeconds, selected)}
+                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                                >
+                                    {copy.startPlaylist.replace('{minutes}', String(minutes))}
+                                </button>
+                            );
+                        })}
                     </div>
                     <h3 className="text-xl font-black">{copy.chooseGame}</h3>
                     {!room.players.length && <p>{copy.approveFirst}</p>}
@@ -225,7 +240,9 @@ export default function PartyStage({
                         <button
                             key={game.id}
                             type="button"
-                            disabled={busy || !eligible.includes(game)}
+                            disabled={
+                                busy || !eligible.includes(game) || !(playlistLimits.durationsMs[game.id] < remainingMs)
+                            }
                             onClick={() => onStart(game.id)}
                             className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                         >
