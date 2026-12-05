@@ -13,6 +13,7 @@ export const partyCopy = {
         directorIntro: 'Choose a session length. Games advance automatically, with a short break between rounds.',
         startPlaylist: 'Start {minutes}-minute playlist',
         playlistGames: 'Include games',
+        playlistSelectGame: 'Select at least one game to start a playlist.',
         playlistBreak: 'Break between rounds',
         playlistBudget:
             'Sessions run up to the selected duration (maximum 16 rounds). One-minute sessions use a five-second break.',
@@ -75,6 +76,7 @@ export const partyCopy = {
         directorIntro: 'Pilih tempoh sesi. Permainan bertukar secara automatik, dengan rehat pendek antara pusingan.',
         startPlaylist: 'Mula senarai main {minutes} minit',
         playlistGames: 'Sertakan permainan',
+        playlistSelectGame: 'Pilih sekurang-kurangnya satu permainan untuk memulakan senarai main.',
         playlistBreak: 'Rehat antara pusingan',
         playlistBudget:
             'Sesi berlangsung sehingga tempoh dipilih (maksimum 16 pusingan). Sesi satu minit menggunakan rehat lima saat.',

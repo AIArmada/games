@@ -126,3 +126,7 @@ Branch fix/atomic-room-capacity stacked on PR #30 at 9b81f02e. Native Redis Lua 
 4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
 
 No compatibility routes, backfill, legacy transport or speculative frameworks. No production deployment, durable results, billing or physical-device certification yet. Follow repository instructions; preserve official framework capabilities. Update exact evidence here and in roadmap after substantive work.
+
+## UX-01 Party Director accessible announcements
+
+Branch feature/party-director-accessibility stacked on PR #31 at 460a4588. Stable live-region round and completion announcements replace per-second countdown announcements; countdown units localized, empty selection receives explicit localized feedback. Browser regression checks empty-selection prevention and both participants' second-round live region. No framework API or dependency changes. Full CI pending; physical assistive-technology testing remains open.
