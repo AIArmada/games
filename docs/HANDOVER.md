@@ -150,3 +150,5 @@ Initial CI 47499812926 detected one formatter-only hunk in sustained artifact wr
 ## UX-01 Snapshot availability and network restoration
 
 Branch fix/room-snapshot-availability stacked on #35 at 7ee41012. Distinguish an authorized room snapshot outage from a healthy realtime socket: localized connection status remains unavailable until successful snapshot refresh, never falsely shows live updates during a read failure. Browser online event enters the existing coalesced invalidation path, honoring retry budget/cooldown; no new polling or mutation retry. Recovery harness verifies stale status during HTTP failures and exactly one successful online-triggered read while healthy. Full CI pending. Actual network restoration during a long server-directed cooldown still requires a later invalidation or manual reconnect.
+
+Initial CI 47500257370 detected one formatter-only conditional expression hunk; applied exact suggested fix. Full CI pending.

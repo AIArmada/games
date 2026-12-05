@@ -267,7 +267,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
             {credentials && (
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                     <p data-testid="room-realtime" role="status">
-                        {snapshotUnavailable ? copy.snapshotUnavailable : connected ? copy.connected : copy.disconnected}
+                        {snapshotUnavailable
+                            ? copy.snapshotUnavailable
+                            : connected
+                              ? copy.connected
+                              : copy.disconnected}
                     </p>
                     <button
                         type="button"
