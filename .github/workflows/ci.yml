@@ -238,7 +238,9 @@ jobs:
               run: npm run games:factory:test
 
             - name: Build and test game WASM
-              run: npm run games:test
+              run: |
+                  node --test tools/wasm-dependencies.test.mjs
+                  npm run games:test
 
             - name: Typecheck
               run: npm run types:check
