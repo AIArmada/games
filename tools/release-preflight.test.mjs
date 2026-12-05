@@ -128,9 +128,6 @@ await test('release WASM assets must equal the actual compiled rules for every s
     assert.throws(() => verifyBuiltWasm(games, {}, readSource, readAsset), /one emitted WASM/);
     const duplicate = { ...manifest, other: { src: source, file } };
     assert.throws(() => verifyBuiltWasm(games, duplicate, readSource, readAsset), /one emitted WASM/);
-    assert.throws(
-        () => verifyBuiltWasm(games, manifest, readSource, () => Buffer.from('old')),
-        /Stale emitted WASM/,
-    );
+    assert.throws(() => verifyBuiltWasm(games, manifest, readSource, () => Buffer.from('old')), /Stale emitted WASM/);
     assert.throws(() => verifyBuiltWasm(games, { [source]: { file: 'assets/../bad.wasm' } }, readSource, readAsset));
 });
