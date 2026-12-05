@@ -1,6 +1,6 @@
 # Current handover — December 5, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `8c5adbf207128b8bcfd203b7965941edc290321b`. #64 merged after both jobs passed at `adce274e`. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `2b0edbe6bf3a1ddb972e25c3f76628f81556b6aa`. #65–#67 merged after full PR-head CI. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
 
 ## Start here
 
@@ -44,4 +44,8 @@ Policy-only #63 passed both jobs in [CI 47525928177](https://github.com/AIArmada
 
 The runtime catalog now deserializes the same typed manifest used by the build validator; solo and party routing and roster tests consume typed mode/range accessors rather than JSON field lookups. Source-to-runtime serialization equality is checked for every discovered cartridge, including the temporary CI party-only fixture. Verified by [CI 47528531137](https://github.com/AIArmada/games/actions/runs/47528531137) at `adce274e`; merged #64 into `8c5adbf2`.
 
-Versioned party authority: generated private Redis round tags now include the manifest game version, and completed round results carry that server-owned version. Mismatched and unversioned round tags are rejected; browser snapshots retain the existing contract. Full CI pending on `fix/versioned-party-round-authority`. Drain rooms before deploying this incompatible state format; no compatibility decoder, durable result store or public ranking. Version bumps must accompany rules changes; a version tag alone is not a rules fingerprint.
+Versioned party authority: generated private Redis round tags now include the manifest game version, and completed round results carry that server-owned version. Mismatched and unversioned round tags are rejected; browser snapshots retain the existing contract. Verified by [CI 47530267993](https://github.com/AIArmada/games/actions/runs/47530267993), merged #65 into `2821a723`. Drain rooms before deploying this incompatible state format; no compatibility decoder, durable result store or public ranking. Version bumps must accompany rules changes; a version tag alone is not a rules fingerprint.
+
+Version progression gate: [CI 47530678202](https://github.com/AIArmada/games/actions/runs/47530678202) at `ceba6c44`, merged #66 into `abf504dd`. Atomic maintenance pause and nonexpiring drain gate: [CI 47531616466](https://github.com/AIArmada/games/actions/runs/47531616466) at `a8d54e8`, merged #67 into `2b0edbe6`. Both jobs passed in each run, including real Redis tests for #67. Initial deployment of these changes still requires the existing configuration pause and room drain.
+
+Read-only release preflight now verifies native Inertia HTML and JSON representations, Vary and expected component/URL/catalog props for all portal routes. CI pending. No new framework adapter or API.
