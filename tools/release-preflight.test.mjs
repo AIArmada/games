@@ -4,6 +4,7 @@ import {
     initialInertiaPage,
     releaseOrigin,
     verifyAsset,
+    verifyBuiltWasm,
     verifyFixtureIsolation,
     verifyInertiaHeaders,
     verifyInertiaPage,
@@ -104,4 +105,29 @@ await test('reads the native Inertia v3 page version and rejects missing or dupl
     assert.throws(() => initialInertiaPage('<div id="app"></div>'), /one native Inertia/);
     assert.throws(() => initialInertiaPage(script + script), /one native Inertia/);
     assert.throws(() => initialInertiaPage(script.replace('build-hash', '')), /Missing release asset version/);
+});
+
+await test('release WASM assets must equal the actual compiled rules for every solo cartridge', () => {
+    const games = [
+        { id: 'demo', modes: ['solo', 'party'] },
+        { id: 'party-only', modes: ['party'] },
+    ];
+    const source = 'games/demo/rules.wasm';
+    const file = 'assets/rules-hash.wasm';
+    const manifest = { [source]: { file } };
+    const compiled = Buffer.from([0, 97, 115, 109, 1]);
+    const readSource = (path) => {
+        assert.equal(path, source);
+        return compiled;
+    };
+    const readAsset = (path) => {
+        assert.equal(path, file);
+        return compiled;
+    };
+    assert.doesNotThrow(() => verifyBuiltWasm(games, manifest, readSource, readAsset));
+    assert.throws(() => verifyBuiltWasm(games, {}, readSource, readAsset), /one emitted WASM/);
+    const duplicate = { ...manifest, other: { src: source, file } };
+    assert.throws(() => verifyBuiltWasm(games, duplicate, readSource, readAsset), /one emitted WASM/);
+    assert.throws(() => verifyBuiltWasm(games, manifest, readSource, () => Buffer.from('old')), /Stale emitted WASM/);
+    assert.throws(() => verifyBuiltWasm(games, { [source]: { file: 'assets/../bad.wasm' } }, readSource, readAsset));
 });

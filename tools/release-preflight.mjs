@@ -110,6 +110,18 @@ export function verifyAsset(file, contentType, expected, received) {
     assert.equal(digest(received), digest(expected), 'Deployed asset differs from locked build: ' + file);
 }
 
+export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
+    for (const game of games.filter((entry) => entry.modes.includes('solo'))) {
+        const source = 'games/' + game.id + '/rules.wasm';
+        const entries = Object.entries(manifest).filter(([key, entry]) => key === source || entry.src === source);
+        assert.equal(entries.length, 1, 'Expected one emitted WASM entry: ' + source);
+        const file = entries[0][1].file;
+        assert.match(file, /^assets\/[A-Za-z0-9_./-]+\.wasm$/);
+        assert.ok(!file.split('/').includes('..'));
+        assert.equal(digest(readAsset(file)), digest(readSource(source)), 'Stale emitted WASM: ' + source);
+    }
+}
+
 export function verifyFixtureIsolation(games, manifest, integration = false) {
     const fixture = 'verification-party-fixture';
     const game = games.find((entry) => entry.id === fixture);
@@ -130,6 +142,12 @@ export async function verifyRelease(origin, local, integration = false) {
     const directory = 'public/build';
     const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
     verifyFixtureIsolation(games, manifest, integration);
+    verifyBuiltWasm(
+        games,
+        manifest,
+        (source) => readFileSync(source),
+        (file) => readFileSync(join(directory, file)),
+    );
     const report = { origin, local, integration, routes: [], inertia: [], assets: [] };
     async function get(path, status = 200, accept = 'text/html') {
         const response = await fetch(origin + path, {

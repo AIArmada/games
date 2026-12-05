@@ -24,7 +24,7 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 ## Evidence
 
-- [ ] Scoped `games:verify` (app running) and applicable native/WASM tests actually pass; Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass.
+- [ ] Scoped `games:verify` (fresh local build and app running), including compiled/emitted/served WASM checks, and applicable native/WASM tests actually pass; Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass.
 - [ ] Full CI green at submitted SHA, including all discovered games. Link run and browser evidence.
 - [ ] Incremental initial gzip <=5 MiB per mode; record actual bytes, startup/frame metrics where measured, device/browser/resolution, and cleanup evidence. Offline claim requires actual offline journey and license notices.
 - [ ] Independent code/game review complete or explicitly pending. Human playtest and real device/accessibility review are recorded separately; do not infer them from Chromium emulation.
