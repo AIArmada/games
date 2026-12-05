@@ -150,3 +150,11 @@ Initial CI 47499812926 detected one formatter-only hunk in sustained artifact wr
 Routine CI 47500042699 passed at 7ee41012. Added reusable sustained-load PR label trigger for explicit qualification, preserving the default smoke profile; label applied to PR #35. The subsequent synchronization run must exercise sustained workload before qualification is marked verified.
 
 Sustained CI 47500989059 confirmed the label selected the sustained profile, but encountered HTTP 429 during admissions (shared loopback IP, 20 joins/minute). Preserve production throttles: stagger sustained room admissions after the first two rooms by 61 seconds, then start all six playlists together. Full sustained qualification pending. PR #36 routine CI 47500636597 passed at 089d1f6e; stacked integration still pending.
+
+## UX-01 Snapshot availability and network restoration
+
+Branch fix/room-snapshot-availability stacked on #35 at 7ee41012. Distinguish an authorized room snapshot outage from a healthy realtime socket: localized connection status remains unavailable until successful snapshot refresh, never falsely shows live updates during a read failure. Browser online event enters the existing coalesced invalidation path, honoring retry budget/cooldown; no new polling or mutation retry. Recovery harness verifies stale status during HTTP failures and exactly one successful online-triggered read while healthy. Full CI pending. Actual network restoration during a long server-directed cooldown still requires a later invalidation or manual reconnect.
+
+Initial CI 47500257370 detected one formatter-only conditional expression hunk; applied exact suggested fix. Full CI pending.
+
+CI 47500636597 passed at 089d1f6e. Synchronized with latest sustained-load branch b61b8188; combined CI pending.
