@@ -280,6 +280,7 @@ jobs:
               run: npm run games:factory:test
 
             - name: Verify development server cartridge reload
+              timeout-minutes: 2
               run: node --test tools/dev-watch.test.mjs
 
             - name: Build and test game WASM
