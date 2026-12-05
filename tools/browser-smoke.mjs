@@ -465,7 +465,8 @@ try {
         createdRoom = null;
         if (!process.argv[2]) console.log('Shared two-guest browser roster and revocation passed');
         console.log(
-            'Host and guest admission cookie and WebSocket transport verified: ' + (secure ? 'HTTPS/WSS' : 'local HTTP/WS'),
+            'Host and guest admission cookie and WebSocket transport verified: ' +
+                (secure ? 'HTTPS/WSS' : 'local HTTP/WS'),
         );
         await guestContext.close();
     }
