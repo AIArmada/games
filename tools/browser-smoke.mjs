@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
 import { installLifecycleProbe, lifecycleSnapshot, verifyLifecycleProbe } from './lifecycle-probe.mjs';
 import { verifyCartridgeRecovery } from './cartridge-recovery.mjs';
+import { verifyHeldInput } from './held-input.test.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
@@ -33,6 +34,7 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
+    verifyHeldInput();
     await verifyLifecycleProbe(browser);
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
