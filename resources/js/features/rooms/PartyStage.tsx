@@ -146,7 +146,9 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                                     disabled={busy || !eligible.includes(game)}
                                     onChange={(event) => {
                                         const checked = event.target.checked;
-                                        setExcluded((previous) => checked ? previous.filter((id) => id !== game.id) : [...previous, game.id]);
+                                        setExcluded((previous) =>
+                                            checked ? previous.filter((id) => id !== game.id) : [...previous, game.id],
+                                        );
                                     }}
                                 />
                                 <span className="font-semibold">{game.translations[locale].title}</span>
@@ -162,7 +164,9 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                             onChange={(event) => setBreakSeconds(Number(event.target.value))}
                         >
                             {[5, 10, 15].map((seconds) => (
-                                <option key={seconds} value={seconds}>{seconds} {copy.seconds}</option>
+                                <option key={seconds} value={seconds}>
+                                    {seconds} {copy.seconds}
+                                </option>
                             ))}
                         </select>
                     </label>
@@ -173,7 +177,13 @@ export default function PartyStage({ room, games, locale, busy, onStart, onPlayl
                                 key={minutes}
                                 type="button"
                                 disabled={busy || !selected.length || (minutes === 1 && breakSeconds !== 5)}
-                                onClick={() => onPlaylist(minutes, breakSeconds, selected.map((game) => game.id))}
+                                onClick={() =>
+                                    onPlaylist(
+                                        minutes,
+                                        breakSeconds,
+                                        selected.map((game) => game.id),
+                                    )
+                                }
                                 className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                             >
                                 {copy.startPlaylist.replace('{minutes}', String(minutes))}

@@ -138,7 +138,11 @@ pub async fn start_playlist(
     Params((code, minutes, break_seconds, games)): Params<(String, u32, u32, String)>,
     request: Request,
 ) -> laravel::Result<Json<Value>> {
-    let options = super::director::PlaylistOptions { minutes, break_seconds, games };
+    let options = super::director::PlaylistOptions {
+        minutes,
+        break_seconds,
+        games,
+    };
     manage(&code, &request, HostAction::StartPlaylist(options)).await
 }
 

@@ -405,7 +405,10 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                 busy={busy}
                                 onStart={(game) => void manage('/rounds/' + game, 'POST')}
                                 onPlaylist={(minutes, breakSeconds, games) =>
-                                    void manage('/playlist/' + minutes + '/' + breakSeconds + '/' + games.join(','), 'POST')
+                                    void manage(
+                                        '/playlist/' + minutes + '/' + breakSeconds + '/' + games.join(','),
+                                        'POST',
+                                    )
                                 }
                                 onStop={() => void manage('/playlist', 'DELETE')}
                                 onInput={input}

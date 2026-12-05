@@ -14,7 +14,8 @@ export const partyCopy = {
         startPlaylist: 'Start {minutes}-minute playlist',
         playlistGames: 'Include games',
         playlistBreak: 'Break between rounds',
-        playlistBudget: 'Sessions run up to the selected duration (maximum 16 rounds). One-minute sessions use a five-second break.',
+        playlistBudget:
+            'Sessions run up to the selected duration (maximum 16 rounds). One-minute sessions use a five-second break.',
         seconds: 'seconds',
         playlistActive: 'Playlist in progress',
         playlistComplete: 'Party results',
@@ -75,7 +76,8 @@ export const partyCopy = {
         startPlaylist: 'Mula senarai main {minutes} minit',
         playlistGames: 'Sertakan permainan',
         playlistBreak: 'Rehat antara pusingan',
-        playlistBudget: 'Sesi berlangsung sehingga tempoh dipilih (maksimum 16 pusingan). Sesi satu minit menggunakan rehat lima saat.',
+        playlistBudget:
+            'Sesi berlangsung sehingga tempoh dipilih (maksimum 16 pusingan). Sesi satu minit menggunakan rehat lima saat.',
         seconds: 'saat',
         playlistActive: 'Senarai main sedang berlangsung',
         playlistComplete: 'Keputusan parti',

@@ -12,11 +12,8 @@ pub struct PlaylistOptions {
 }
 
 impl PlaylistOptions {
-    fn selected<'a>(&self, eligible: &'a [&'static str]) -> Option<Vec<&'static str>> {
-        if ![1, 3, 5].contains(&self.minutes)
-            || ![5, 10, 15].contains(&self.break_seconds)
-            || self.games.len() > 512
-        {
+    fn selected(&self, eligible: &[&'static str]) -> Option<Vec<&'static str>> {
+        if ![1, 3, 5].contains(&self.minutes) || ![5, 10, 15].contains(&self.break_seconds) || self.games.len() > 512 {
             return None;
         }
         let mut selected = Vec::new();
@@ -116,7 +113,15 @@ impl Playlist {
         let eligible = PartyRound::eligible(roster.len());
         let games = options.selected(&eligible)?;
         let deadline = (now + i64::from(options.minutes) * 60_000).min(room_expires - 1);
-        Self::build(id, now, deadline, roster, seed, &games, i64::from(options.break_seconds) * 1_000)
+        Self::build(
+            id,
+            now,
+            deadline,
+            roster,
+            seed,
+            &games,
+            i64::from(options.break_seconds) * 1_000,
+        )
     }
 
     fn build(
@@ -260,7 +265,8 @@ mod tests {
 
     #[test]
     fn schedule_respects_budget_and_transitions_at_server_boundaries() {
-        let mut playlist = Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).unwrap();
+        let mut playlist =
+            Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).unwrap();
         let start = playlist.view(0);
         assert_eq!(start.games, ["fast-tap", "brain-battle"]);
         assert_eq!(start.ends_at, 45_000);
@@ -291,7 +297,8 @@ mod tests {
 
     #[test]
     fn cancellation_preserves_completed_results_and_discards_unfinished_round() {
-        let mut playlist = Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).unwrap();
+        let mut playlist =
+            Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).unwrap();
         assert!(playlist.input("p-0", "a", 1, 0, 3_000));
         assert!(playlist.cancel(18_500));
         let result = playlist.view(100_000);
@@ -303,7 +310,11 @@ mod tests {
         assert!(!playlist.input("p-1", "a", 1, 0, 21_000));
         assert!(!playlist.cancel(20_000));
         assert!(Playlist::build("p".into(), 0, 20_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).is_none());
-        let options = PlaylistOptions { minutes: 5, break_seconds: 10, games: "fast-tap,brain-battle".into() };
+        let options = PlaylistOptions {
+            minutes: 5,
+            break_seconds: 10,
+            games: "fast-tap,brain-battle".into(),
+        };
         assert!(Playlist::new(&options, "p".into(), 0, 300_000, vec![], 1).is_none());
         let extended = Playlist::new(&options, "p".into(), 0, 300_000, roster(), 1).unwrap();
         assert!(extended.rounds.len() > 8 && extended.rounds.len() <= MAX_ROUNDS);
@@ -314,7 +325,11 @@ mod tests {
 
     #[test]
     fn preferences_validate_selection_order_breaks_and_time_budget() {
-        let mut options = PlaylistOptions { minutes: 1, break_seconds: 15, games: "fast-tap".into() };
+        let mut options = PlaylistOptions {
+            minutes: 1,
+            break_seconds: 15,
+            games: "fast-tap".into(),
+        };
         let single = Playlist::new(&options, "p".into(), 0, 120_000, roster(), 1).unwrap();
         assert_eq!(single.view(0).games, ["fast-tap", "fast-tap"]);
         assert_eq!(single.end(), 41_000);

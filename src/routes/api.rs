@@ -48,7 +48,10 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(30).bucket("room-leave"));
 
         route
-            .post("/rooms/{code}/playlist/{minutes}/{break_seconds}/{games}", rooms::start_playlist)
+            .post(
+                "/rooms/{code}/playlist/{minutes}/{break_seconds}/{games}",
+                rooms::start_playlist,
+            )
             .middleware(Throttle::per_minute(180).bucket("room-manage"));
         route
             .delete("/rooms/{code}/playlist", rooms::stop_playlist)
