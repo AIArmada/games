@@ -40,6 +40,7 @@ fn main() {
             party.push((
                 id.to_owned(),
                 path.join("party.rs").canonicalize().expect("party source"),
+                game.party_player_range(),
             ));
         }
         games.push(game);
@@ -55,13 +56,13 @@ fn main() {
     .expect("write game catalog");
 }
 
-fn party_source(party: &[(String, PathBuf)]) -> String {
+fn party_source(party: &[(String, PathBuf, (u8, u8))]) -> String {
     let mut source = String::new();
-    for (index, (_, path)) in party.iter().enumerate() {
+    for (index, (_, path, _)) in party.iter().enumerate() {
         writeln!(source, "#[path = {:?}] mod game_{index};", path.to_str().unwrap()).unwrap();
     }
     source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\")] pub enum PartyRound {\n");
-    for (index, (id, _)) in party.iter().enumerate() {
+    for (index, (id, _, _)) in party.iter().enumerate() {
         writeln!(
             source,
             "#[serde(rename = {id:?})] Game{index}(game_{index}::PartyRound),"
@@ -69,13 +70,24 @@ fn party_source(party: &[(String, PathBuf)]) -> String {
         .unwrap();
     }
     source.push_str("}\nimpl PartyRound {\n");
+    source.push_str("pub fn eligible(players: usize) -> Vec<&'static str> { [\n");
+    for (id, _, (min, max)) in party {
+        writeln!(source, "({id:?}, {min}usize, {max}usize),").unwrap();
+    }
+    source.push_str("].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n");
+    source.push_str("pub fn game(&self) -> &'static str { match self {\n");
+    for (index, (id, _, _)) in party.iter().enumerate() {
+        writeln!(source, "Self::Game{index}(_) => {id:?},").unwrap();
+    }
+    source.push_str("}}\n");
+
     source.push_str("pub fn duration(game: &str) -> Option<i64> { match game {\n");
-    for (index, (id, _)) in party.iter().enumerate() {
+    for (index, (id, _, _)) in party.iter().enumerate() {
         writeln!(source, "{id:?} => Some(game_{index}::TOTAL_DURATION_MS),").unwrap();
     }
     source.push_str("_ => None, }}\n");
     source.push_str("pub fn new(game: &str, id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { match game {\n");
-    for (index, (id, _)) in party.iter().enumerate() {
+    for (index, (id, _, _)) in party.iter().enumerate() {
         writeln!(
             source,
             "{id:?} => Some(Self::Game{index}(game_{index}::PartyRound::new(id, now, players, seed))),"
@@ -100,7 +112,7 @@ fn party_source(party: &[(String, PathBuf)]) -> String {
     }
     source.push_str("}}\n");
     source.push_str("pub fn view(&self, now: i64, viewer: Option<&str>) -> RoundView { match self {\n");
-    for (index, (id, _)) in party.iter().enumerate() {
+    for (index, (id, _, _)) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(round) => round.view({id:?}, now, viewer),").unwrap();
     }
     source.push_str("}}\n}\n");

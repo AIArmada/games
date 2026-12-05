@@ -48,6 +48,12 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(30).bucket("room-leave"));
 
         route
+            .post("/rooms/{code}/playlist/{minutes}", rooms::start_playlist)
+            .middleware(Throttle::per_minute(180).bucket("room-manage"));
+        route
+            .delete("/rooms/{code}/playlist", rooms::stop_playlist)
+            .middleware(Throttle::per_minute(180).bucket("room-manage"));
+        route
             .post("/rooms/{code}/rounds/{game}", rooms::start_round)
             .middleware(Throttle::per_minute(180).bucket("room-manage"));
         route

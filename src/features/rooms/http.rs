@@ -131,6 +131,17 @@ pub async fn start_round(
     manage(&code, &request, HostAction::StartRound(game)).await
 }
 
+pub async fn start_playlist(
+    Params((code, minutes)): Params<(String, u32)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StartPlaylist(minutes)).await
+}
+
+pub async fn stop_playlist(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StopPlaylist).await
+}
+
 pub async fn input(
     Params((code, id, sequence, value)): Params<(String, String, u32, u32)>,
     request: Request,
