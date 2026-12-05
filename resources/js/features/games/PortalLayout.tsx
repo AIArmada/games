@@ -29,8 +29,12 @@ export default function PortalLayout({ children, locale, onLocaleChange }: Props
                         value={locale}
                         onChange={(event) => onLocaleChange(event.target.value === 'ms' ? 'ms' : 'en')}
                     >
-                        <option value="en" lang="en">English</option>
-                        <option value="ms" lang="ms">Bahasa Melayu</option>
+                        <option value="en" lang="en">
+                            English
+                        </option>
+                        <option value="ms" lang="ms">
+                            Bahasa Melayu
+                        </option>
                     </select>
                 </label>
             </header>

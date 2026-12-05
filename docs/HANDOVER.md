@@ -144,3 +144,5 @@ PR #34 rejects duplicate occurrences of the selected cookie before native parsin
 ## I-01 Browser language negotiation
 
 Independent branch feature/browser-language-negotiation from main 5d6f4b27. Use ordered browser language preferences on first visit (match supported English/Malay primary BCP 47 subtag, default English); preserve an explicit stored supported language over device settings. Language selector names carry their own lang attributes. Actual Chromium regression covers ms-MY default, unsupported fr-FR fallback and an explicit English preference surviving reload. No new locale is advertised; Chinese/Tamil content and RTL/pseudolocale qualification remain separate. Full CI pending.
+
+Initial CI 47502164688 detected formatter-only language selector markup; applied exact suggested output. Full CI pending.
