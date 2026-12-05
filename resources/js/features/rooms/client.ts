@@ -69,7 +69,10 @@ export async function roomRequest<T>(path: string, method = 'GET', channel?: str
         const raw = response.headers.get('retry-after');
         const seconds = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
         const retryAfter = seconds !== null ? seconds * 1000 : raw ? Date.parse(raw) - Date.now() : null;
-        throw new RoomError(response.status, retryAfter !== null && Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : null);
+        throw new RoomError(
+            response.status,
+            retryAfter !== null && Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : null,
+        );
     }
     return (await response.json()) as T;
 }
@@ -81,7 +84,7 @@ export function snapshotRetryDelay(failure: unknown, attempt: number): number | 
     if (failure instanceof RoomError && failure.status !== 408 && failure.status !== 429 && failure.status < 500) {
         return null;
     }
-    const delay = Math.max(RETRY_DELAYS[attempt], failure instanceof RoomError ? failure.retryAfter ?? 0 : 0);
+    const delay = Math.max(RETRY_DELAYS[attempt], failure instanceof RoomError ? (failure.retryAfter ?? 0) : 0);
     return delay <= 30000 ? delay : null;
 }
 

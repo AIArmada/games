@@ -170,7 +170,12 @@ try {
         if (snapshotAttempts === 1) {
             await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
         } else if (snapshotAttempts === 2) {
-            await route.fulfill({ status: 429, headers: { 'retry-after': '2' }, contentType: 'application/json', body: '{}' });
+            await route.fulfill({
+                status: 429,
+                headers: { 'retry-after': '2' },
+                contentType: 'application/json',
+                body: '{}',
+            });
         } else {
             await route.continue();
         }
@@ -187,6 +192,8 @@ try {
     await guest.unroute(snapshotUrl);
     phases.snapshotRetry = { attempts: snapshotAttempts, recoveryMs: Math.round(performance.now() - retryAt) };
 
+    await crash(reverb);
+    await page.getByTestId('room-realtime').filter({ hasText: 'Connecting to live updates' }).waitFor();
     let commands = 0;
     const unlockUrl = snapshotUrl + '/lock';
     await page.route(unlockUrl, async (route) => {
@@ -205,7 +212,13 @@ try {
     await delay(1200);
     assert.equal(commands, 1, 'An ambiguous mutation must never be replayed');
     await page.unroute(unlockUrl);
-    phases.ambiguousMutation = { commands, reconciled: true };
+    phases.ambiguousMutation = { commands, reconciled: true, reverbUnavailable: true };
+    reverb = start('reverb-after-ambiguous-mutation', ['reverb:start']);
+    await ready(reverb, reverbUrl, true);
+    await page.getByRole('button', { name: 'Reconnect' }).click();
+    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    await guest.getByRole('button', { name: 'Reconnect' }).click();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
 
     await page.getByRole('button', { name: 'Close room' }).click();
     await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();

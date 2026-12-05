@@ -36,7 +36,9 @@
 - Standalone offline Skyline Sprint HTML verified by actual offline Chromium at fc584b28, CI Rust job 145575720126; PR #22 verified at bea3f380 and merged; final artifact includes third-party notices. No public hosting claim.
 
 - Global admission budgets verified at 49be954a, CI 47490329271; PR #23 merged.
-- Sudoku Prism 3D solo cartridge implemented on feature/sudoku-prism-3d with seeded unique puzzles, three clue-count tiers, pencil notes, undo, optional hints, conflict checking, accessible projected 3D board controls and offline trial. PR #25 verified at e3950cfb and merged. Local resume extension pending CI.
+- Sudoku Prism 3D solo cartridge implemented on feature/sudoku-prism-3d with seeded unique puzzles, three clue-count tiers, pencil notes, undo, optional hints, conflict checking, accessible projected 3D board controls and offline trial. PR #25 verified at e3950cfb and merged. Local resume verified 8d0cd8d0; PR #26 merged.
+
+- Version-pinned multilingual multiplayer quiz content verified at 07772442, CI 47494554190; PR #27 merged.
 
 ## Not implemented or certified
 

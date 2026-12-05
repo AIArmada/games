@@ -4,7 +4,14 @@ import type { GameManifest } from '../../features/games/contracts';
 import { useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
-import { newestSnapshot, remember, restore, RoomError, roomRequest, snapshotRetryDelay } from '../../features/rooms/client';
+import {
+    newestSnapshot,
+    remember,
+    restore,
+    RoomError,
+    roomRequest,
+    snapshotRetryDelay,
+} from '../../features/rooms/client';
 import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
@@ -98,7 +105,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 if (delay !== null) {
                     schedule(delay);
                 } else {
-                    const retryAfter = failure instanceof RoomError ? failure.retryAfter ?? 0 : 0;
+                    const retryAfter = failure instanceof RoomError ? (failure.retryAfter ?? 0) : 0;
                     blockedUntil = performance.now() + Math.max(30000, retryAfter);
                 }
             } finally {
