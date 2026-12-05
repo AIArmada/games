@@ -236,3 +236,13 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+            - name: Verify production cartridge asset budgets
+              run: npm run games:budget
+
+            - name: Cartridge asset budget evidence
+              uses: actions/upload-artifact@v4
+              with:
+                  name: cartridge-asset-budget
+                  path: browser-artifacts/asset-budget.json
+                  if-no-files-found: error
