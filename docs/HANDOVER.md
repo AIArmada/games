@@ -48,4 +48,6 @@ Versioned party authority: generated private Redis round tags now include the ma
 
 Version progression gate: [CI 47530678202](https://github.com/AIArmada/games/actions/runs/47530678202) at `ceba6c44`, merged #66 into `abf504dd`. Atomic maintenance pause and nonexpiring drain gate: [CI 47531616466](https://github.com/AIArmada/games/actions/runs/47531616466) at `a8d54e8`, merged #67 into `2b0edbe6`. Both jobs passed in each run, including real Redis tests for #67. Initial deployment of these changes still requires the existing configuration pause and room drain.
 
-Read-only release preflight now verifies native Inertia HTML and JSON representations, Vary and expected component/URL/catalog props for all portal routes. CI pending. No new framework adapter or API.
+Read-only release preflight verifies native Inertia HTML and JSON representations, Vary, expected component/URL/catalog props, asset version consistency and stale-version reload. Both jobs passed in [CI 47533530031](https://github.com/AIArmada/games/actions/runs/47533530031) at `2d37efe`; merged #68 into `f0341ab7`. No new framework adapter or API.
+
+Developer reload: existing nodemon server/queue processes now watch cartridge Rust/JSON sources and build.rs. CI exercises actual nodemon restarts against temporary source fixtures, not a string-only assertion; browser WASM rebuild remains explicit. Verification pending.

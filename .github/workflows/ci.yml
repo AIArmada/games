@@ -279,6 +279,9 @@ jobs:
             - name: Verify cartridge factory
               run: npm run games:factory:test
 
+            - name: Verify development server cartridge reload
+              run: node --test tools/dev-watch.test.mjs
+
             - name: Build and test game WASM
               run: |
                   node --test tools/wasm-dependencies.test.mjs
