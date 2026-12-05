@@ -27,3 +27,5 @@ No private conversation is required. Prefer checking source over asking the owne
 ## Platform and cartridge workstreams
 
 The platform lead prioritizes mandatory shared contracts, build/test gates, authority, persistence and operations. Game agents own only their cartridge directories and associated game-specific documentation; coordinate proposed shared contract changes with the platform lead rather than duplicating room, identity, runtime or catalog code. Merge isolated game PRs only with real native/WASM/browser evidence. Keep direct play independent of accounts and commercial features.
+
+Source isolation: the static browser import gate rejects direct filesystem/Vite-internal paths, private directory aliases, extensionless private JSON/test imports, import-equals and bracket-form globs. It remains a source-policy check, not a sandbox; production bundle/private content checks and review remain necessary.

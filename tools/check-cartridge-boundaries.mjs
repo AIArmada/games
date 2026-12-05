@@ -28,7 +28,7 @@ function cartridge(path) {
 }
 
 function privateAsset(path) {
-    return /(?:^|\/)server\//.test(path) || /(?:\.rs|\/party-[^/]+\.json|\.test\.[cm]?[jt]sx?)$/.test(path);
+    return /(?:^|\/)server(?:\/|$)/.test(path) || /(?:\.rs|\/party-[^/.]+(?:\.json)?|\.test(?:\.[cm]?[jt]sx?)?)$/.test(path);
 }
 
 export function violations(importer, content) {
@@ -47,6 +47,10 @@ export function violations(importer, content) {
             return;
         }
 
+        if (/^(?:file:|\/@fs\/|\/@id\/)/i.test(specifier.text) || specifier.text.includes('\\')) {
+            reject(node, 'Filesystem and Vite-internal paths cannot bypass cartridge ownership');
+            return;
+        }
         const target = targetPath(importer, specifier.text, glob);
         if (glob) {
             if (owner) {
@@ -59,7 +63,9 @@ export function violations(importer, content) {
 
         if (!target) return;
         const targetOwner = cartridge(target);
-        if (targetOwner && privateAsset(target)) {
+        if (target === 'games') {
+            reject(node, 'Import an explicit public cartridge entrypoint through its adapter');
+        } else if (targetOwner && privateAsset(target)) {
             reject(node, 'Server-only cartridge source cannot enter the browser: ' + target);
         } else if (owner && targetOwner === owner) {
             return;
@@ -73,13 +79,21 @@ export function violations(importer, content) {
     function visit(node) {
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
             if (node.moduleSpecifier) inspect(node, node.moduleSpecifier);
+        } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+            inspect(node, node.moduleReference.expression);
         } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
             inspect(node, node.argument.literal);
         } else if (ts.isCallExpression(node)) {
             const expression = node.expression.getText(source);
             if (node.expression.kind === ts.SyntaxKind.ImportKeyword || expression === 'require') {
                 inspect(node, node.arguments[0]);
-            } else if (expression === 'import.meta.glob') {
+            } else if (
+                expression === 'import.meta.glob' ||
+                (ts.isElementAccessExpression(node.expression) &&
+                    node.expression.expression.getText(source) === 'import.meta' &&
+                    ts.isStringLiteralLike(node.expression.argumentExpression) &&
+                    node.expression.argumentExpression.text === 'glob')
+            ) {
                 const pattern = node.arguments[0];
                 if (pattern && ts.isArrayLiteralExpression(pattern)) {
                     for (const element of pattern.elements) inspect(node, element, true);
