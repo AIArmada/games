@@ -10,7 +10,8 @@ const translations = {
     en: {
         title: 'Coastal skyway',
         intro: 'Race three rivals on a 620 m skyway. Collect turquoise energy gates, avoid orange barriers and use boost to race for first place.',
-        instructions: 'Steer with A/D or ←/→. Brake with S or ↓. Hold Space or ↑ to boost. On touchscreens, hold the controls below.',
+        instructions:
+            'Steer with A/D or ←/→. Brake with S or ↓. Hold Space or ↑ to boost. On touchscreens, hold the controls below.',
         loading: 'Preparing the circuit…',
         error: 'This device could not start the 3D circuit.',
         ready: 'Ready to race?',
@@ -43,7 +44,8 @@ const translations = {
     ms: {
         title: 'Litar pesisir',
         intro: 'Berlumba dengan tiga pencabar di litar 620 m. Kumpul tenaga biru kehijauan, elak penghadang jingga dan pecut untuk menjadi juara.',
-        instructions: 'Belok dengan A/D atau ←/→. Brek dengan S atau ↓. Tahan Space atau ↑ untuk pecut. Pada skrin sentuh, tahan kawalan di bawah.',
+        instructions:
+            'Belok dengan A/D atau ←/→. Brek dengan S atau ↓. Tahan Space atau ↑ untuk pecut. Pada skrin sentuh, tahan kawalan di bawah.',
         loading: 'Menyediakan litar…',
         error: 'Peranti ini tidak dapat memulakan litar 3D.',
         ready: 'Sedia berlumba?',
@@ -208,7 +210,12 @@ export default function Game({ locale }: GameProps) {
             const active = new Set([...keys.current].map((key) => actions[key]));
             for (const action of pointers.current.values()) active.add(action);
             const steer = Number(active.has('right')) - Number(active.has('left'));
-            current.rules.advance(steer, Number(active.has('brake')), Number(active.has('boost')), (now - previous) / 1000);
+            current.rules.advance(
+                steer,
+                Number(active.has('brake')),
+                Number(active.has('boost')),
+                (now - previous) / 1000,
+            );
             previous = now;
             current.scene.draw(now);
             const done = Boolean(current.rules.finished());
@@ -307,18 +314,22 @@ export default function Game({ locale }: GameProps) {
                 <div className="rounded-2xl bg-white p-2 sm:p-4">
                     <p className="text-xs font-bold sm:text-sm">{copy.position}</p>
                     <p data-testid="race-position" className="text-2xl font-black tabular-nums sm:text-4xl">
-                        {stats.position}<span className="text-sm text-[#618092]">/4</span>
+                        {stats.position}
+                        <span className="text-sm text-[#618092]">/4</span>
                     </p>
                 </div>
                 <div className="rounded-2xl bg-white p-2 sm:p-4">
                     <p className="text-xs font-bold sm:text-sm">{copy.speed}</p>
                     <p data-testid="race-speed" className="text-2xl font-black tabular-nums sm:text-4xl">
-                        {stats.speed}<span className="ml-1 text-xs text-[#618092]">km/h</span>
+                        {stats.speed}
+                        <span className="ml-1 text-xs text-[#618092]">km/h</span>
                     </p>
                 </div>
                 <div className="rounded-2xl bg-white p-2 sm:p-4">
                     <p className="text-xs font-bold sm:text-sm">{copy.time}</p>
-                    <p data-testid="race-time" className="text-2xl font-black tabular-nums sm:text-4xl">{stats.seconds}s</p>
+                    <p data-testid="race-time" className="text-2xl font-black tabular-nums sm:text-4xl">
+                        {stats.seconds}s
+                    </p>
                 </div>
             </div>
             <div
@@ -332,39 +343,78 @@ export default function Game({ locale }: GameProps) {
                     <div className="max-w-[65%] flex-1 rounded-xl bg-[#17394e]/90 p-2 text-white shadow-lg sm:p-3">
                         <div className="flex justify-between gap-2 text-xs font-bold">
                             <span>{copy.distance}</span>
-                            <span data-testid="race-distance">{stats.distance}/{stats.length} m</span>
+                            <span data-testid="race-distance">
+                                {stats.distance}/{stats.length} m
+                            </span>
                         </div>
-                        <progress aria-label={copy.distance} max={stats.length} value={stats.distance} className="mt-1 h-2 w-full accent-[#44e7d1]" />
+                        <progress
+                            aria-label={copy.distance}
+                            max={stats.length}
+                            value={stats.distance}
+                            className="mt-1 h-2 w-full accent-[#44e7d1]"
+                        />
                     </div>
                     <div className="rounded-xl bg-[#17394e]/90 p-2 text-right text-white shadow-lg sm:p-3">
                         <p className="text-xs font-bold">{copy.gates}</p>
-                        <p data-testid="race-gates" className="text-xl font-black">{stats.gates}/{stats.total}</p>
+                        <p data-testid="race-gates" className="text-xl font-black">
+                            {stats.gates}/{stats.total}
+                        </p>
                     </div>
                 </div>
                 {status !== 'playing' && (
                     <div className="absolute inset-0 grid place-items-center bg-[#18394b]/45 p-3">
                         <div className="w-full max-w-xs rounded-3xl bg-white p-4 text-center shadow-2xl sm:p-6">
                             <p role="status" className="text-xl font-black sm:text-2xl">
-                                {status === 'loading' ? copy.loading : status === 'error' ? copy.error : status === 'paused' ? copy.paused : status === 'finished' ? copy.results : status === 'timeout' ? copy.timeout : copy.ready}
+                                {status === 'loading'
+                                    ? copy.loading
+                                    : status === 'error'
+                                      ? copy.error
+                                      : status === 'paused'
+                                        ? copy.paused
+                                        : status === 'finished'
+                                          ? copy.results
+                                          : status === 'timeout'
+                                            ? copy.timeout
+                                            : copy.ready}
                             </p>
                             {result && (
                                 <div className="mt-2 grid grid-cols-2 gap-2 text-sm font-bold">
-                                    <div className="rounded-xl bg-[#e5f1f5] p-2">{copy.rank}<p className="text-2xl">{stats.position}/4</p></div>
-                                    <div className="rounded-xl bg-[#e5f1f5] p-2">{copy.finishTime}<p className="text-2xl">{stats.elapsed}s</p></div>
-                                    <p>{copy.gates}: {stats.gates}/{stats.total}</p>
-                                    <p>{copy.hits}: {stats.hits}</p>
+                                    <div className="rounded-xl bg-[#e5f1f5] p-2">
+                                        {copy.rank}
+                                        <p className="text-2xl">{stats.position}/4</p>
+                                    </div>
+                                    <div className="rounded-xl bg-[#e5f1f5] p-2">
+                                        {copy.finishTime}
+                                        <p className="text-2xl">{stats.elapsed}s</p>
+                                    </div>
+                                    <p>
+                                        {copy.gates}: {stats.gates}/{stats.total}
+                                    </p>
+                                    <p>
+                                        {copy.hits}: {stats.hits}
+                                    </p>
                                 </div>
                             )}
                             {status !== 'loading' && (
                                 <button
                                     type="button"
                                     className="mt-3 w-full rounded-xl bg-[#087e74] px-4 py-3 font-bold text-white"
-                                    onClick={status === 'error' ? () => {
-                                        setStatus('loading');
-                                        setAttempt((value) => value + 1);
-                                    } : start}
+                                    onClick={
+                                        status === 'error'
+                                            ? () => {
+                                                  setStatus('loading');
+                                                  setAttempt((value) => value + 1);
+                                              }
+                                            : start
+                                    }
                                 >
-                                    {status === 'error' ? copy.retry : status === 'paused' ? copy.resume : status === 'ready' ? copy.start : copy.again}
+                                    {status === 'error'
+                                        ? copy.retry
+                                        : status === 'paused'
+                                          ? copy.resume
+                                          : status === 'ready'
+                                            ? copy.start
+                                            : copy.again}
                                 </button>
                             )}
                         </div>
@@ -376,7 +426,12 @@ export default function Game({ locale }: GameProps) {
                     <span>{copy.energy}</span>
                     <span data-testid="race-energy">{stats.energy}%</span>
                 </div>
-                <progress aria-label={copy.energy} max={100} value={stats.energy} className="mt-2 h-3 w-full accent-[#087e74]" />
+                <progress
+                    aria-label={copy.energy}
+                    max={100}
+                    value={stats.energy}
+                    className="mt-2 h-3 w-full accent-[#087e74]"
+                />
             </div>
             <div className="grid grid-cols-4 gap-2">
                 {controls.map(({ action, glyph, style }) => (
@@ -389,16 +444,28 @@ export default function Game({ locale }: GameProps) {
                         onPointerUp={release}
                         onPointerCancel={release}
                         onLostPointerCapture={release}
-                        className={style + ' grid min-h-16 touch-none place-items-center rounded-2xl p-2 text-white shadow-sm focus-visible:outline-4 focus-visible:outline-[#ffbf32] disabled:opacity-40'}
+                        className={
+                            style +
+                            ' grid min-h-16 touch-none place-items-center rounded-2xl p-2 text-white shadow-sm focus-visible:outline-4 focus-visible:outline-[#ffbf32] disabled:opacity-40'
+                        }
                     >
-                        <span aria-hidden="true" className="text-2xl font-black">{glyph}</span>
+                        <span aria-hidden="true" className="text-2xl font-black">
+                            {glyph}
+                        </span>
                         <span className="text-xs font-bold">{copy[action]}</span>
                     </button>
                 ))}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
                 <p className="max-w-xl">{copy.instructions}</p>
-                <button type="button" disabled={status !== 'playing'} onClick={pause} className="rounded-xl border border-[#254e6a] px-4 py-2 font-bold disabled:opacity-40">{copy.pause}</button>
+                <button
+                    type="button"
+                    disabled={status !== 'playing'}
+                    onClick={pause}
+                    className="rounded-xl border border-[#254e6a] px-4 py-2 font-bold disabled:opacity-40"
+                >
+                    {copy.pause}
+                </button>
             </div>
         </section>
     );

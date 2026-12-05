@@ -53,13 +53,15 @@ impl Default for Race {
 }
 
 pub fn rival_distance(index: usize, elapsed: f32) -> f32 {
-    RIVALS.get(index).map_or(0.0, |&(speed, start, _)| (start + speed * elapsed).min(LENGTH))
+    RIVALS
+        .get(index)
+        .map_or(0.0, |&(speed, start, _)| (start + speed * elapsed).min(LENGTH))
 }
 
 pub fn rival_lateral(index: usize, elapsed: f32) -> f32 {
-    RIVALS.get(index).map_or(0.0, |&(_, _, lane)| {
-        lane + (elapsed * 0.65 + index as f32).sin() * 0.65
-    })
+    RIVALS
+        .get(index)
+        .map_or(0.0, |&(_, _, lane)| lane + (elapsed * 0.65 + index as f32).sin() * 0.65)
 }
 
 impl Race {

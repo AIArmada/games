@@ -149,7 +149,12 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
             const offset = side * (26 + 6 * Math.sin(t * 2));
             if (distance > 180 && distance < 410) {
                 const height = 7 + 16 * (0.5 + 0.5 * Math.sin(t * 1.73));
-                blocks.push({ distance, offset, height: height / 2 - elevation(distance), scale: new THREE.Vector3(5, height, 6) });
+                blocks.push({
+                    distance,
+                    offset,
+                    height: height / 2 - elevation(distance),
+                    scale: new THREE.Vector3(5, height, 6),
+                });
                 windows.push({
                     distance: distance + 3.05,
                     offset,
@@ -300,6 +305,7 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
         hazards.forEach((group, index) => {
             group.visible = (rules.hits() & (1 << index)) === 0;
         });
+        sun.position.copy(point(distance + 178, 63, 53));
         const behind = point(distance - 10, lateral * 0.55, 5.6);
         const target = point(distance + 20, lateral * 0.18, 0.8);
         camera.position.copy(behind);

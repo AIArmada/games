@@ -1,6 +1,6 @@
 mod rules;
 
-use rules::{Race, GATES, HAZARDS, LENGTH, DURATION, rival_distance as ai_distance, rival_lateral as ai_lateral};
+use rules::{DURATION, GATES, HAZARDS, LENGTH, Race, rival_distance as ai_distance, rival_lateral as ai_lateral};
 use std::cell::RefCell;
 
 thread_local! {

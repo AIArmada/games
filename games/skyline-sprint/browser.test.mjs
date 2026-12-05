@@ -5,11 +5,15 @@ export default async function verify({ page, browser, base, output, errors }) {
     await page.screenshot({ path: output + '/skyline-sprint-ready.png', fullPage: true });
     await page.getByRole('button', { name: 'Start race' }).click();
     const canvas = page.getByTestId('race-canvas');
-    await page.waitForFunction(() => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.distance) > 50);
-    assert.equal(await page.getByTestId('race-gates').textContent(), '1/6');
+    await page.waitForFunction(
+        () => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.distance) > 50,
+    );
+    await page.getByTestId('race-gates').filter({ hasText: '1/6' }).waitFor();
     await page.keyboard.down('Space');
     try {
-        await page.waitForFunction(() => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.speed) > 35);
+        await page.waitForFunction(
+            () => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.speed) > 35,
+        );
         await page.screenshot({ path: output + '/skyline-sprint-racing.png', fullPage: true });
     } finally {
         await page.keyboard.up('Space');
@@ -22,7 +26,9 @@ export default async function verify({ page, browser, base, output, errors }) {
     await page.getByRole('button', { name: 'Resume' }).click();
     await page.keyboard.down('ArrowLeft');
     try {
-        await page.waitForFunction(() => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.lateral) < -2);
+        await page.waitForFunction(
+            () => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.lateral) < -2,
+        );
     } finally {
         await page.keyboard.up('ArrowLeft');
     }
@@ -50,7 +56,9 @@ export default async function verify({ page, browser, base, output, errors }) {
             type: 'touchStart',
             touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }],
         });
-        await mobile.waitForFunction(() => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.lateral) > 1);
+        await mobile.waitForFunction(
+            () => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.lateral) > 1,
+        );
         await device.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await mobile.screenshot({ path: output + '/skyline-sprint-mobile.png', fullPage: true });
