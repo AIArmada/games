@@ -83,6 +83,11 @@ jobs:
                   node-version: 24
                   cache: npm
 
+            - name: Verify release room drain gate
+              env:
+                  CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
+              run: node --test tools/room-drain.test.mjs
+
             - name: Verify native cartridge test coverage
               run: |
                   node --test tools/check-native-coverage.test.mjs
