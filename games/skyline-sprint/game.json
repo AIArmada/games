@@ -1,0 +1,22 @@
+{
+    "id": "skyline-sprint",
+    "version": "0.1.0",
+    "modes": ["solo"],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "runtime": "rust-wasm",
+    "renderer": "three",
+    "inputs": ["keyboard", "touch", "pointer"],
+    "translations": {
+        "en": {
+            "title": "Skyline Sprint",
+            "description": "Race three rivals along a twisting coastal skyway. Thread energy gates, dodge barriers and boost to the finish.",
+            "category": "Racing"
+        },
+        "ms": {
+            "title": "Skyline Sprint",
+            "description": "Berlumba dengan tiga pencabar di lebuh raya pesisir. Kumpul tenaga, elak halangan dan pecut ke garisan penamat.",
+            "category": "Perlumbaan"
+        }
+    }
+}
