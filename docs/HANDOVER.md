@@ -181,6 +181,10 @@ Initial party-only CI 47505005406 passed factory, WASM and TypeScript checks; bo
 
 Synchronized #41 with #40 at c9786a84, preserving actual two-guest browser regression and party-only scoped routing. Dual-mode scoped browser verification now runs both modes. Generated server party module names are stable slug-based names, while serialized game tags are unchanged. Added `npm run games:verify -- <slug>` for native, applicable WASM and real scoped browser tests against a running freshly built server. Full CI remains mandatory. No game files changed; combined CI pending.
 
+PR #44 integrated lifecycle instrumentation with current main 63120ef5, corrected frontend formatting and added shared explicit reload recovery for missing/lazy-failed/render-failed cartridges. Actual browser fixture blocks the built Fast Tap JS chunk, restores network then clicks localized reload and verifies playable UI. No production instrumentation or game file edits. Full CI pending; party chunk failure separately unverified. PR #43 initial native coverage gate ran before browser stage; corrected frontend formatter hunks.
+
 ## M-03 Shared authoritative round contract
 
 PR #38 isolated cartridge CI 47506336565 passed at 30b2cc96, merged main bad03d0f; combined main CI and physical playtest pending. Platform PR validates roster at generated constructor and compile-time positive duration below room lifetime. Catalog-driven contract test covers all party modes and roster counts 0–9, duplicate/invalid roster, identity, deadlines, stale/unauthorized input, serialization roundtrip, per-view refresh boundaries and exact final roster score ownership. No individual game files changed. Full CI pending.
+
+PR #45 full CI 47507510489 passed at 277717ef; integrated with main b5c7c4f2 after #42/#44 merged. Combined verification pending.
