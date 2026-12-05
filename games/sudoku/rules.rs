@@ -74,7 +74,7 @@ impl Puzzle {
         let cols = axis(&mut state);
         let mut digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
         shuffle(&mut digits, &mut state);
-        let transpose = random(&mut state) % 2 == 0;
+        let transpose = random(&mut state).is_multiple_of(2);
         let transform = |text: &str| {
             std::array::from_fn(|index| {
                 let (r, c) = (rows[index / 9], cols[index % 9]);
@@ -199,9 +199,9 @@ mod tests {
                 continue;
             }
             let mut available = 0x1ffu16;
-            for other in 0..SIZE {
-                if peers(index, other) && board[other] != 0 {
-                    available &= !(1 << (board[other] - 1));
+            for (other, value) in board.iter().enumerate() {
+                if peers(index, other) && *value != 0 {
+                    available &= !(1 << (*value - 1));
                 }
             }
             let count = available.count_ones();
@@ -236,7 +236,8 @@ mod tests {
                 let puzzle = Puzzle::new(seed, difficulty);
                 assert_eq!(puzzle.clues, Puzzle::new(seed, difficulty).clues);
                 assert_eq!(puzzle.filled(), [42, 35, 28][difficulty as usize]);
-                assert_eq!(count_solutions(&mut puzzle.clues.clone(), 2), 1);
+                let mut board = puzzle.clues;
+                assert_eq!(count_solutions(&mut board, 2), 1);
                 for index in 0..SIZE {
                     assert!((1..=9).contains(&puzzle.solution[index]));
                     assert!((0..SIZE).all(|other| !peers(index, other) || puzzle.solution[index] != puzzle.solution[other]));
