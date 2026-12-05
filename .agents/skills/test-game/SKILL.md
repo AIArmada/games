@@ -1,0 +1,12 @@
+---
+name: test-game
+description: Verify actual native rules, shipped WASM, browser gameplay and mode-specific lifecycle without fake success.
+---
+
+Read [verification](../../../docs/engineering/verification.md), [quick start](../../../docs/games/quick-start.md) and [submission checklist](../../../docs/games/submission.md). Inspect existing game tests and tools/verify-game.mjs. Build a test matrix from the declared mode, inputs, player counts and actual user journey. Test behavior, not incidental implementation.
+
+Solo/dual: cartridge rules.rs #[cfg(test)] tests for deterministic seed/reset, boundaries, invalid actions, win/loss and invariants; cargo test --locked --test cartridge_rules game_MODULE::. wasm.test.mjs exercises actual compiled artifact; npm run games:test -- SLUG. Party/dual: party.rs native tests for server receipt time, roster, invalid/stale/replayed/expired commands, serialize/restore, viewer privacy and exact final score; cargo test --locked --lib features::rooms::rounds::game_MODULE::. Generated native contract checks do not replace game-specific rules coverage. Ensure actual passing tests, not empty filters.
+
+Browser: browser.test.mjs default async receives page/browser/base/output/errors; actual click/keyboard/tap, visible outcome, reset, EN/MS and mobile width. Party party.test.mjs named verifyStart and default journey with page/guest/guests, hostRound/guestRound/guestRounds; assert actual accepted inputs and completion, no fake state. Use stable accessible locators/test IDs, bounded condition waits not arbitrary delays, separate contexts for guests, finally cleanup owned contexts. A screenshot is evidence, not a test of gameplay. Shared harness checks canvas teardown on same-document navigation. Never disable CSP or fake scores for green CI.
+
+Freshly build/run server, configure local isolated PostgreSQL/Redis and Reverb for party; install Playwright per CI. npm run games:verify -- SLUG executes real mode-specific native/WASM/browser gates. Run cargo fmt and standalone rustfmt --edition 2024 on owned Rust; cargo clippy --locked --all-targets -- -D warnings; npm run games:boundaries, types:check, check, build, games:budget and node tools/verify-party-assets.mjs. Full CI required on exact head. Optional offline trial: real trial.test.mjs, npm run games:trial -- SLUG and node tools/trial-smoke.mjs SLUG with offline Chromium, notices and no requests. Record environment, commands, run/artifacts, failures and unrun checks. Human/device testing separate. Do not lower gates or claim unrun tests passed.

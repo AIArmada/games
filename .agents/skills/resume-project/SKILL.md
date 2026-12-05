@@ -1,6 +1,6 @@
 ---
 name: resume-project
-description: Resume any game-platform task from repository evidence without prior conversation.
+description: Resume platform or assigned cartridge work from current repository evidence without prior conversation.
 ---
 
-Read AGENTS.md, docs/README.md, docs/HANDOVER.md and docs/ROADMAP.md. Fetch live PR heads and CI, inspect actual source and applicable rules, select highest unblocked task. Use version-matched framework docs. Preserve branch ownership and do not merge without authorization. Implement a coherent batch, verify actual outcomes, update affected docs and the checkpoint with exact tested revisions, run links, pending work and blockers. See docs/engineering/agents.md. Never infer success from committed code.
+Read AGENTS.md, [handbook](../../../docs/README.md), [current handover](../../../docs/HANDOVER.md) and roadmap; verify live main, PR/base/head, working tree and exact CI. If assigned a game, use docs/games/quick-start.md and create-game, own its directory and PR, do not take unrelated platform backlog or edit global trackers. Platform lead owns shared handover/roadmap and records exact verified revisions, run links, blockers and next action. Use version-matched framework docs for framework APIs. No merging without authorization, no legacy/shims, no fabricated evidence. See docs/engineering/agents.md.

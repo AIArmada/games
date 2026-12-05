@@ -1,0 +1,10 @@
+---
+name: optimize-game
+description: Measure and improve game loading, simulation, rendering, resource cleanup and mobile usability without changing rules.
+---
+
+Read [performance verification](../../../docs/engineering/verification.md), [engine comparison](../../../benchmarks/engine-comparison/README.md) and [cartridge contract](../../../docs/games/cartridge.md). Establish baseline on exact build: device/CPU/GPU/browser/version, resolution/DPR, network/cache conditions, renderer, seed/scene, scenario and repetitions. Separate shell cache, incremental cartridge transfer, decode/compile/init, first playable frame, steady frame median/p95, memory and teardown. Observe before changing; report before/after and variability rather than one lucky run. Software GPU CI is not mobile or production certification.
+
+Use npm run build and npm run games:budget; report browser-artifacts/asset-budget.json. Hard initial gzip limit is 5 MiB per mode, incremental over shell; optional portable HTML 2 MiB raw. Preserve lazy imports; no global renderer dependency. Reduce unnecessary assets, excessive draw calls, geometry/material churn, per-frame allocations, WASM crossing and redundant UI updates. Use bounded fixed-step simulation, cache derived presentation, reuse objects, cap DPR/quality and stop idle render work. Never reduce rule correctness, accessibility, input reliability or privacy for performance. Profile actual low/standard settings and touch responsiveness. For party distinguish rendering from authoritative input/RTT and respect existing HTTP limits; no unreviewed high-frequency protocol.
+
+Teardown on unmount/replay/quality switch: timers, RAF, observer, events, held keys/pointers, audio, canvas and GPU resources. Test repeated same-document transitions and bounded memory; no detached canvas alone is not proof of no leaks. Document measured results, targeted hardware gaps, regression and full CI. Only adopt a new dependency/engine with comparable measured benefit and platform review.
