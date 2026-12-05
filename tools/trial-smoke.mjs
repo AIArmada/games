@@ -6,6 +6,7 @@ import { cartridges } from './cartridges.mjs';
 const id = process.argv[2];
 if (!id) throw new Error('Usage: node tools/trial-smoke.mjs <slug>');
 const [{ directory, manifest }] = cartridges(id);
+if (!manifest.modes.includes('solo')) throw new Error('Portable trials require solo mode');
 const { default: verify } = await import(pathToFileURL(resolve(directory, 'trial.test.mjs')).href);
 const output = 'trial-artifacts';
 const modulePath = process.env.PLAYWRIGHT_MODULE;

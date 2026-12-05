@@ -18,12 +18,16 @@ async fn guest_can_open_every_discovered_game(app: Application) {
     for game in games {
         let slug = game["id"].as_str().expect("validated game ID");
         let url = format!("/play/{slug}");
-        app.get(&url)
-            .await
-            .assert_ok()
-            .assert_inertia()
-            .component("Games/Play")
-            .has("game");
+        if game["modes"].as_array().unwrap().iter().any(|mode| mode == "solo") {
+            app.get(&url)
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .component("Games/Play")
+                .has("game");
+        } else {
+            app.get(&url).await.assert_not_found();
+        }
     }
 }
 

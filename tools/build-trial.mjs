@@ -11,6 +11,7 @@ import { cartridges } from './cartridges.mjs';
 const id = process.argv[2];
 if (!id || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Error('Usage: npm run games:trial -- <slug>');
 const [{ directory, manifest }] = cartridges(id);
+if (!manifest.modes.includes('solo')) throw new Error('Portable trials require solo mode');
 const compile = spawnSync(process.execPath, ['tools/build-games.mjs', id], { stdio: 'inherit' });
 if (compile.error) throw compile.error;
 if (compile.status !== 0) process.exit(compile.status ?? 1);

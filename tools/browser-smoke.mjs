@@ -62,7 +62,7 @@ try {
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
 
-    for (const { directory, manifest } of selected) {
+    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.includes('solo'))) {
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
         const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
@@ -96,6 +96,8 @@ try {
             }
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
+    }
+    if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.includes('party'))) {
         await page.getByRole('link', { name: 'Private party' }).click();
         await page.getByRole('button', { name: 'Create a room' }).click();
         await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
@@ -287,67 +289,72 @@ try {
         }
         guests.splice(1);
         for (const extraContext of extraContexts) await extraContext.close();
-        await page.getByRole('checkbox', { name: 'Brain Battle', exact: true }).uncheck();
-        const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
-        await fastTapChoice.uncheck();
-        await page.getByRole('status').filter({ hasText: 'Select at least one game to start a playlist.' }).waitFor();
-        assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
-        await fastTapChoice.check();
-        await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
-        assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
-        await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
-        const playlistStart = page.waitForResponse(
-            (response) =>
-                response.request().method() === 'POST' &&
-                response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1/5/fast-tap'),
-        );
-        await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
-        const playlistResponse = await playlistStart;
-        assert.ok(playlistResponse.ok());
-        const initialPlaylist = (await playlistResponse.json()).playlist;
-        assert.ok(initialPlaylist.games.length >= 2);
-        assert.ok(initialPlaylist.games.every((game) => game === 'fast-tap'));
-        const total = initialPlaylist.games.length;
-        for (const participant of [page, guest]) {
-            await participant
+        if (!process.argv[2]) {
+            const choices = page.getByRole('checkbox');
+            for (const choice of await choices.all()) await choice.uncheck();
+            const fastTapChoice = page.getByRole('checkbox', { name: 'Fast Tap', exact: true });
+            await page
+                .getByRole('status')
+                .filter({ hasText: 'Select at least one game to start a playlist.' })
+                .waitFor();
+            assert.equal(await page.getByRole('button', { name: 'Start 3-minute playlist' }).isDisabled(), true);
+            await fastTapChoice.check();
+            await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('10');
+            assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
+            await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
+            const playlistStart = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/playlist/1/5/fast-tap'),
+            );
+            await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
+            const playlistResponse = await playlistStart;
+            assert.ok(playlistResponse.ok());
+            const initialPlaylist = (await playlistResponse.json()).playlist;
+            assert.ok(initialPlaylist.games.length >= 2);
+            assert.ok(initialPlaylist.games.every((game) => game === 'fast-tap'));
+            const total = initialPlaylist.games.length;
+            for (const participant of [page, guest]) {
+                await participant
+                    .getByTestId('playlist-progress')
+                    .filter({ hasText: '1/' + total })
+                    .waitFor();
+            }
+            await guest.reload();
+            await guest
                 .getByTestId('playlist-progress')
                 .filter({ hasText: '1/' + total })
                 .waitFor();
+            for (const participant of [page, guest]) {
+                await participant
+                    .getByTestId('playlist-progress')
+                    .filter({ hasText: '2/' + total })
+                    .waitFor({ timeout: 45000 });
+            }
+            for (const participant of [page, guest]) {
+                await participant
+                    .getByRole('status')
+                    .filter({ hasText: `Round 2/${total}: Fast Tap` })
+                    .waitFor();
+            }
+            await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
+            await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
+            await page.getByRole('button', { name: 'Stop playlist' }).click();
+            await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            await expandRoster(2);
+            const fastTap = partyGames.find(({ manifest }) => manifest.id === 'fast-tap');
+            assert.ok(fastTap);
+            const { hostRound, guestRounds } = await startRound(fastTap.manifest);
+            assert.equal(hostRound.scores.length, 2);
+            assert.equal(guestRounds.length, 2);
+            assert.equal(new Set(hostRound.scores.map((score) => score.id)).size, 2);
         }
-        await guest.reload();
-        await guest
-            .getByTestId('playlist-progress')
-            .filter({ hasText: '1/' + total })
-            .waitFor();
-        for (const participant of [page, guest]) {
-            await participant
-                .getByTestId('playlist-progress')
-                .filter({ hasText: '2/' + total })
-                .waitFor({ timeout: 45000 });
-        }
-        for (const participant of [page, guest]) {
-            await participant
-                .getByRole('status')
-                .filter({ hasText: `Round 2/${total}: Fast Tap` })
-                .waitFor();
-        }
-        await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
-        await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
-        await page.getByRole('button', { name: 'Stop playlist' }).click();
-        await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
-        await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
-        await expandRoster(2);
-        const fastTap = partyGames.find(({ manifest }) => manifest.id === 'fast-tap');
-        assert.ok(fastTap);
-        const { hostRound, guestRounds } = await startRound(fastTap.manifest);
-        assert.equal(hostRound.scores.length, 2);
-        assert.equal(guestRounds.length, 2);
-        assert.equal(new Set(hostRound.scores.map((score) => score.id)).size, 2);
         await page.getByRole('button', { name: 'Close room' }).click();
         for (const player of guests) {
             await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
         }
-        console.log('Shared two-guest browser roster and revocation passed');
+        if (!process.argv[2]) console.log('Shared two-guest browser roster and revocation passed');
         await guestContext.close();
     }
     assert.deepEqual(errors, []);
