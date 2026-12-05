@@ -22,7 +22,7 @@ const units = [
     ...Array.from({ length: 9 }, (_, n) => Array.from({ length: 9 }, (_, i) => n * 9 + i)),
     ...Array.from({ length: 9 }, (_, n) => Array.from({ length: 9 }, (_, i) => i * 9 + n)),
     ...Array.from({ length: 9 }, (_, n) =>
-        Array.from({ length: 9 }, (_, i) => (Math.floor(n / 3) * 3 + Math.floor(i / 3)) * 9 + (n % 3) * 3 + i % 3),
+        Array.from({ length: 9 }, (_, i) => (Math.floor(n / 3) * 3 + Math.floor(i / 3)) * 9 + (n % 3) * 3 + (i % 3)),
     ),
 ];
 
@@ -159,12 +159,12 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
     shadow.rotation.x = -Math.PI / 2;
 
     mesh(scene, geometry(roundedSlab(10.12, 10.12, 0.38, 0.54, 0.16)), deepJade, 0, -0.93, 0);
-    mesh(scene, geometry(roundedSlab(10.02, 10.02, 0.10, 0.50, 0.07)), gold, 0, -0.44, 0);
+    mesh(scene, geometry(roundedSlab(10.02, 10.02, 0.1, 0.5, 0.07)), gold, 0, -0.44, 0);
     mesh(scene, geometry(roundedSlab(9.87, 9.87, 0.18, 0.47, 0.08)), porcelain, 0, -0.31, 0);
     mesh(scene, geometry(roundedSlab(9.66, 9.66, 0.12, 0.32, 0.05)), deepJade, 0, -0.08, 0);
 
     const plinth = geometry(roundedSlab(3.02, 3.02, 0.12, 0.19, 0.065));
-    const plinthTrim = geometry(roundedSlab(3.06, 3.06, 0.05, 0.20, 0.045));
+    const plinthTrim = geometry(roundedSlab(3.06, 3.06, 0.05, 0.2, 0.045));
     for (let z = 0; z < 3; z++) {
         for (let x = 0; x < 3; x++) {
             const px = coordinate(x * 3 + 1);
@@ -174,7 +174,7 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
         }
     }
 
-    const tileShape = geometry(roundedSlab(0.85, 0.85, 0.20, 0.13, 0.055));
+    const tileShape = geometry(roundedSlab(0.85, 0.85, 0.2, 0.13, 0.055));
     const tileUnder = geometry(roundedSlab(0.87, 0.87, 0.065, 0.14, 0.035));
     const digitPlane = geometry(new THREE.PlaneGeometry(0.79, 0.79));
     const tiles = Array.from({ length: COUNT }, (_, index) => {
@@ -190,11 +190,29 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
         mesh(group, tileShape, material);
         const { context, texture } = colorTexture();
         textures.add(texture);
-        const digitMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
+        const digitMaterial = new THREE.MeshBasicMaterial({
+            map: texture,
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+        });
         materials.add(digitMaterial);
         const digit = mesh(group, digitPlane, digitMaterial, 0, 0.258, 0);
         digit.rotation.x = -Math.PI / 2;
-        return { group, material, context, texture, x, z, lift: 0, from: 0, target: 0, changed: 0, pulse: -Infinity, paint: '' };
+        return {
+            group,
+            material,
+            context,
+            texture,
+            x,
+            z,
+            lift: 0,
+            from: 0,
+            target: 0,
+            changed: 0,
+            pulse: -Infinity,
+            paint: '',
+        };
     });
 
     const gemGeometry = geometry(new THREE.OctahedronGeometry(0.37, 0));
@@ -204,8 +222,12 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
         surface('#b4a1e8', 0.25, 0.25),
     ];
     const gems = [
-        [-5.38, 0.32, -4.75], [5.38, 0.45, -3.8], [-5.43, 0.2, 3.4], [5.45, 0.4, 4.3],
-        [-5.23, 0.0, -2.95], [5.22, 0.0, 2.7],
+        [-5.38, 0.32, -4.75],
+        [5.38, 0.45, -3.8],
+        [-5.43, 0.2, 3.4],
+        [5.45, 0.4, 4.3],
+        [-5.23, 0.0, -2.95],
+        [5.22, 0.0, 2.7],
     ].map(([x, y, z], index) => {
         const object = mesh(scene, gemGeometry, gemMaterials[index % gemMaterials.length], x, y, z);
         object.rotation.set(index * 0.23, index * 0.8, 0.12);
@@ -227,7 +249,7 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
     rim.position.set(7, 9, -9);
     scene.add(rim);
 
-    const sparkleGeometry = geometry(new THREE.OctahedronGeometry(0.10));
+    const sparkleGeometry = geometry(new THREE.OctahedronGeometry(0.1));
     const sparkleMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
     materials.add(sparkleMaterial);
     const sparkles = new THREE.InstancedMesh(sparkleGeometry, sparkleMaterial, 96);
@@ -306,11 +328,13 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
             const v = new THREE.Vector3(x, y, z).project(camera);
             return { x: (v.x + 1) * 50, y: (1 - v.y) * 50 };
         };
-        onLayout(tiles.map(({ x, z }) => {
-            const a = point(x - 0.49, 0.62, z - 0.49);
-            const b = point(x + 0.49, 0.62, z + 0.49);
-            return { left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y };
-        }));
+        onLayout(
+            tiles.map(({ x, z }) => {
+                const a = point(x - 0.49, 0.62, z - 0.49);
+                const b = point(x + 0.49, 0.62, z + 0.49);
+                return { left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y };
+            }),
+        );
         schedule();
     }
 
@@ -322,10 +346,17 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
         const now = performance.now();
         const nextUnits = completedUnits(cells);
         const first = previous.length === 0;
-        const reset = !first && cells.some((cell, index) => cell.given !== previous[index].given || (cell.given && cell.value !== previous[index].value));
+        const reset =
+            !first &&
+            cells.some(
+                (cell, index) =>
+                    cell.given !== previous[index].given || (cell.given && cell.value !== previous[index].value),
+            );
         if (reset) {
             celebration = -Infinity;
-            tiles.forEach((tile) => { tile.pulse = -Infinity; });
+            tiles.forEach((tile) => {
+                tile.pulse = -Infinity;
+            });
         }
         const newlyComplete = new Set<number>();
         if (!first && !reset) {
@@ -340,7 +371,21 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
             const same = selection >= 0 && cell.value > 0 && cells[selection].value === cell.value;
             const bad = cell.conflict || (checked && cell.incorrect);
             const completeBox = nextUnits[18 + box(index)];
-            const color = bad ? '#f6b2a1' : active ? '#f6cf72' : completeBox ? '#b7ead0' : same ? '#d1edd6' : cell.given ? '#fff2d5' : peer ? '#c1e5ce' : cell.value ? '#d9eee1' : '#b9d7cb';
+            const color = bad
+                ? '#f6b2a1'
+                : active
+                  ? '#f6cf72'
+                  : completeBox
+                    ? '#b7ead0'
+                    : same
+                      ? '#d1edd6'
+                      : cell.given
+                        ? '#fff2d5'
+                        : peer
+                          ? '#c1e5ce'
+                          : cell.value
+                            ? '#d9eee1'
+                            : '#b9d7cb';
             const ink = bad ? '#8f2e28' : cell.given ? '#244f47' : '#126554';
             const key = [cell.value, cell.notes, ink].join(':');
             if (tile.paint !== key) {
@@ -355,7 +400,10 @@ export function createScene(canvas: HTMLCanvasElement, onLayout: (areas: HitArea
                 tile.target = target;
                 tile.changed = now;
             }
-            if ((!first && !reset && cell.value !== previous[index].value && cell.value !== 0) || newlyComplete.has(index)) {
+            if (
+                (!first && !reset && cell.value !== previous[index].value && cell.value !== 0) ||
+                newlyComplete.has(index)
+            ) {
                 tile.pulse = now + (newlyComplete.has(index) ? (row(index) + col(index)) * 22 : 0);
             }
         }

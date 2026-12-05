@@ -41,7 +41,11 @@ try {
     assert.ok(notices.includes('Permission is hereby granted'));
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
-    console.log('Portable ' + manifest.translations.en.title + ' played and finished with Chromium offline, no external requests');
+    console.log(
+        'Portable ' +
+            manifest.translations.en.title +
+            ' played and finished with Chromium offline, no external requests',
+    );
 } finally {
     await browser.close();
 }

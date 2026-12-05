@@ -6,9 +6,9 @@ const digit = (page, number) => page.getByTestId('sudoku-number-' + number);
 
 async function boardValues(page) {
     await cell(page, 80).waitFor();
-    return page.locator('[data-testid^="sudoku-cell-"]').evaluateAll((elements) =>
-        elements.map((element) => Number(element.dataset.value)),
-    );
+    return page
+        .locator('[data-testid^="sudoku-cell-"]')
+        .evaluateAll((elements) => elements.map((element) => Number(element.dataset.value)));
 }
 
 export async function playPuzzle(page, output, prefix) {
@@ -25,7 +25,7 @@ export async function playPuzzle(page, output, prefix) {
     assert.equal(await cell(page, given).getAttribute('data-value'), String(board[given]));
 
     await cell(page, blank).click();
-    const right = Math.min(blank % 9 + 1, 8) + Math.floor(blank / 9) * 9;
+    const right = Math.min((blank % 9) + 1, 8) + Math.floor(blank / 9) * 9;
     await page.keyboard.press('ArrowRight');
     assert.equal(await cell(page, right).getAttribute('aria-pressed'), 'true');
     await cell(page, blank).click();
@@ -54,7 +54,7 @@ export async function playPuzzle(page, output, prefix) {
     assert.equal(await cell(page, blank).getAttribute('data-value'), '0');
     assert.equal(await page.getByTestId('sudoku-hints').textContent(), '2/3');
 
-    const blanks = board.flatMap((value, index) => value ? [] : [index]);
+    const blanks = board.flatMap((value, index) => (value ? [] : [index]));
     for (const [step, index] of blanks.entries()) {
         await cell(page, index).click();
         await page.keyboard.press(String(solution[index]));

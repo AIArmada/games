@@ -1,18 +1,12 @@
 {
     "id": "sudoku",
     "version": "0.1.0",
-    "modes": [
-        "solo"
-    ],
+    "modes": ["solo"],
     "minPlayers": 1,
     "maxPlayers": 1,
     "runtime": "rust-wasm",
     "renderer": "three",
-    "inputs": [
-        "keyboard",
-        "touch",
-        "pointer"
-    ],
+    "inputs": ["keyboard", "touch", "pointer"],
     "translations": {
         "en": {
             "title": "Sudoku Prism",

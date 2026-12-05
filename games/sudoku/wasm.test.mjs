@@ -37,6 +37,9 @@ for (let difficulty = 0; difficulty < 3; difficulty++) {
     assert.equal(rules.place(blank, 0), 0);
     rules.reset(42, difficulty);
     assert.equal(rules.finished(), 0);
-    assert.deepEqual(Array.from({ length: 81 }, (_, index) => rules.value(index)), board);
+    assert.deepEqual(
+        Array.from({ length: 81 }, (_, index) => rules.value(index)),
+        board,
+    );
 }
 console.log('Sudoku Prism WASM contract passed (' + bytes.length + ' bytes)');

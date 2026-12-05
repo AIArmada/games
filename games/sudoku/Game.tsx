@@ -45,7 +45,8 @@ const translations = {
         allDone: 'Prism restored!',
         complete: 'All nine gardens are shining.',
         replay: 'Discover another puzzle',
-        instructions: 'Fill every row, column and 3×3 garden with 1–9. Select a tile, then tap a number. Use arrow keys to move, 1–9 to enter, N for notes and Backspace to erase.',
+        instructions:
+            'Fill every row, column and 3×3 garden with 1–9. Select a tile, then tap a number. Use arrow keys to move, 1–9 to enter, N for notes and Backspace to erase.',
         board: 'Sudoku crystal board',
         noPressure: 'No time limit. Enjoy the puzzle at your own pace.',
         score: 'Numbers remaining',
@@ -88,7 +89,8 @@ const translations = {
         allDone: 'Prisma dipulihkan!',
         complete: 'Kesemua sembilan taman bersinar.',
         replay: 'Terokai teka-teki lain',
-        instructions: 'Isi setiap baris, lajur dan taman 3×3 dengan 1–9. Pilih jubin dan tekan nombor. Gunakan kekunci anak panah, 1–9, N untuk catatan dan Backspace untuk memadam.',
+        instructions:
+            'Isi setiap baris, lajur dan taman 3×3 dengan 1–9. Pilih jubin dan tekan nombor. Gunakan kekunci anak panah, 1–9, N untuk catatan dan Backspace untuk memadam.',
         board: 'Papan kristal Sudoku',
         noPressure: 'Tiada had masa. Nikmati permainan mengikut rentak anda.',
         score: 'Nombor berbaki',
@@ -120,7 +122,13 @@ function newSeed() {
 }
 
 function duration(seconds: number) {
-    return Math.floor(seconds / 60).toString().padStart(2, '0') + ':' + (seconds % 60).toString().padStart(2, '0');
+    return (
+        Math.floor(seconds / 60)
+            .toString()
+            .padStart(2, '0') +
+        ':' +
+        (seconds % 60).toString().padStart(2, '0')
+    );
 }
 
 export default function Game({ locale }: GameProps) {
@@ -269,11 +277,16 @@ export default function Game({ locale }: GameProps) {
         } else {
             const r = Math.floor(selected / 9);
             const c = selected % 9;
-            const next = key === 'ArrowUp' ? Math.max(0, r - 1) * 9 + c
-                : key === 'ArrowDown' ? Math.min(8, r + 1) * 9 + c
-                : key === 'ArrowLeft' ? r * 9 + Math.max(0, c - 1)
-                : key === 'ArrowRight' ? r * 9 + Math.min(8, c + 1)
-                : selected;
+            const next =
+                key === 'ArrowUp'
+                    ? Math.max(0, r - 1) * 9 + c
+                    : key === 'ArrowDown'
+                      ? Math.min(8, r + 1) * 9 + c
+                      : key === 'ArrowLeft'
+                        ? r * 9 + Math.max(0, c - 1)
+                        : key === 'ArrowRight'
+                          ? r * 9 + Math.min(8, c + 1)
+                          : selected;
             if (key.startsWith('Arrow')) {
                 event.preventDefault();
                 select(next, true);
@@ -285,7 +298,8 @@ export default function Game({ locale }: GameProps) {
     const editable = status === 'playing' && Boolean(chosen && !chosen.given) && !finished;
     const active = status === 'playing' && !finished;
     const gardens = board ? completedUnits(board.cells).slice(18).filter(Boolean).length : 0;
-    const controlClass = 'min-h-12 rounded-xl border border-[#cbded1] bg-white px-3 py-2 text-sm font-bold text-[#24594f] transition hover:bg-[#e4f3e6] focus-visible:outline-3 focus-visible:outline-[#bc8b31] disabled:opacity-40';
+    const controlClass =
+        'min-h-12 rounded-xl border border-[#cbded1] bg-white px-3 py-2 text-sm font-bold text-[#24594f] transition hover:bg-[#e4f3e6] focus-visible:outline-3 focus-visible:outline-[#bc8b31] disabled:opacity-40';
     const count = (value: number) => board?.cells.filter((cell) => cell.value === value).length ?? 0;
 
     return (
@@ -299,8 +313,12 @@ export default function Game({ locale }: GameProps) {
                 <div className="flex flex-wrap items-end gap-2">
                     <label className="grid gap-1 text-xs font-bold">
                         {copy.difficulty}
-                        <select value={difficulty} disabled={status !== 'playing'} onChange={(event) => reset(Number(event.target.value))}
-                            className="rounded-xl border border-[#cbded1] bg-white px-3 py-3 text-sm">
+                        <select
+                            value={difficulty}
+                            disabled={status !== 'playing'}
+                            onChange={(event) => reset(Number(event.target.value))}
+                            className="rounded-xl border border-[#cbded1] bg-white px-3 py-3 text-sm"
+                        >
                             <option value={0}>{copy.calm}</option>
                             <option value={1}>{copy.flow}</option>
                             <option value={2}>{copy.master}</option>
@@ -308,8 +326,11 @@ export default function Game({ locale }: GameProps) {
                     </label>
                     <label className="grid gap-1 text-xs font-bold">
                         {copy.graphics}
-                        <select value={quality} onChange={(event) => setQuality(event.target.value === 'low' ? 'low' : 'standard')}
-                            className="rounded-xl border border-[#cbded1] bg-white px-3 py-3 text-sm">
+                        <select
+                            value={quality}
+                            onChange={(event) => setQuality(event.target.value === 'low' ? 'low' : 'standard')}
+                            className="rounded-xl border border-[#cbded1] bg-white px-3 py-3 text-sm"
+                        >
                             <option value="standard">{copy.standard}</option>
                             <option value="low">{copy.low}</option>
                         </select>
@@ -320,13 +341,29 @@ export default function Game({ locale }: GameProps) {
             <div className="grid grid-cols-3 gap-2">
                 <div className="rounded-2xl bg-white p-3 sm:p-4">
                     <p className="text-xs font-bold text-[#587768]">{copy.restored}</p>
-                    <p data-testid="sudoku-filled" className="text-2xl font-black tabular-nums sm:text-3xl">{board?.filled ?? 0}<span className="text-sm font-bold text-[#8aa397]">/81</span></p>
-                    <progress aria-label={copy.restored} max={81} value={board?.filled ?? 0} className="mt-2 h-2 w-full accent-[#3d9278]" />
+                    <p data-testid="sudoku-filled" className="text-2xl font-black tabular-nums sm:text-3xl">
+                        {board?.filled ?? 0}
+                        <span className="text-sm font-bold text-[#8aa397]">/81</span>
+                    </p>
+                    <progress
+                        aria-label={copy.restored}
+                        max={81}
+                        value={board?.filled ?? 0}
+                        className="mt-2 h-2 w-full accent-[#3d9278]"
+                    />
                 </div>
                 <div className="rounded-2xl bg-white p-3 sm:p-4">
                     <p className="text-xs font-bold text-[#587768]">{copy.gardens}</p>
-                    <p data-testid="sudoku-gardens" className="text-2xl font-black tabular-nums sm:text-3xl">{gardens}<span className="text-sm font-bold text-[#8aa397]">/9</span></p>
-                    <progress aria-label={copy.gardens} max={9} value={gardens} className="mt-2 h-2 w-full accent-[#c9a24a]" />
+                    <p data-testid="sudoku-gardens" className="text-2xl font-black tabular-nums sm:text-3xl">
+                        {gardens}
+                        <span className="text-sm font-bold text-[#8aa397]">/9</span>
+                    </p>
+                    <progress
+                        aria-label={copy.gardens}
+                        max={9}
+                        value={gardens}
+                        className="mt-2 h-2 w-full accent-[#c9a24a]"
+                    />
                 </div>
                 <div className="rounded-2xl bg-white p-3 sm:p-4">
                     <p className="text-xs font-bold text-[#587768]">{copy.elapsed}</p>
@@ -337,7 +374,13 @@ export default function Game({ locale }: GameProps) {
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
                 <div className="relative isolate aspect-square overflow-hidden rounded-[1.6rem] bg-[#dceee7] shadow-inner sm:aspect-[1.18]">
-                    <canvas key={attempt} ref={canvas} data-testid="sudoku-canvas" aria-hidden="true" className="absolute inset-0 block size-full" />
+                    <canvas
+                        key={attempt}
+                        ref={canvas}
+                        data-testid="sudoku-canvas"
+                        aria-hidden="true"
+                        className="absolute inset-0 block size-full"
+                    />
                     {board && status === 'playing' && (
                         <div role="group" aria-label={copy.board} onKeyDown={keyboard} className="absolute inset-0">
                             {board.cells.map((cell, index) => {
@@ -345,20 +388,43 @@ export default function Game({ locale }: GameProps) {
                                 if (!area) return null;
                                 const label = [
                                     copy.row + ' ' + (Math.floor(index / 9) + 1),
-                                    copy.column + ' ' + (index % 9 + 1),
+                                    copy.column + ' ' + ((index % 9) + 1),
                                     cell.value || copy.empty,
                                     cell.given ? copy.given : '',
-                                    cell.notes ? copy.pencil + ' ' + numbers.filter((number) => cell.notes & (1 << (number - 1))).join(', ') : '',
+                                    cell.notes
+                                        ? copy.pencil +
+                                          ' ' +
+                                          numbers.filter((number) => cell.notes & (1 << (number - 1))).join(', ')
+                                        : '',
                                     cell.conflict ? copy.conflict : checked && cell.incorrect ? copy.wrong : '',
-                                ].filter(Boolean).join(', ');
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ');
                                 return (
-                                    <button key={index} ref={(element) => { buttons.current[index] = element; }}
-                                        type="button" data-testid={'sudoku-cell-' + index} data-value={cell.value} data-given={cell.given}
-                                        data-notes={cell.notes} data-conflict={cell.conflict} data-incorrect={checked && cell.incorrect}
-                                        aria-label={label} aria-pressed={selected === index} tabIndex={selected === index ? 0 : -1}
-                                        onClick={() => select(index)} onFocus={() => select(index)}
+                                    <button
+                                        key={index}
+                                        ref={(element) => {
+                                            buttons.current[index] = element;
+                                        }}
+                                        type="button"
+                                        data-testid={'sudoku-cell-' + index}
+                                        data-value={cell.value}
+                                        data-given={cell.given}
+                                        data-notes={cell.notes}
+                                        data-conflict={cell.conflict}
+                                        data-incorrect={checked && cell.incorrect}
+                                        aria-label={label}
+                                        aria-pressed={selected === index}
+                                        tabIndex={selected === index ? 0 : -1}
+                                        onClick={() => select(index)}
+                                        onFocus={() => select(index)}
                                         className="absolute rounded-md bg-transparent outline-offset-1 focus-visible:outline-3 focus-visible:outline-[#235e55]"
-                                        style={{ left: area.left + '%', top: area.top + '%', width: area.width + '%', height: area.height + '%' }}
+                                        style={{
+                                            left: area.left + '%',
+                                            top: area.top + '%',
+                                            width: area.width + '%',
+                                            height: area.height + '%',
+                                        }}
                                     />
                                 );
                             })}
@@ -367,23 +433,35 @@ export default function Game({ locale }: GameProps) {
                     {status !== 'playing' && (
                         <div className="absolute inset-0 grid place-items-center bg-[#e5f3e9]/90 p-4">
                             <div className="rounded-3xl bg-white p-6 text-center shadow-lg">
-                                <p role="status" className="text-lg font-black">{status === 'loading' ? copy.loading : copy.error}</p>
-                                {status === 'error' && <button type="button" className="mt-3 rounded-xl bg-[#246e60] px-5 py-3 font-bold text-white" onClick={() => {
-                                    setStatus('loading');
-                                    setBoard(null);
-                                    setDifficulty(0);
-                                    setSeconds(0);
-                                    setNotes(false);
-                                    setChecked(false);
-                                    setMessage(null);
-                                    setAttempt((value) => value + 1);
-                                }}>{copy.retry}</button>}
+                                <p role="status" className="text-lg font-black">
+                                    {status === 'loading' ? copy.loading : copy.error}
+                                </p>
+                                {status === 'error' && (
+                                    <button
+                                        type="button"
+                                        className="mt-3 rounded-xl bg-[#246e60] px-5 py-3 font-bold text-white"
+                                        onClick={() => {
+                                            setStatus('loading');
+                                            setBoard(null);
+                                            setDifficulty(0);
+                                            setSeconds(0);
+                                            setNotes(false);
+                                            setChecked(false);
+                                            setMessage(null);
+                                            setAttempt((value) => value + 1);
+                                        }}
+                                    >
+                                        {copy.retry}
+                                    </button>
+                                )}
                             </div>
                         </div>
                     )}
                     {finished && status === 'playing' && (
                         <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl border border-[#dfc27c] bg-[#fff9e6]/95 p-3 text-center shadow-xl sm:inset-x-8">
-                            <p role="status" className="text-2xl font-black text-[#246e60]">{copy.allDone}</p>
+                            <p role="status" className="text-2xl font-black text-[#246e60]">
+                                {copy.allDone}
+                            </p>
                             <p className="text-sm font-bold">{copy.complete}</p>
                         </div>
                     )}
@@ -392,35 +470,96 @@ export default function Game({ locale }: GameProps) {
                     <div className="flex items-center justify-between gap-2">
                         <div>
                             <h3 className="text-xl font-black">{copy.palette}</h3>
-                            <p className="text-xs text-[#587768]">{chosen ? copy.row + ' ' + (Math.floor(selected / 9) + 1) + ' · ' + copy.column + ' ' + (selected % 9 + 1) : copy.select}</p>
+                            <p className="text-xs text-[#587768]">
+                                {chosen
+                                    ? copy.row +
+                                      ' ' +
+                                      (Math.floor(selected / 9) + 1) +
+                                      ' · ' +
+                                      copy.column +
+                                      ' ' +
+                                      ((selected % 9) + 1)
+                                    : copy.select}
+                            </p>
                         </div>
-                        <span className="rounded-full bg-[#e8f1e7] px-3 py-2 text-xs font-bold">{notes ? copy.pencil : chosen?.value || '—'}</span>
+                        <span className="rounded-full bg-[#e8f1e7] px-3 py-2 text-xs font-bold">
+                            {notes ? copy.pencil : chosen?.value || '—'}
+                        </span>
                     </div>
                     <div className="grid grid-cols-5 gap-2 sm:grid-cols-9 lg:grid-cols-3" aria-label={copy.score}>
                         {numbers.map((number) => (
-                            <button key={number} type="button" data-testid={'sudoku-number-' + number} aria-label={String(number)} disabled={!editable}
+                            <button
+                                key={number}
+                                type="button"
+                                data-testid={'sudoku-number-' + number}
+                                aria-label={String(number)}
+                                disabled={!editable}
                                 onClick={() => enter(number)}
-                                className="grid min-h-14 place-items-center rounded-2xl border border-[#dbd9be] bg-linear-to-b from-[#fff8db] to-[#f1e7bc] px-1 py-2 shadow-[0_3px_0_#c4b17a] transition hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-3 focus-visible:outline-[#bc8b31] disabled:opacity-45 motion-reduce:transform-none">
+                                className="grid min-h-14 place-items-center rounded-2xl border border-[#dbd9be] bg-linear-to-b from-[#fff8db] to-[#f1e7bc] px-1 py-2 shadow-[0_3px_0_#c4b17a] transition hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-3 focus-visible:outline-[#bc8b31] disabled:opacity-45 motion-reduce:transform-none"
+                            >
                                 <span className="text-2xl font-black text-[#24594f]">{number}</span>
-                                <span aria-hidden="true" className="text-[0.65rem] font-bold text-[#7a815b]">{Math.max(0, 9 - count(number))}</span>
+                                <span aria-hidden="true" className="text-[0.65rem] font-bold text-[#7a815b]">
+                                    {Math.max(0, 9 - count(number))}
+                                </span>
                             </button>
                         ))}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                        <button type="button" className={controlClass + (notes ? ' !border-[#3b9379] !bg-[#e2f3e8]' : '')} aria-pressed={notes} disabled={!active} onClick={() => setNotes((value) => !value)}>{copy.pencil}</button>
-                        <button type="button" className={controlClass} disabled={!active || !board?.canUndo} onClick={undo}>{copy.undo}</button>
-                        <button type="button" className={controlClass} disabled={!editable} onClick={erase}>{copy.erase}</button>
-                        <button type="button" className={controlClass} disabled={!editable || !board?.hints} onClick={hint}>{copy.hint} <span data-testid="sudoku-hints">{board?.hints ?? 0}/3</span></button>
-                        <button type="button" className={controlClass + ' col-span-2'} disabled={!active} onClick={check}>{copy.check}</button>
+                        <button
+                            type="button"
+                            className={controlClass + (notes ? ' !border-[#3b9379] !bg-[#e2f3e8]' : '')}
+                            aria-pressed={notes}
+                            disabled={!active}
+                            onClick={() => setNotes((value) => !value)}
+                        >
+                            {copy.pencil}
+                        </button>
+                        <button
+                            type="button"
+                            className={controlClass}
+                            disabled={!active || !board?.canUndo}
+                            onClick={undo}
+                        >
+                            {copy.undo}
+                        </button>
+                        <button type="button" className={controlClass} disabled={!editable} onClick={erase}>
+                            {copy.erase}
+                        </button>
+                        <button
+                            type="button"
+                            className={controlClass}
+                            disabled={!editable || !board?.hints}
+                            onClick={hint}
+                        >
+                            {copy.hint} <span data-testid="sudoku-hints">{board?.hints ?? 0}/3</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={controlClass + ' col-span-2'}
+                            disabled={!active}
+                            onClick={check}
+                        >
+                            {copy.check}
+                        </button>
                     </div>
-                    {message && <p role="status" className="rounded-xl bg-[#edf6ed] p-3 text-sm font-bold">{copy[message]}</p>}
-                    <button type="button" disabled={status !== 'playing'} onClick={() => reset(difficulty)}
-                        className="rounded-xl bg-[#246e60] px-4 py-3 font-black text-white shadow-sm transition hover:bg-[#1c5a4e] focus-visible:outline-3 focus-visible:outline-[#bc8b31] disabled:opacity-45">
+                    {message && (
+                        <p role="status" className="rounded-xl bg-[#edf6ed] p-3 text-sm font-bold">
+                            {copy[message]}
+                        </p>
+                    )}
+                    <button
+                        type="button"
+                        disabled={status !== 'playing'}
+                        onClick={() => reset(difficulty)}
+                        className="rounded-xl bg-[#246e60] px-4 py-3 font-black text-white shadow-sm transition hover:bg-[#1c5a4e] focus-visible:outline-3 focus-visible:outline-[#bc8b31] disabled:opacity-45"
+                    >
                         {finished ? copy.replay : copy.newPuzzle}
                     </button>
                 </div>
             </div>
-            <p className="rounded-2xl border border-[#d5e4d6] bg-white/75 p-4 text-sm leading-relaxed text-[#476b5a]">{copy.instructions}</p>
+            <p className="rounded-2xl border border-[#d5e4d6] bg-white/75 p-4 text-sm leading-relaxed text-[#476b5a]">
+                {copy.instructions}
+            </p>
         </section>
     );
 }
