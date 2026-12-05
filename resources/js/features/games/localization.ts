@@ -42,7 +42,8 @@ export const messages = {
         requiresWasm: 'Permainan ini memerlukan WebAssembly, yang tidak tersedia dalam pelayar ini.',
         requiresWebgl2: 'Permainan 3D ini memerlukan WebGL 2, yang tidak tersedia dalam pelayar ini.',
         chooseCompatibleGame: 'Pilih permainan lain atau cuba pelayar dan peranti yang menyokong permainan ini.',
-        partyDeviceUnsupported: 'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
+        partyDeviceUnsupported:
+            'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
     },
 } satisfies Record<Locale, Record<string, string>>;
 
