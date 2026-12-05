@@ -65,22 +65,26 @@ export default function Index({ games }: { games: GameManifest[] }) {
             timer = window.setTimeout(() => {
                 timer = undefined;
                 void refresh();
-            }, delay);
+            }, Math.min(delay, 2_147_483_647));
         }
 
         function invalidate() {
-            if (!active() || performance.now() < blockedUntil) return;
-            if (blockedUntil > 0) {
-                blockedUntil = 0;
-                failures = 0;
-            }
+            if (!active()) return;
             pending = true;
             if (running || timer !== undefined) return;
-            schedule(500);
+            schedule(Math.max(500, blockedUntil - performance.now()));
         }
 
         async function refresh() {
             if (!credentials || !active() || running) return;
+            if (blockedUntil > performance.now()) {
+                schedule(blockedUntil - performance.now());
+                return;
+            }
+            if (blockedUntil > 0) {
+                blockedUntil = 0;
+                failures = 0;
+            }
             running = true;
             pending = false;
             try {
@@ -110,8 +114,8 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 setSnapshotUnavailable(true);
                 setError(failure instanceof RoomError ? failure.status : 0);
                 const delay = snapshotRetryDelay(failure, failures++);
-                pending = false;
                 if (delay !== null) {
+                    pending = false;
                     schedule(delay);
                 } else {
                     const retryAfter = failure instanceof RoomError ? (failure.retryAfter ?? 0) : 0;
