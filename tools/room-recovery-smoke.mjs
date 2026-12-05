@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -89,14 +89,45 @@ async function crash(child) {
     children.delete(child);
 }
 
+const upstream = new URL(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379');
+assert.equal(upstream.protocol, 'redis:');
+assert.equal(upstream.hostname, '127.0.0.1', 'Redis fault injection requires isolated loopback Redis');
+const redisSockets = new Set();
+let redisAvailable = true;
+const redisProxy = createServer((client) => {
+    if (!redisAvailable) {
+        client.destroy();
+        return;
+    }
+    const server = connect(Number(upstream.port || '6379'), upstream.hostname);
+    redisSockets.add(client);
+    redisSockets.add(server);
+    for (const [socket, other] of [
+        [client, server],
+        [server, client],
+    ]) {
+        socket.on('error', () => socket.destroy());
+        socket.on('close', () => {
+            redisSockets.delete(socket);
+            other.destroy();
+        });
+    }
+    client.pipe(server).pipe(client);
+});
+
 let browser;
 let page;
 let guest;
 try {
     for (const port of [8000, 8001, 8080]) await requireFreePort(port);
+    redisProxy.listen(0, '127.0.0.1');
+    await once(redisProxy, 'listening');
+    const proxied = new URL(upstream);
+    proxied.port = String(redisProxy.address().port);
+    const redisEnv = { REDIS_URL: proxied.href };
     let reverb = start('reverb-initial', ['reverb:start']);
-    let primary = start('primary-initial');
-    const secondary = start('peer', [], { SERVER_PORT: '8001' });
+    let primary = start('primary-initial', [], redisEnv);
+    const secondary = start('peer', [], { ...redisEnv, SERVER_PORT: '8001' });
     await Promise.all([ready(reverb, reverbUrl, true), ready(primary, base + '/up'), ready(secondary, peer + '/up')]);
 
     browser = await chromium.launch();
@@ -145,7 +176,7 @@ try {
     const locked = await page.request.post(peer + path + '/lock', { headers });
     assert.equal(locked.status(), 200);
     assert.equal((await locked.json()).locked, true);
-    primary = start('primary-restarted');
+    primary = start('primary-restarted', [], redisEnv);
     await ready(primary, base + '/up');
     await page.reload();
     await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
@@ -155,6 +186,36 @@ try {
     await guest.getByRole('heading', { name: 'You are in!' }).waitFor();
     await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     phases.appCrashRecoveryMs = Math.round(performance.now() - appOutageAt);
+
+    assert.ok(redisSockets.size > 0, 'Room traffic must use the fault-injection proxy');
+    const redisOutageAt = performance.now();
+    redisAvailable = false;
+    for (const socket of redisSockets) socket.destroy();
+    const [failedRead, failedUnlock, failedCreate] = await Promise.all([
+        page.request.get(base + path, { headers, timeout: 15000 }),
+        page.request.delete(peer + path + '/lock', { headers, timeout: 15000 }),
+        page.request.post(peer + '/api/rooms', { headers: { Accept: 'application/json' }, timeout: 15000 }),
+    ]);
+    for (const response of [failedRead, failedUnlock, failedCreate]) {
+        assert.ok(response.status() >= 500, 'Unavailable room authority must not return success or revoke access');
+        assert.match(response.headers()['cache-control'] ?? '', /no-store/);
+    }
+    assert.equal(failedCreate.headers()['set-cookie'], undefined);
+    redisAvailable = true;
+    const restored = await page.request.get(peer + path, { headers, timeout: 15000 });
+    assert.equal(restored.status(), 200);
+    const restoredRoom = await restored.json();
+    assert.equal(restoredRoom.locked, true, 'Failed unlock must not change authoritative state');
+    assert.equal(restoredRoom.players.length, 1);
+    const restoredPrimary = await page.request.get(base + path, { headers, timeout: 15000 });
+    assert.equal(restoredPrimary.status(), 200);
+    assert.equal((await restoredPrimary.json()).revision, restoredRoom.revision);
+    phases.redisConnectivity = {
+        failedStatuses: [failedRead.status(), failedUnlock.status(), failedCreate.status()],
+        elapsedMs: Math.round(performance.now() - redisOutageAt),
+        preservedState: true,
+        processes: 2,
+    };
 
     const snapshotUrl = base + path;
     let snapshotAttempts = 0;
@@ -304,4 +365,6 @@ try {
 } finally {
     if (browser) await browser.close();
     await Promise.all([...children].map(crash));
+    for (const socket of redisSockets) socket.destroy();
+    if (redisProxy.listening) await new Promise((resolve) => redisProxy.close(resolve));
 }
