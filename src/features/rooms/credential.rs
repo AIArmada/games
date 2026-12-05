@@ -1,7 +1,11 @@
 use laravel::cookie::{Cookie, SameSite};
 use laravel::prelude::*;
 
-use super::{now_ms, state::{Role, Room}, storage};
+use super::{
+    now_ms,
+    state::{Role, Room},
+    storage,
+};
 use std::collections::BTreeSet;
 
 const HEADER: &str = "x-party-admission";

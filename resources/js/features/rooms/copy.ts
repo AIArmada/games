@@ -38,7 +38,8 @@ export const partyCopy = {
         conflict: 'The room is locked or full, or the request is no longer valid.',
         rate: 'Too many requests. Please try again shortly.',
         admissionLimit: 'Too many active party tabs. Close or leave a room in another tab before joining.',
-        headerLimit: 'Too many party cookies. Close unused party tabs or clear this site’s cookies before trying again.',
+        headerLimit:
+            'Too many party cookies. Close unused party tabs or clear this site’s cookies before trying again.',
         error: 'Unable to connect. Please try again.',
         retry: 'Connecting…',
         private: 'Only approve pairing codes that you can verify with your guests.',
@@ -82,7 +83,8 @@ export const partyCopy = {
         conflict: 'Bilik dikunci atau penuh, atau permohonan tidak lagi sah.',
         rate: 'Terlalu banyak permohonan. Cuba lagi sebentar nanti.',
         admissionLimit: 'Terlalu banyak tab parti aktif. Tutup atau tinggalkan bilik di tab lain sebelum menyertai.',
-        headerLimit: 'Terlalu banyak kuki parti. Tutup tab parti yang tidak digunakan atau padam kuki laman ini sebelum mencuba lagi.',
+        headerLimit:
+            'Terlalu banyak kuki parti. Tutup tab parti yang tidak digunakan atau padam kuki laman ini sebelum mencuba lagi.',
         error: 'Tidak dapat menyambung. Cuba lagi.',
         retry: 'Menyambung…',
         private: 'Luluskan hanya kod padanan yang telah disahkan dengan tetamu anda.',
