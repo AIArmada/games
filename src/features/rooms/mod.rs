@@ -1,4 +1,5 @@
 mod credential;
+mod director;
 pub mod http;
 mod limits;
 mod realtime;
@@ -108,6 +109,8 @@ enum HostAction {
     Lock(bool),
     Close,
     StartRound(String),
+    StartPlaylist(u32),
+    StopPlaylist,
 }
 
 async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
@@ -143,6 +146,15 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
                     u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
                 )
                 .map_err(|_| laravel::abort(409))?,
+            HostAction::StartPlaylist(minutes) => room
+                .start_playlist(
+                    *minutes,
+                    str::uuid7().to_string(),
+                    at,
+                    u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
+                )
+                .map_err(|_| laravel::abort(409))?,
+            HostAction::StopPlaylist => room.stop_playlist(at).map_err(|_| laravel::abort(409))?,
             HostAction::Close => return Ok(Change::Delete((None, room.all_channels(at)))),
         }
 

@@ -64,7 +64,9 @@ if (assets.length !== 1 || !assets[0].fileName.endsWith('.css')) {
     throw new Error('Portable trial must inline every asset except its single stylesheet');
 }
 const script = chunks[0].code.replace(/<\/script/gi, '<\\/script');
-const css = Buffer.from(assets[0].source).toString('utf8').replace(/<\/style/gi, '<\\/style');
+const css = Buffer.from(assets[0].source)
+    .toString('utf8')
+    .replace(/<\/style/gi, '<\\/style');
 const hash = createHash('sha256').update(script).digest('base64');
 const csp = [
     "default-src 'none'",
