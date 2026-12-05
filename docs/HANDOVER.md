@@ -132,3 +132,7 @@ No compatibility routes, backfill, legacy transport or speculative frameworks. N
 Branch feature/party-director-accessibility stacked on PR #31 at 460a4588. Stable live-region round and completion announcements replace per-second countdown announcements; countdown units localized, empty selection receives explicit localized feedback. Browser regression checks empty-selection prevention and both participants' second-round live region. No framework API or dependency changes. Full CI pending; physical assistive-technology testing remains open.
 
 Initial CI 47497903191 at 186339b8 found one browser-test formatter hunk; applied the exact suggested fix. Full CI pending.
+
+## M-02 Redis connectivity interruption
+
+Branch test/redis-connectivity-recovery stacked on accessibility PR #32 at 51cec4eb. The owned loopback TCP relay routes both actual app processes to the existing isolated Redis instance, severs all live Redis sockets and rejects new ones. Authorized reads, unlock and room creation must fail closed with non-cacheable server errors; no admission cookie on failed creation. Restore the relay without restarting apps, verify exact locked state and shared revision across nodes. Capture failure statuses and observed elapsed time in room-recovery.json. No extra CI service or runtime dependency; this qualifies network interruption with retained Redis data, not Redis primary failover, data loss or production latency. CI pending.
