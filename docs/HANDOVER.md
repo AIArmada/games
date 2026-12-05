@@ -158,3 +158,9 @@ Branch fix/room-snapshot-availability stacked on #35 at 7ee41012. Distinguish an
 Initial CI 47500257370 detected one formatter-only conditional expression hunk; applied exact suggested fix. Full CI pending.
 
 CI 47500636597 passed at 089d1f6e. Synchronized with latest sustained-load branch b61b8188; combined CI pending.
+
+Sustained CI 47501975818 passed at b61b8188; PR #35 merged into main 963d300d (identical tree). Six rooms, 24 players, 96 completed rounds, 3,072 exact inputs, natural completion, cross-room isolation and stale input rejection. Gameplay 283,124 ms; total 344,330 ms; p50 8.02 ms, p95 33.79 ms, maximum 76.08 ms. Bounded CI evidence only, not production capacity or primary failover qualification.
+
+## I-01 Browser language negotiation
+
+PR #37 uses ordered browser language preferences on first visit, preserving explicit saved choice; accessible language labels and English fallback. Initial formatting corrected; full CI 47502370889 passed at 8698f2e7. Synchronize on #36 to preserve shared ledger and all verification changes; combined CI pending. Chinese/Tamil content review and RTL/pseudolocale remain open.

@@ -34,14 +34,24 @@ export const messages = {
     },
 } satisfies Record<Locale, Record<string, string>>;
 
+function browserLocale(): Locale {
+    for (const language of navigator.languages) {
+        const primary = language.toLowerCase().split('-')[0];
+        if (primary === 'en' || primary === 'ms') return primary;
+    }
+    return 'en';
+}
+
 export function useLocale() {
     const [locale, setLocale] = useState<Locale>(() => {
         if (typeof window === 'undefined') return 'en';
         try {
-            return window.localStorage.getItem('portal.locale') === 'ms' ? 'ms' : 'en';
+            const stored = window.localStorage.getItem('portal.locale');
+            if (stored === 'en' || stored === 'ms') return stored;
         } catch {
-            return 'en';
+            return browserLocale();
         }
+        return browserLocale();
     });
 
     useEffect(() => {

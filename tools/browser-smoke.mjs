@@ -73,6 +73,29 @@ try {
     }
 
     if (!process.argv[2]) {
+        for (const [locale, heading, expected] of [
+            ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
+            ['fr-FR', 'Good times. For everyone.', 'en'],
+        ]) {
+            const localizedContext = await browser.newContext({ locale });
+            try {
+                const localized = await localizedContext.newPage();
+                localized.on('pageerror', (error) => errors.push(error.message));
+                await localized.goto(base);
+                await localized.getByRole('heading', { name: heading }).waitFor();
+                assert.equal(await localized.locator('html').getAttribute('lang'), expected);
+                if (expected === 'ms') {
+                    await localized.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+                    await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+                    await localized.reload();
+                    await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+                    assert.equal(await localized.locator('html').getAttribute('lang'), 'en');
+                }
+            } finally {
+                await localizedContext.close();
+            }
+        }
+        console.log('Browser locale negotiation and explicit preference persistence passed');
         await page.getByRole('link', { name: 'Private party' }).click();
         await page.getByRole('button', { name: 'Create a room' }).click();
         await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
