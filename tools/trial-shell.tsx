@@ -13,7 +13,9 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
         <div className="min-h-dvh bg-[#fff8ee] text-[#182b29]">
             <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-8">
                 <div className="flex items-center gap-3">
-                    <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-xl font-black text-white">P</span>
+                    <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-xl font-black text-white">
+                        P
+                    </span>
                     <span className="text-xl font-black">Playroom · {locale === 'ms' ? 'Percubaan' : 'Trial'}</span>
                 </div>
                 <label className="flex items-center gap-2 text-sm font-semibold">
@@ -37,7 +39,9 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
                     <Game locale={locale} />
                 </CartridgeBoundary>
                 <p className="text-sm text-[#51645e]">
-                    {locale === 'ms' ? 'Percubaan solo luar talian. Keputusan tidak dihantar ke pelayan.' : 'Offline solo trial. Results are not sent to a server.'}
+                    {locale === 'ms'
+                        ? 'Percubaan solo luar talian. Keputusan tidak dihantar ke pelayan.'
+                        : 'Offline solo trial. Results are not sent to a server.'}
                 </p>
             </main>
         </div>

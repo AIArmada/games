@@ -4,7 +4,9 @@ import { pathToFileURL } from 'node:url';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
 const url = pathToFileURL(resolve('trial-artifacts/skyline-sprint.html')).href;
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, offline: true });
 const page = await context.newPage();
@@ -12,7 +14,11 @@ const errors = [];
 const external = [];
 page.on('pageerror', (error) => errors.push(error.message));
 page.on('request', (request) => {
-    if (!request.url().startsWith('file:') && !request.url().startsWith('data:') && !request.url().startsWith('blob:')) {
+    if (
+        !request.url().startsWith('file:') &&
+        !request.url().startsWith('data:') &&
+        !request.url().startsWith('blob:')
+    ) {
         external.push(request.url());
     }
 });

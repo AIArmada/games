@@ -35,7 +35,9 @@ const output = await build({
                     'import Game from ' + JSON.stringify(resolve(directory, 'Game.tsx')) + ';',
                     'import { mountTrial } from ' + JSON.stringify(resolve(root, 'tools/trial-shell.tsx')) + ';',
                     'import ' + JSON.stringify(resolve(root, 'resources/css/app.css')) + ';',
-                    'mountTrial(Game, ' + JSON.stringify({ id: manifest.id, translations: manifest.translations }) + ');',
+                    'mountTrial(Game, ' +
+                        JSON.stringify({ id: manifest.id, translations: manifest.translations }) +
+                        ');',
                 ].join('\n');
             },
         },
@@ -78,12 +80,22 @@ const title = manifest.translations.en.title.replaceAll('&', '&amp;').replaceAll
 const html =
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
-    '<title>' + title + ' · Playroom trial</title><style>' + css + '</style></head>' +
-    '<body><div id="trial"></div><script>' + script + '</script></body></html>\n';
+    '<meta http-equiv="Content-Security-Policy" content="' +
+    csp +
+    '">' +
+    '<title>' +
+    title +
+    ' · Playroom trial</title><style>' +
+    css +
+    '</style></head>' +
+    '<body><div id="trial"></div><script>' +
+    script +
+    '</script></body></html>\n';
 const bytes = Buffer.from(html);
 if (bytes.length > 2 * 1024 * 1024) throw new Error('Portable trial exceeds the initial 2 MiB HTML budget');
 await mkdir('trial-artifacts', { recursive: true });
 const destination = resolve('trial-artifacts', id + '.html');
 await writeFile(destination, bytes);
-console.log('Portable trial: ' + destination + ' (' + bytes.length + ' bytes; gzip ' + gzipSync(bytes).length + ' bytes)');
+console.log(
+    'Portable trial: ' + destination + ' (' + bytes.length + ' bytes; gzip ' + gzipSync(bytes).length + ' bytes)',
+);
