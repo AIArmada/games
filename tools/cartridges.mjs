@@ -8,19 +8,25 @@ function isFile(path) {
 export function inspectCartridge(directory, id) {
     const manifest = JSON.parse(readFileSync(join(directory, 'game.json'), 'utf8'));
     if (manifest.id !== id) throw new Error('Game ID must match directory: ' + id);
-    if (!Array.isArray(manifest.modes)) throw new Error('Game modes must be an array: ' + id);
-    if (manifest.runtime !== 'rust-wasm') throw new Error('Unsupported runtime: ' + id);
-    const required = [
-        'Game.tsx',
-        'thumbnail.svg',
-        'rules.rs',
-        'wasm.rs',
-        'wasm.ts',
-        'wasm.test.mjs',
-        'browser.test.mjs',
-    ];
-    for (const name of required) {
+    if (
+        !Array.isArray(manifest.modes) ||
+        !manifest.modes.length ||
+        manifest.modes.some((mode) => !['solo', 'party'].includes(mode)) ||
+        new Set(manifest.modes).size !== manifest.modes.length
+    ) {
+        throw new Error('Game modes must be nonempty and unique: ' + id);
+    }
+    const solo = manifest.modes.includes('solo');
+    if (manifest.runtime !== (solo ? 'rust-wasm' : 'rust-server')) {
+        throw new Error('Runtime must match declared solo support: ' + id);
+    }
+    for (const name of solo ? ['thumbnail.svg', 'rules.rs'] : ['thumbnail.svg']) {
         if (!isFile(join(directory, name))) throw new Error('Missing ' + name + ': ' + id);
+    }
+    for (const name of ['Game.tsx', 'wasm.rs', 'wasm.ts', 'wasm.test.mjs', 'browser.test.mjs']) {
+        if (isFile(join(directory, name)) !== solo) {
+            throw new Error('Solo entrypoint does not match manifest: ' + name + ': ' + id);
+        }
     }
     for (const name of ['Party.tsx', 'party.rs', 'party.test.mjs']) {
         if (isFile(join(directory, name)) !== manifest.modes.includes('party')) {

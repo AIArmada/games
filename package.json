@@ -20,6 +20,7 @@
         "games:boundaries": "node --test tools/cartridge-boundaries.test.mjs && node tools/check-cartridge-boundaries.mjs",
         "games:create": "node tools/create-game.mjs",
         "games:factory:test": "node --test tools/create-game.test.mjs",
+        "games:verify": "node tools/verify-game.mjs",
         "games:trial": "node tools/build-trial.mjs"
     },
     "dependencies": {
