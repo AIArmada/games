@@ -17,6 +17,8 @@ Use a separate branch/worktree from current main, one game slug per PR. Check wh
 | Server-authoritative party game | [Fast Tap](../../games/fast-tap), [Brain Battle](../../games/brain-battle) | [develop-multiplayer-game](../../.agents/skills/develop-multiplayer-game/SKILL.md) |
 | Offline distributable solo trial | [Skyline Sprint](../../games/skyline-sprint), [Sudoku Prism](../../games/sudoku) | [test-game](../../.agents/skills/test-game/SKILL.md) |
 
+For Three.js-specific architecture, visual quality, performance and accessibility guidance, read [Building Three.js games](../engineering/threejs-games.md).
+
 Use reference patterns, not their assets/mechanics as a substitute for an original game. The existing renderer enum is `dom | three`; a custom Canvas 2D game may use the DOM delivery adapter if it requires no new capability contract. A new renderer, runtime, device requirement, network protocol or dependency is a reviewed platform change, not a local manifest invention.
 
 ## 3. Define before coding
