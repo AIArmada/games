@@ -1,90 +1,190 @@
-[
-    {
-        "correct": 1,
-        "en": {
-            "question": "How many legs does a spider have?",
-            "options": ["Six", "Eight", "Ten", "Twelve"]
+{
+    "id": "family-mixed",
+    "version": 1,
+    "questions": [
+        {
+            "id": "spider-legs",
+            "region": "global",
+            "correct": 1,
+            "en": {
+                "question": "How many legs does a spider have?",
+                "options": [
+                    "Six",
+                    "Eight",
+                    "Ten",
+                    "Twelve"
+                ]
+            },
+            "ms": {
+                "question": "Berapakah kaki labah-labah?",
+                "options": [
+                    "Enam",
+                    "Lapan",
+                    "Sepuluh",
+                    "Dua belas"
+                ]
+            }
         },
-        "ms": {
-            "question": "Berapakah kaki labah-labah?",
-            "options": ["Enam", "Lapan", "Sepuluh", "Dua belas"]
-        }
-    },
-    {
-        "correct": 1,
-        "en": {
-            "question": "Which gas do humans need to breathe?",
-            "options": ["Helium", "Oxygen", "Neon", "Hydrogen"]
+        {
+            "id": "human-oxygen",
+            "region": "global",
+            "correct": 1,
+            "en": {
+                "question": "Which gas do humans need to breathe?",
+                "options": [
+                    "Helium",
+                    "Oxygen",
+                    "Neon",
+                    "Hydrogen"
+                ]
+            },
+            "ms": {
+                "question": "Gas manakah diperlukan manusia untuk bernafas?",
+                "options": [
+                    "Helium",
+                    "Oksigen",
+                    "Neon",
+                    "Hidrogen"
+                ]
+            }
         },
-        "ms": {
-            "question": "Gas manakah diperlukan manusia untuk bernafas?",
-            "options": ["Helium", "Oksigen", "Neon", "Hidrogen"]
-        }
-    },
-    {
-        "correct": 2,
-        "en": {
-            "question": "What is 7 multiplied by 6?",
-            "options": ["36", "40", "42", "48"]
+        {
+            "id": "seven-times-six",
+            "region": "global",
+            "correct": 2,
+            "en": {
+                "question": "What is 7 multiplied by 6?",
+                "options": [
+                    "36",
+                    "40",
+                    "42",
+                    "48"
+                ]
+            },
+            "ms": {
+                "question": "Berapakah 7 darab 6?",
+                "options": [
+                    "36",
+                    "40",
+                    "42",
+                    "48"
+                ]
+            }
         },
-        "ms": {
-            "question": "Berapakah 7 darab 6?",
-            "options": ["36", "40", "42", "48"]
-        }
-    },
-    {
-        "correct": 1,
-        "en": {
-            "question": "Which fruit grows on a coconut palm?",
-            "options": ["Apple", "Coconut", "Pear", "Cherry"]
+        {
+            "id": "coconut-palm",
+            "region": "global",
+            "correct": 1,
+            "en": {
+                "question": "Which fruit grows on a coconut palm?",
+                "options": [
+                    "Apple",
+                    "Coconut",
+                    "Pear",
+                    "Cherry"
+                ]
+            },
+            "ms": {
+                "question": "Buah manakah tumbuh pada pokok kelapa?",
+                "options": [
+                    "Epal",
+                    "Kelapa",
+                    "Pir",
+                    "Ceri"
+                ]
+            }
         },
-        "ms": {
-            "question": "Buah manakah tumbuh pada pokok kelapa?",
-            "options": ["Epal", "Kelapa", "Pir", "Ceri"]
-        }
-    },
-    {
-        "correct": 2,
-        "en": {
-            "question": "How many days are in a leap year?",
-            "options": ["364", "365", "366", "367"]
+        {
+            "id": "leap-year",
+            "region": "global",
+            "correct": 2,
+            "en": {
+                "question": "How many days are in a leap year?",
+                "options": [
+                    "364",
+                    "365",
+                    "366",
+                    "367"
+                ]
+            },
+            "ms": {
+                "question": "Berapakah hari dalam tahun lompat?",
+                "options": [
+                    "364",
+                    "365",
+                    "366",
+                    "367"
+                ]
+            }
         },
-        "ms": {
-            "question": "Berapakah hari dalam tahun lompat?",
-            "options": ["364", "365", "366", "367"]
-        }
-    },
-    {
-        "correct": 1,
-        "en": {
-            "question": "Which Malaysian state is known for George Town?",
-            "options": ["Perak", "Pulau Pinang", "Pahang", "Johor"]
+        {
+            "id": "george-town-state",
+            "region": "MY",
+            "correct": 1,
+            "en": {
+                "question": "Which Malaysian state is known for George Town?",
+                "options": [
+                    "Perak",
+                    "Pulau Pinang",
+                    "Pahang",
+                    "Johor"
+                ]
+            },
+            "ms": {
+                "question": "Negeri Malaysia manakah terkenal dengan George Town?",
+                "options": [
+                    "Perak",
+                    "Pulau Pinang",
+                    "Pahang",
+                    "Johor"
+                ]
+            }
         },
-        "ms": {
-            "question": "Negeri Malaysia manakah terkenal dengan George Town?",
-            "options": ["Perak", "Pulau Pinang", "Pahang", "Johor"]
-        }
-    },
-    {
-        "correct": 2,
-        "en": {
-            "question": "Which direction does the sun appear to rise from?",
-            "options": ["North", "South", "East", "West"]
+        {
+            "id": "sunrise-direction",
+            "region": "global",
+            "correct": 2,
+            "en": {
+                "question": "Which direction does the sun appear to rise from?",
+                "options": [
+                    "North",
+                    "South",
+                    "East",
+                    "West"
+                ]
+            },
+            "ms": {
+                "question": "Dari arah manakah matahari kelihatan terbit?",
+                "options": [
+                    "Utara",
+                    "Selatan",
+                    "Timur",
+                    "Barat"
+                ]
+            }
         },
-        "ms": {
-            "question": "Dari arah manakah matahari kelihatan terbit?",
-            "options": ["Utara", "Selatan", "Timur", "Barat"]
+        {
+            "id": "multiple-of-nine",
+            "region": "global",
+            "correct": 2,
+            "en": {
+                "question": "Which number is a multiple of nine?",
+                "options": [
+                    "16",
+                    "25",
+                    "36",
+                    "44"
+                ]
+            },
+            "ms": {
+                "question": "Nombor manakah gandaan sembilan?",
+                "options": [
+                    "16",
+                    "25",
+                    "36",
+                    "44"
+                ]
+            }
         }
-    },
-    {
-        "correct": 2,
-        "en": {
-            "question": "Which number is a multiple of nine?",
-            "options": ["16", "25", "36", "44"]
-        },
-        "ms": {
-            "question": "Nombor manakah gandaan sembilan?",
-            "options": ["16", "25", "36", "44"]
-        }
-    }
-]
+    ]
+}

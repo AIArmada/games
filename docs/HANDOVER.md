@@ -98,10 +98,15 @@ Branch feature/sudoku-prism-3d based on main 5126ed41, after verified #22/#23 me
 
 Branch feature/sudoku-local-resume based on main f5bf96de. Single bounded versioned localStorage checkpoint contains seed, tier, exact values/notes, remaining hints, selected cell, pencil mode and visible elapsed time. No identifiers, account records or network. Rust staged restore validates all 81 cells, clue immutability, note ranges and hint budget before swapping live puzzle; failed or incomplete restore never changes live state. Undo starts fresh on resume, hint balance never resets. New puzzle replaces checkpoint; storage-blocked or malformed checkpoint starts/continues play without persistence failure. One local checkpoint per origin, last active tab to save wins, browser file storage behavior varies. Native, WASM and portal reload/corrupt/blocked-storage regression tests; full CI pending. No new dependency or compatibility reader.
 
+## I-01 Version-pinned multiplayer quiz content
+
+Branch fix/version-pinned-quiz-content stacked on Sudoku local resume 8d0cd8d0. Existing Brain Battle party bank now family-mixed v1, stable question IDs, global/MY content tags independent of en/ms locale. Validates ID/region/version/translation/answer constraints, pins three actual questions plus content version in private round state instead of mutable bank indices. Scoring and current display use pinned content; snapshots expose only current question's identity and translations, no answer keys/future questions. Native test revises/reorders source pack after serializing an active round and verifies restored old scoring; real guest language switch preserves host language and question ID. No extra game, unreviewed language, server dependency, or legacy schema reader. Greenfield state shape changed: drain/expire live rooms before deployment. Full CI pending; content pack choice and reviewed locales remain open.
+
 ## Resume order
 
 1. Verify Sudoku local resume and merge only exact green head; refresh portable trial artifact.
-2. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
-3. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
+2. Verify version-pinned multiplayer quiz content and merge after #26.
+3. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
+4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
 
 No compatibility routes, backfill, legacy transport or speculative frameworks. No production deployment, durable results, billing or physical-device certification yet. Follow repository instructions; preserve official framework capabilities. Update exact evidence here and in roadmap after substantive work.
