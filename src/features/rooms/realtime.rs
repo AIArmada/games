@@ -2,7 +2,7 @@ use laravel::broadcast::{Broadcast, Channel, Channels};
 use laravel::event::Event;
 use laravel::prelude::*;
 
-use super::{credential::Credential, key, limits::Action, now_ms, state::Room};
+use super::{credential::Credential, limits::Action, now_ms, storage};
 
 #[derive(Event)]
 #[event(broadcast(immediately))]
@@ -37,10 +37,10 @@ async fn authorize(
     let Some(credential) = Credential::from_request(&request) else {
         return Ok(false);
     };
-    let Ok(key) = key(&code) else {
+    let Ok(key) = storage::key(&code) else {
         return Ok(false);
     };
-    let Some(room): Option<Room> = laravel::cache::get(&key).await? else {
+    let Some(room) = storage::read(&key).await? else {
         return Ok(false);
     };
     let Some(role) = credential.role(&room, now_ms()) else {
@@ -52,5 +52,8 @@ async fn authorize(
     }
 
     Action::Subscribe.enforce(&channel).await?;
+    let Some(room) = storage::read(&key).await? else {
+        return Ok(false);
+    };
     Ok(credential.role(&room, now_ms()).is_some())
 }

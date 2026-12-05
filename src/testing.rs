@@ -24,5 +24,6 @@ pub fn configure() -> ApplicationBuilder {
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
         ])
+        .with_env("ROOM_REDIS_NAMESPACE", format!("test-{}", laravel::str::random(24)))
         .refresh_database()
 }
