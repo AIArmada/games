@@ -10,7 +10,7 @@ fn mask(index: usize) -> u16 {
         return 0;
     }
     let mut result = 1 << index;
-    if index % 4 > 0 {
+    if !index.is_multiple_of(4) {
         result |= 1 << (index - 1);
     }
     if index % 4 < 3 {

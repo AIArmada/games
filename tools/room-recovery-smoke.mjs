@@ -243,6 +243,7 @@ try {
     });
     await guest.getByRole('button', { name: 'Reconnect' }).click();
     await guest.getByRole('alert').filter({ hasText: 'Too many requests.' }).waitFor();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Room updates unavailable.' }).waitFor();
     await guest.getByRole('alert').waitFor({ state: 'hidden', timeout: 15000 });
     await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     assert.equal(snapshotAttempts, 3);
@@ -252,6 +253,21 @@ try {
     assert.equal(snapshotAttempts, 3, 'Successful recovery must not turn into polling');
     await guest.unroute(snapshotUrl);
     phases.snapshotRetry = { attempts: snapshotAttempts, recoveryMs: Math.round(performance.now() - retryAt) };
+
+    let onlineReads = 0;
+    await guest.route(snapshotUrl, async (route) => {
+        if (route.request().method() === 'GET') onlineReads++;
+        await route.continue();
+    });
+    const onlineSnapshot = guest.waitForResponse(
+        (response) => response.url() === snapshotUrl && response.request().method() === 'GET',
+    );
+    await guest.evaluate(() => window.dispatchEvent(new Event('online')));
+    assert.ok((await onlineSnapshot).ok());
+    await delay(1200);
+    assert.equal(onlineReads, 1, 'Network restoration must refresh once without initiating polling');
+    await guest.unroute(snapshotUrl);
+    phases.onlineRefresh = { reads: onlineReads };
 
     await crash(reverb);
     await page.getByTestId('room-realtime').filter({ hasText: 'Connecting to live updates' }).waitFor();
