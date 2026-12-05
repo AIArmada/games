@@ -26,6 +26,7 @@ enum Mode {
 #[serde(rename_all = "kebab-case")]
 enum Runtime {
     RustWasm,
+    RustServer,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -83,8 +84,11 @@ impl Manifest {
         {
             return Err("version must be major.minor.patch".into());
         }
-        if !manifest.modes.contains(&Mode::Solo) || !unique(&manifest.modes) {
-            return Err("modes must contain solo and may include party once".into());
+        if manifest.modes.is_empty() || !unique(&manifest.modes) {
+            return Err("modes must be nonempty and unique".into());
+        }
+        if manifest.supports_solo() != matches!(manifest.runtime, Runtime::RustWasm) {
+            return Err("runtime must match declared solo support".into());
         }
         let valid_player_range = if manifest.supports_party() {
             (1..=8).contains(&manifest.min_players)
@@ -117,6 +121,10 @@ impl Manifest {
         Ok(manifest)
     }
 
+    pub fn supports_solo(&self) -> bool {
+        self.modes.contains(&Mode::Solo)
+    }
+
     pub fn supports_party(&self) -> bool {
         self.modes.contains(&Mode::Party)
     }
@@ -126,17 +134,21 @@ impl Manifest {
     }
 
     pub fn verify_files(&self, directory: &Path) -> Result<(), String> {
+        if !directory.join("thumbnail.svg").is_file() {
+            return Err("missing required cartridge file: thumbnail.svg".into());
+        }
+        if self.supports_solo() && !directory.join("rules.rs").is_file() {
+            return Err("missing required cartridge file: rules.rs".into());
+        }
         for name in [
             "Game.tsx",
-            "thumbnail.svg",
-            "rules.rs",
             "wasm.rs",
             "wasm.ts",
             "wasm.test.mjs",
             "browser.test.mjs",
         ] {
-            if !directory.join(name).is_file() {
-                return Err(format!("missing required cartridge file: {name}"));
+            if directory.join(name).is_file() != self.supports_solo() {
+                return Err(format!("solo entrypoint does not match manifest: {name}"));
             }
         }
         for name in ["party.rs", "Party.tsx", "party.test.mjs"] {

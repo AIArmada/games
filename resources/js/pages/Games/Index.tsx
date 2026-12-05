@@ -22,10 +22,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {games.map((game) => {
                     const translation = game.translations[locale];
+                    const solo = game.modes.includes('solo');
                     return (
                         <Link
                             key={game.id}
-                            href={'/play/' + game.id}
+                            href={solo ? '/play/' + game.id : '/party'}
                             className="group overflow-hidden rounded-3xl border border-[#e5ddcd] bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg focus-visible:outline-4 focus-visible:outline-[#196f62] motion-reduce:transform-none"
                         >
                             <img
@@ -37,12 +38,12 @@ export default function Index({ games }: { games: GameManifest[] }) {
                             <div className="p-5">
                                 <p className="text-sm font-bold text-[#196f62]">
                                     {translation.category}
-                                    {game.modes.includes('solo') ? ' · ' + copy.solo : ''}
+                                    {' · ' + (solo ? copy.solo : copy.party)}
                                 </p>
                                 <h3 className="mt-2 text-2xl font-black">{translation.title}</h3>
                                 <p className="mt-2 text-[#51645e]">{translation.description}</p>
                                 <span className="mt-5 inline-block rounded-xl bg-[#196f62] px-4 py-2 font-bold text-white">
-                                    {copy.play}
+                                    {solo ? copy.play : copy.party}
                                 </span>
                             </div>
                         </Link>

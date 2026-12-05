@@ -111,13 +111,15 @@ export function createCartridge({ root, id, source, dryRun = false }) {
     ) {
         throw new Error('Specify manifest metadata without the generated id or runtime');
     }
-    const manifest = { id, ...metadata, runtime: 'rust-wasm' };
-    const adapter = wasmAdapter(spec.wasmExports);
+    const solo = Array.isArray(metadata.modes) && metadata.modes.includes('solo');
+    const manifest = { id, ...metadata, runtime: solo ? 'rust-wasm' : 'rust-server' };
+    if (!solo && Object.hasOwn(spec, 'wasmExports')) throw new Error('Party-only games must not declare WASM exports');
+    const adapter = solo ? wasmAdapter(spec.wasmExports) : null;
     const stage = mkdtempSync(join(root, '.cartridge-'));
     try {
         copySources(source, stage);
         writeFileSync(join(stage, 'game.json'), formatManifest(manifest));
-        writeFileSync(join(stage, 'wasm.ts'), adapter);
+        if (adapter !== null) writeFileSync(join(stage, 'wasm.ts'), adapter);
         inspectCartridge(stage, id);
         if (!dryRun) {
             mkdirSync(destination);
@@ -128,7 +130,7 @@ export function createCartridge({ root, id, source, dryRun = false }) {
                 throw error;
             }
         }
-        return { id, directory: destination, generated: ['game.json', 'wasm.ts'], created: !dryRun };
+        return { id, directory: destination, generated: solo ? ['game.json', 'wasm.ts'] : ['game.json'], created: !dryRun };
     } finally {
         rmSync(stage, { recursive: true, force: true });
     }
