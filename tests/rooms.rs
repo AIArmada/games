@@ -625,7 +625,7 @@ async fn duplicate_selected_admission_cookie_is_rejected_without_mutating_room(a
     }
     app.get(&path)
         .header("x-party-admission", &host.channel)
-        .header("cookie", &format!("theme=light; {valid}"))
+        .header("cookie", format!("theme=light; {valid}"))
         .await
         .assert_ok();
     app.delete(&path).party(&host).await.assert_ok();

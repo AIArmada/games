@@ -24,3 +24,5 @@ The earlier sections record historical PR #4 hardening, including cache leases a
 ## Unambiguous selected admission cookies
 
 The admission budget already rejects duplicate party cookie names when creating or joining rooms. Protected requests now also reject multiple occurrences of the selected credential cookie before using the native cookie parser, independently of their order or values. Unrelated cookies remain supported. The shared credential extraction protects snapshots, mutations and private channel authorization. HTTP regressions cover both duplicate orders, repeated identical values, rejected closure and the valid single-cookie path. Verification pending; no new credential format or dependencies.
+
+Initial CI 47498975399 passed frontend and Rust formatting; Clippy identified a needless borrow in the single-cookie positive regression. Corrected without weakening lint; full CI pending.
