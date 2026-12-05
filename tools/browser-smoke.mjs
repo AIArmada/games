@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
 import { installLifecycleProbe, lifecycleSnapshot, verifyLifecycleProbe } from './lifecycle-probe.mjs';
+import { verifyCartridgeRecovery } from './cartridge-recovery.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
@@ -81,11 +82,14 @@ try {
             'Cartridge teardown must be checked on same-document navigation',
         );
         assert.equal(after.detached, 0, 'Detached canvas still observed: ' + manifest.id);
-        console.log('Cartridge canvas lifecycle passed: ' + manifest.id + ' (' + before.observations + ' observations)');
+        console.log(
+            'Cartridge canvas lifecycle passed: ' + manifest.id + ' (' + before.observations + ' observations)',
+        );
         console.log('Browser solo journey passed: ' + manifest.id);
     }
 
     if (!process.argv[2]) {
+        await verifyCartridgeRecovery(browser, base);
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
