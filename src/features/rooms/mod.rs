@@ -1,19 +1,19 @@
+mod credential;
 pub mod http;
 mod limits;
 mod realtime;
 mod rounds;
 mod state;
 
+use credential::Credential;
 use laravel::cache;
 use laravel::prelude::*;
 use laravel::str;
 use limits::Action;
-use serde::Serialize;
 use state::{Role, Room};
 
 const MAX_ROOM_AGE: i64 = 7_200;
 
-#[derive(Serialize)]
 struct Admission {
     code: String,
     token: String,
@@ -129,12 +129,12 @@ async fn join(code: &str) -> laravel::Result<Admission> {
     Ok(admission)
 }
 
-async fn snapshot(code: &str, token: &str) -> laravel::Result<state::Snapshot> {
+async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state::Snapshot> {
     let room = load(&key(code)?).await?;
-    let role = room.role(token, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
     Action::Read.enforce(&room.channel(role)).await?;
     let at = now_ms();
-    let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
+    let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
     Ok(room.snapshot(role, at))
 }
 
@@ -146,10 +146,10 @@ enum HostAction {
     StartRound(String),
 }
 
-async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
+async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
     let current = load(&key).await?;
-    if current.role(token, now_ms()) != Some(Role::Host) {
+    if credential.role(&current, now_ms()) != Some(Role::Host) {
         return Err(laravel::abort(404));
     }
     Action::Manage.enforce(&current.channel(Role::Host)).await?;
@@ -159,7 +159,7 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
         .get(async || {
             let mut room = load(&key).await?;
             let at = now_ms();
-            if room.role(token, at) != Some(Role::Host) {
+            if credential.role(&room, at) != Some(Role::Host) {
                 return Err(laravel::abort(404));
             }
 
@@ -198,10 +198,16 @@ async fn manage(code: &str, token: &str, action: HostAction) -> laravel::Result<
     Ok(snapshot)
 }
 
-async fn input(code: &str, token: &str, id: &str, sequence: u32, value: u32) -> laravel::Result<state::Snapshot> {
+async fn input(
+    code: &str,
+    credential: &Credential,
+    id: &str,
+    sequence: u32,
+    value: u32,
+) -> laravel::Result<state::Snapshot> {
     let key = key(code)?;
     let current = load(&key).await?;
-    let role = current.role(token, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    let role = credential.role(&current, now_ms()).ok_or_else(|| laravel::abort(404))?;
     Action::Input.enforce(&current.channel(role)).await?;
 
     let (snapshot, channels) = cache::lock(&format!("{key}:lock"), 30.seconds())?
@@ -210,7 +216,7 @@ async fn input(code: &str, token: &str, id: &str, sequence: u32, value: u32) -> 
             let mut room = load(&key).await?;
             let at = now_ms();
             room.prune_expired_pending(at);
-            let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
+            let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
             if !room.input(role, id, sequence, value, at) {
                 return Err(laravel::abort(409));
             }
@@ -222,7 +228,7 @@ async fn input(code: &str, token: &str, id: &str, sequence: u32, value: u32) -> 
     Ok(snapshot)
 }
 
-async fn leave(code: &str, token: &str) -> laravel::Result<()> {
+async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
     let key = key(code)?;
     let channels = cache::lock(&format!("{key}:lock"), 30.seconds())?
         .block(2.seconds())
@@ -230,7 +236,7 @@ async fn leave(code: &str, token: &str) -> laravel::Result<()> {
             let mut room = load(&key).await?;
             let at = now_ms();
             room.prune_expired_pending(at);
-            let role = room.role(token, at).ok_or_else(|| laravel::abort(404))?;
+            let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
             match role {
                 Role::Host => {
                     cache::forget(&key).await?;

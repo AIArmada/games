@@ -89,6 +89,21 @@ try {
         await qr.waitFor();
         assert.ok((await qr.locator('path').getAttribute('d')).length > 100);
         await page.screenshot({ path: output + '/party-invite-qr.png', fullPage: true });
+        const sameBrowserGuest = await context.newPage();
+        await sameBrowserGuest.goto(invite);
+        await sameBrowserGuest.getByRole('button', { name: 'Request to join' }).click();
+        await sameBrowserGuest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+        const sameBrowserPair = await sameBrowserGuest.getByTestId('pairing-code').textContent();
+        await page.getByText(sameBrowserPair, { exact: true }).waitFor();
+        await sameBrowserGuest.reload();
+        await sameBrowserGuest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+        await sameBrowserGuest.getByRole('button', { name: 'Leave room' }).click();
+        await sameBrowserGuest.getByRole('button', { name: 'Create a room' }).waitFor();
+        await page.getByText(sameBrowserPair, { exact: true }).waitFor({ state: 'hidden' });
+        await sameBrowserGuest.close();
+        await page.reload();
+        await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+        await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
         const guestContext = await browser.newContext({
             viewport: { width: 390, height: 844 },
             isMobile: true,
@@ -101,15 +116,18 @@ try {
         await guest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
         const abandonedPair = await guest.getByTestId('pairing-code').textContent();
-        const abandonedToken = await guest.evaluate(
-            () => JSON.parse(sessionStorage.getItem('party.credentials')).token,
-        );
+        const abandoned = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')));
+        assert.deepEqual(Object.keys(abandoned).sort(), ['channel', 'code']);
+        const admissionCookie = (await guestContext.cookies()).find((cookie) => cookie.name === 'party-' + abandoned.channel);
+        assert.ok(admissionCookie?.httpOnly);
+        assert.equal(admissionCookie.sameSite, 'Strict');
+        assert.ok(!(await guest.evaluate(() => document.cookie)).includes(admissionCookie.name + '='));
         await page.getByText(abandonedPair, { exact: true }).waitFor();
         assert.ok(hostInvalidations > 0, 'Host received a real Reverb notification');
         await guest.getByRole('button', { name: 'Leave room' }).click();
         await guest.getByRole('button', { name: 'Create a room' }).waitFor();
         const revoked = await guest.request.get(base + '/api/rooms/' + roomCode, {
-            headers: { Authorization: 'Bearer ' + abandonedToken, Accept: 'application/json' },
+            headers: { 'X-Party-Admission': abandoned.channel, Cookie: admissionCookie.name + '=' + admissionCookie.value, Accept: 'application/json' },
         });
         assert.equal(revoked.status(), 404);
         await page.getByText(abandonedPair, { exact: true }).waitFor({ state: 'hidden' });
@@ -131,9 +149,9 @@ try {
             headers: { Accept: 'application/json' },
         });
         assert.equal(noToken.status(), 404);
-        const guestToken = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).token);
+        const guestChannel = await guest.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).channel);
         const unauthorized = await guest.request.delete(base + '/api/rooms/' + roomCode, {
-            headers: { Authorization: 'Bearer ' + guestToken, Accept: 'application/json' },
+            headers: { 'X-Party-Admission': guestChannel, Accept: 'application/json' },
         });
         assert.equal(unauthorized.status(), 404);
         const partyGames = selected.filter(({ manifest }) => manifest.modes.includes('party'));

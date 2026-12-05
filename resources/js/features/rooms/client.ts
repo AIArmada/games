@@ -1,6 +1,5 @@
 export interface Credentials {
     code: string;
-    token: string;
     channel: string;
 }
 
@@ -32,7 +31,6 @@ export interface Snapshot {
 
 export interface Admission {
     code: string;
-    token: string;
     room: Snapshot;
 }
 
@@ -42,10 +40,10 @@ export class RoomError extends Error {
     }
 }
 
-export async function roomRequest<T>(path: string, method = 'GET', token?: string, signal?: AbortSignal): Promise<T> {
+export async function roomRequest<T>(path: string, method = 'GET', channel?: string, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = 'Bearer ' + token;
-    const response = await fetch('/api/rooms' + path, { method, headers, cache: 'no-store', signal });
+    if (channel) headers['X-Party-Admission'] = channel;
+    const response = await fetch('/api/rooms' + path, { method, headers, credentials: 'same-origin', cache: 'no-store', signal });
     if (!response.ok) throw new RoomError(response.status);
     return (await response.json()) as T;
 }
@@ -55,11 +53,10 @@ export function restore(): Credentials | null {
         const value = JSON.parse(sessionStorage.getItem('party.credentials') ?? 'null') as Credentials | null;
         return value &&
             /^[A-Z]{4}$/.test(value.code) &&
-            /^[A-Za-z0-9]{48}$/.test(value.token) &&
             typeof value.channel === 'string' &&
             value.channel.startsWith('rooms.' + value.code + '.') &&
             /^rooms\.[A-Z]{4}\.[0-9a-f-]{36}\.(?:host|[0-9a-f-]{36})$/.test(value.channel)
-            ? value
+            ? { code: value.code, channel: value.channel }
             : null;
     } catch {
         return null;

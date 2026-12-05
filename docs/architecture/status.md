@@ -9,8 +9,8 @@
 - Brain Battle third solo cartridge, ten randomized bilingual questions, Rust/WASM rules, answer feedback and replay. Combined CI passed at 2788221, merged into main 6005c5f.
 - Native Rust rule tests are discovered from manifests into a single integration target; HTTP route tests cover every catalog entry. Cartridge-owned Node WASM contract tests are wired into CI. Native discovery verified on d6af909e, PR #11 merged. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for all five solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
-- Private room lobby: four-letter locator, high-entropy bearer credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
-- Browser host/player lobby, invitation link and locally generated QR code, tab-scoped reconnect credentials and native Reverb/Echo admission notifications merged in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.
+- Private room lobby: four-letter locator, high-entropy HttpOnly cookie credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses Laravel cache atomic add and locks. Production must use a shared store (Redis recommended); memory is only for local development and tests.
+- Browser host/player lobby, invitation link and locally generated QR code, tab-scoped public admission selectors and native Reverb/Echo admission notifications merged in PR #6; no recurring poll. Authenticated HTTP commands and coalesced snapshot reads remain. See handover for CI status.
 - Fast Tap party round: host starts a three-second countdown and ten-second challenge; server computes scores from validated receipt times and per-player sequences using the same Rust rules as solo play. Phones send individual input commands, never scores. Room snapshots include a server clock and sorted scores.
 - Native room state tests, HTTP lifecycle and authorization tests, and cross-browser-context approval/authorization/closure journeys wired into CI.
 - Existing framework skills retained, platform/game rules and create-game skill added.
@@ -25,11 +25,11 @@
 - EN-01 browser ownership gate merged in PR #10 after full CI 47401338602 passed. Static source checks complement the separate production private-asset scan; they are not a runtime sandbox.
 - Number Trail and the complete-source cartridge factory merged in PR #12; combined CI 47403683605 passed at 8ce1365, including native/WASM/browser and factory verification. Five solo games.
 
-- M-01 pending-admission expiry merged in PR #13 at verified head 9cd86da (combined CI 47443167118). Browser-origin checks, body limits and CSP are implemented on PR #14; verification pending.
+- M-01 pending-admission expiry merged in PR #13 at verified head 9cd86da (combined CI 47443167118). Browser-origin checks, body limits and CSP merged in PR #14 at 928d521; scoped rate budgets merged in PR #15 at 70470e6. HttpOnly cookie cutover is implemented on the next branch, CI pending.
 
 ## Not implemented or certified
 
-- Production Reverb deployment/load certification, optimized high-frequency gameplay transport, further multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Tab-scoped bearer credentials are not HttpOnly cookies; review the threat model and deploy with HTTPS, restrictive CSP and no third-party scripts.
+- Production Reverb deployment/load certification, optimized high-frequency gameplay transport, further multiplayer games and durable records. The first Fast Tap controller uses bounded single-flight HTTP inputs; latency fairness and load capacity are not certified. Reverb invalidation is not a high-frequency game simulation transport. Review the HttpOnly cookie threat model and deploy with HTTPS, restrictive CSP and no third-party scripts; production and device verification remain pending.
 - Further games, game SDK stabilization, adaptive graphics, family records, regional content, billing and safety controls for online play.
 - Physical device benchmarks, independent review, human playtest and comprehensive enforcement/negative fixtures.
 - Full Rust UI benchmarking. The existing React shell is an adapter; no framework is mandated for cartridges.
