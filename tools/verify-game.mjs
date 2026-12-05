@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { verifyRelease } from './release-preflight.mjs';
 import { cartridges } from './cartridges.mjs';
 import { verifyNativeCoverage } from './check-native-coverage.mjs';
 
@@ -35,5 +36,10 @@ if (manifest.modes.includes('party')) {
     );
 }
 verifyNativeCoverage(nativeLog, [manifest]);
+const origin = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+if (!local) throw new Error('Scoped development verification requires a local locked build and local server');
+await verifyRelease(origin, true);
+console.log('Compiled WASM and served release assets verified');
 run(process.execPath, ['tools/browser-smoke.mjs', id]);
 console.log('Scoped cartridge verification passed: ' + id);
