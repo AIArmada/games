@@ -159,6 +159,68 @@ try {
     await page.getByRole('button', { name: 'Close room' }).click();
     await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
     assert.deepEqual(failures, []);
+    await crash(primary);
+    await crash(secondary);
+
+    const quotaNamespace = namespace + '-quotas';
+    const quotas = {
+        ROOM_REDIS_NAMESPACE: quotaNamespace,
+        CACHE_PREFIX: quotaNamespace,
+        ROOM_CREATE_PER_MINUTE: '2',
+        ROOM_JOIN_PER_MINUTE: '2',
+    };
+    const quotaPrimary = start('quota-primary', [], quotas);
+    const quotaPeer = start('quota-peer', [], { ...quotas, SERVER_PORT: '8001' });
+    await Promise.all([ready(quotaPrimary, base + '/up'), ready(quotaPeer, peer + '/up')]);
+
+    async function admissionRequest(origin, path, method = 'POST', auth = {}) {
+        return fetch(origin + '/api/rooms' + path, {
+            method,
+            headers: { Accept: 'application/json', ...auth },
+            signal: AbortSignal.timeout(10000),
+        });
+    }
+
+    async function createAdmission(origin, path) {
+        const response = await admissionRequest(origin, path);
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        const cookie = response.headers.get('set-cookie');
+        assert.ok(cookie);
+        return {
+            body,
+            headers: { 'X-Party-Admission': body.room.channel, Cookie: cookie.split(';')[0] },
+        };
+    }
+
+    function assertThrottled(response) {
+        assert.equal(response.status, 429);
+        assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+        assert.ok(response.headers.get('retry-after'));
+    }
+
+    const [first, second] = await Promise.all([createAdmission(base, ''), createAdmission(peer, '')]);
+    const firstPath = '/' + first.body.code;
+    const secondPath = '/' + second.body.code;
+    assertThrottled(await admissionRequest(peer, ''));
+    const player = await createAdmission(peer, firstPath + '/members');
+    assert.equal((await admissionRequest(base, '/invalid/members')).status, 404);
+    assertThrottled(await admissionRequest(peer, secondPath + '/members'));
+    const approval = await admissionRequest(
+        base,
+        firstPath + '/members/' + player.body.room.own_id + '/approval',
+        'POST',
+        first.headers,
+    );
+    assert.equal(approval.status, 200);
+    const playerView = await admissionRequest(peer, firstPath, 'GET', player.headers);
+    assert.equal(playerView.status, 200);
+    assert.equal((await playerView.json()).role, 'player');
+    assert.equal((await admissionRequest(peer, firstPath, 'DELETE', first.headers)).status, 200);
+    assert.equal((await admissionRequest(base, secondPath, 'DELETE', second.headers)).status, 200);
+    phases.globalAdmissionBudgets = { create: 2, join: 2, processes: 2, existingRoomUnaffected: true };
+    console.log('Cross-server global admission budgets passed');
+
     await writeFile(join(output, 'room-recovery.json'), JSON.stringify(phases, null, 2) + '\n');
     console.log('Actual process-crash and reconnect smoke: ' + JSON.stringify(phases));
 } catch (error) {

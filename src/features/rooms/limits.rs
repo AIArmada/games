@@ -1,3 +1,4 @@
+use laravel::config::Section;
 use laravel::rate_limit::{self, Limit};
 
 pub enum Action {
@@ -19,6 +20,36 @@ impl Action {
         };
 
         rate_limit::attempt(&format!("party:{bucket}:{admission}"), limit).await??;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Section)]
+struct AdmissionLimits {
+    #[env("ROOM_CREATE_PER_MINUTE", default = 60)]
+    create_per_minute: u32,
+    #[env("ROOM_JOIN_PER_MINUTE", default = 300)]
+    join_per_minute: u32,
+}
+
+pub enum AdmissionAction {
+    Create,
+    Join,
+}
+
+impl AdmissionAction {
+    pub async fn enforce(self) -> laravel::Result<()> {
+        let config = laravel::config();
+        let limits = config.section::<AdmissionLimits>();
+        let (bucket, maximum) = match self {
+            Self::Create => ("create", limits.create_per_minute),
+            Self::Join => ("join", limits.join_per_minute),
+        };
+        if maximum == 0 {
+            return Err(laravel::abort(503));
+        }
+        let key = format!("{}:party:admission:{bucket}", super::storage::namespace());
+        rate_limit::attempt(&key, Limit::per_minute(maximum)).await??;
         Ok(())
     }
 }

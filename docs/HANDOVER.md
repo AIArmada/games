@@ -86,6 +86,10 @@ PR #21 feature/party-director initially stacked on PR #20 at 25f7a327; retargete
 
 Branch feature/portable-solo-trial is independently based on main 89130e55 after PR #20 merged (CI 47487325651 at 25f7a327). User requested advanced 3D trial; a single-file offline delivery adapter compiles the exact selected cartridge and reuses existing React, Three.js and Tailwind source, no alternative simulation. Build validates one self-contained script and stylesheet, embedded WASM, exact script-hash CSP, 2 MiB raw HTML budget. CI actually opens the file with network offline and plays to finish, switches locale, replays, checks no external requests or page errors, and publishes skyline-sprint-trial artifact. No new dependencies, no portal CSP exception, no public deployment. Rust job 145575720126 of CI 47488515568 passed all native/HTTP/browser/recovery checks and the offline trial at fc584b28. HTML 882,854 bytes, gzip 246,939 bytes; artifact 15919966228 verified by SHA-256 and extracted from its ZIP. Frontend stopped solely on one formatter hunk; applied exact output. Synchronized with main 16c7d686 after #21 merged. Combined CI pending.
 
+## M-01 deployment-wide admission budgets
+
+Branch fix/global-room-admission-budgets stacked on integrated PR #22 at 20ffdc02. Native shared-cache token buckets per room namespace before cookie scan/room lookup: create 60/min and join 300/min configurable, zero fails closed, every valid/invalid admission attempt counts. Existing room inputs/reads/management/closure retain independent budgets. Defaults are initial policy, not production capacity; external flood controls and hard concurrent-room/memory capacity remain open. HTTP test uses frozen time/refill and distinct budgets; actual two-server recovery harness starts fresh isolated namespace with 2/min for both routes, exhausts across both processes and verifies active approval/read/closure still function. Full CI pending. No new dependencies or compatibility paths.
+
 ## Resume order
 
 1. Verify integrated PR #22 and merge; provide the actual verified offline artifact.
