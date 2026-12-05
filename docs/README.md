@@ -29,4 +29,6 @@ This handbook is the persistent, agent-independent source of project intent and 
 
 Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework and project-specific skills are under [.agents/skills](../.agents/skills). Assigned game agents follow the quick start and record evidence in their own PR; platform lead maintains shared trackers. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.
 
+Run `npm run docs:check` to verify local links and npm/tool references in the game onboarding entrypoints and skills, plus discovered skill metadata. CI runs this check; it does not prove that the prose is complete or that an independent agent succeeds.
+
 Maintenance: product decisions belong in vision/decisions; current capabilities in status; task sequence in roadmap; exact work state and evidence in handover. Update the affected documents in the same PR. Avoid duplicated mutable status tables outside those files. Links to GitHub runs and commits are evidence, not a promise that the latest revision passes.

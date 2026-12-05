@@ -46,11 +46,13 @@ For party play configure real Reverb and matching VITE_REVERB_* as described in 
 Use [create-game](../../.agents/skills/create-game/SKILL.md). The factory is not a placeholder generator. Stage complete sources with a temporary `cartridge.json`, then dry-run and generate:
 
 ```sh
-npm run games:create -- <slug> <complete-source-directory> --dry-run
-npm run games:create -- <slug> <complete-source-directory>
+SLUG=my-game
+SOURCE=/absolute/path/to/complete-source
+npm run games:create -- "$SLUG" "$SOURCE" --dry-run
+npm run games:create -- "$SLUG" "$SOURCE"
 ```
 
-The angle-bracket arguments above are placeholders; replace with your actual unique slug and path. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id/runtime; solo/dual mode includes unique snake_case wasmExports matching real exported functions.
+Replace the example slug and source path with your actual values. The code blocks use Bash. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id/runtime; solo/dual mode includes unique snake_case wasmExports matching real exported functions.
 
 | Mode | Required game files (in addition to game.json and thumbnail.svg) |
 |---|---|
@@ -64,15 +66,20 @@ Public browser imports are your own files, approved existing external libraries 
 
 ## 6. Verify real gameplay
 
-Follow [test-game](../../.agents/skills/test-game/SKILL.md) and [verification guide](../engineering/verification.md). For solo/dual, run focused native and WASM tests; for party/dual run focused party native tests. Replace SLUG and MODULE with actual values (hyphens become underscores in MODULE).
+Follow [test-game](../../.agents/skills/test-game/SKILL.md) and [verification guide](../engineering/verification.md). For solo/dual, run focused native and WASM tests; for party/dual run focused party native tests. Set the actual slug in Bash; the module name follows automatically. Run the focused commands only for applicable modes.
 
 ```sh
-cargo test --locked --test cartridge_rules game_MODULE::
-cargo test --locked --lib features::rooms::rounds::game_MODULE::
-npm run games:test -- SLUG
-# Run only commands applicable to your declared modes.
+SLUG=my-game
+MODULE="${SLUG//-/_}"
+# Solo/dual:
+cargo test --locked --test cartridge_rules "game_${MODULE}::"
+npm run games:test -- "$SLUG"
+# Party/dual:
+cargo test --locked --lib "features::rooms::rounds::game_${MODULE}::"
+# All modes:
 cargo fmt --check
-find games/SLUG -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+find "games/$SLUG" -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+cargo clippy --locked --all-targets -- -D warnings
 npm run games:boundaries
 npm run types:check
 npm run check
@@ -84,7 +91,7 @@ node tools/verify-party-assets.mjs
 Start the freshly rebuilt local server (and Reverb for party). Install Playwright 1.56.1 in a separate tools directory as in CI, install Chromium, export PLAYWRIGHT_MODULE to its absolute index.mjs and BROWSER_BASE_URL to your local origin. Run:
 
 ```sh
-npm run games:verify -- SLUG
+npm run games:verify -- "$SLUG"
 ```
 
 That command checks actual passing native tests for each mode, builds/tests applicable WASM and executes all declared browser journeys. It expects a freshly built, running portal; it does not provision services. Rebuild assets/server after source changes so the browser is testing the same revision. Run full relevant checks and submit for full CI. Do not bypass tests when tools are missing; report the missing check. For offline trial support implement an actual `trial.test.mjs`, build with `npm run games:trial -- SLUG` and run `node tools/trial-smoke.mjs SLUG`; never claim offline qualification just because a bundle builds.
