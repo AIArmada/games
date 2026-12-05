@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
+import { installLifecycleProbe, lifecycleSnapshot, verifyLifecycleProbe } from './lifecycle-probe.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
@@ -15,6 +16,7 @@ const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await installLifecycleProbe(context);
 const page = await context.newPage();
 const errors = [];
 let hostRoomReads = 0;
@@ -30,6 +32,7 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
+    await verifyLifecycleProbe(browser);
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
     assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
@@ -67,8 +70,14 @@ try {
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
         const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
         await verify({ page, browser, base, output, errors });
+        const before = await lifecycleSnapshot(page);
         await page.getByRole('link', { name: /All games/ }).click();
         await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+        await page.waitForFunction(() => window.__cartridgeLifecycle().active === 0);
+        const after = await lifecycleSnapshot(page);
+        assert.equal(after.documentId, before.documentId, 'Cartridge teardown must be checked on same-document navigation');
+        assert.equal(after.detached, 0, 'Detached canvas still observed: ' + manifest.id);
+        console.log('Cartridge canvas lifecycle passed: ' + manifest.id + ' (' + before.observations + ' observations)');
         console.log('Browser solo journey passed: ' + manifest.id);
     }
 
