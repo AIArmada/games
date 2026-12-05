@@ -26,7 +26,7 @@ export function subscribe(credentials: Credentials, onChange: () => void, onStat
         channelAuthorization: {
             endpoint: '/api/room-broadcast/auth',
             transport: 'ajax',
-            headers: { Authorization: 'Bearer ' + credentials.token, Accept: 'application/json' },
+            headers: { 'X-Party-Admission': credentials.channel, Accept: 'application/json' },
         },
     });
     const stop = echo.connector.onConnectionChange((status) => {

@@ -19,6 +19,8 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 | [#11 native discovery](https://github.com/AIArmada/games/pull/11) | 1c8f00ea18bd9d63e73357114ba2538513ea58d1 | d6af909e, CI [47401950665](https://github.com/AIArmada/games/actions/runs/47401950665) both jobs passed |
 | [#12 cartridge factory and Number Trail](https://github.com/AIArmada/games/pull/12) | 2daad6c35feab53b899c7f2b61d624f218064ee5 | 8ce1365, CI [47403683605](https://github.com/AIArmada/games/actions/runs/47403683605) both jobs passed |
 | [#13 pending-admission expiry](https://github.com/AIArmada/games/pull/13) | 1b383af5547b257a377c9651d6dcc2c5a5b58df1 | 9cd86da, CI [47443167118](https://github.com/AIArmada/games/actions/runs/47443167118) both jobs passed |
+| [#14 browser security](https://github.com/AIArmada/games/pull/14) | 8629442a3f691327f33997c14d9781ef19702fae | 928d521, CI [47444054915](https://github.com/AIArmada/games/actions/runs/47444054915) both jobs passed |
+| [#15 admission limits](https://github.com/AIArmada/games/pull/15) | d9c04eeda3987197ee662c39706232b28e451689 | 70470e6, CI [47444483632](https://github.com/AIArmada/games/actions/runs/47444483632) both jobs passed |
 
 Main has native Reverb/Echo, private per-admission invalidations, signed auth, shared Redis two-process integration and no recurring room polling. CI verifies exact installed v0.2.0 docs. Framework CORS and supported capabilities retained, user/session UUIDv7 baseline. Engine comparison favors Three.js for first browser 3D workload (see decisions); no production certification.
 
@@ -53,12 +55,16 @@ Branch fix/expiring-pending-admissions is based on main 2daad6c3. Pending reques
 
 ## M-01 scoped admission abuse budgets
 
-Branch fix/admission-rate-limits is stacked on PR #14 at 928d521. Adds native shared-cache token buckets keyed only by authenticated admission/actual room instance, charges before mutation lock acquisition, reauthorizes inside the lock, separates exit from management quotas, and sizes outer IP budgets for a full room. Limits are initial engineering choices; abuse by shared-IP or distributed floods and actual production capacity remain open. No new dependencies. Clock-controlled HTTP regressions test isolation/refill and room-instance join quota; two-process Redis smoke exercises the same subscription bucket across servers. Full CI pending; retarget only after predecessor merges. Reviewed exact v0.2.0 native limiter and middleware; application room CAS is not public on Repository, so distributed write fencing remains a distinct design task.
+Branch fix/admission-rate-limits is stacked on PR #14 at 928d521. Adds native shared-cache token buckets keyed only by authenticated admission/actual room instance, charges before mutation lock acquisition, reauthorizes inside the lock, separates exit from management quotas, and sizes outer IP budgets for a full room. Limits are initial engineering choices; abuse by shared-IP or distributed floods and actual production capacity remain open. No new dependencies. Clock-controlled HTTP regressions test isolation/refill and room-instance join quota; two-process Redis smoke exercises the same subscription bucket across servers. Final CI 47444483632 passed both jobs; retargeted to main after verifying exact tree equivalence with the tested predecessor. Merged into main d9c04eede. Reviewed exact v0.2.0 native limiter and middleware; application room CAS is not public on Repository, so distributed write fencing remains a distinct design task.
+
+## M-01 HttpOnly admission cutover
+
+Branch fix/httponly-room-admissions is based on main d9c04eede. Replaces JSON/sessionStorage bearer secrets with independent native host-only HttpOnly SameSite=Strict cookies and nonsecret tab selectors. Exact selector and digest authorization shared by room HTTP and native Reverb; no bearer fallback. Secure/__Host- over HTTPS, HTTP only local/testing; fail closed on SESSION_DOMAIN rather than inherit a broad cookie domain. Server TTL/revocation remains authoritative. HTTP and two-server smoke migrated to cookie contract; actual Chromium test includes separate host/guest tabs sharing one cookie jar, reload, secret invisibility and revocation. No dependencies, no legacy compatibility. Initial CI 47483792727 at 2179b686 passed ownership, WASM and TypeScript; frontend and Rust stopped on exact formatter hunks. Applied all suggested changes; full CI pending. Rotation, cookie/header budget, independent review and production TLS remain open.
 
 ## Resume order
 
-1. Verify and merge PR #14 browser boundary, then scoped admission abuse budgets with exact green CI.
-2. Continue M-01 secure credentials and global abuse controls, M-02 load/failure recovery.
+1. Verify and merge HttpOnly admission cutover with exact green CI.
+2. Continue distributed state fencing, rotation review, global abuse controls and M-02 load/failure recovery.
 3. Qualify Treasure Island on physical devices.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 

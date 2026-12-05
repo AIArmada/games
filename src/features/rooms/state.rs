@@ -63,9 +63,9 @@ pub enum Role {
 pub struct Snapshot {
     code: String,
     revision: u64,
-    expires_at: i64,
+    pub(super) expires_at: i64,
     role: &'static str,
-    channel: String,
+    pub(super) channel: String,
     locked: bool,
     players: Vec<PlayerView>,
     pending: Vec<PendingView>,

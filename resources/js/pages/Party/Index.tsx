@@ -67,7 +67,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 const next = await roomRequest<Snapshot>(
                     '/' + credentials.code,
                     'GET',
-                    credentials.token,
+                    credentials.channel,
                     controller.signal,
                 );
                 if (!active()) return;
@@ -123,7 +123,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         setError(null);
         try {
             const admission = await roomRequest<Admission>(path, 'POST');
-            const next = { code: admission.code, token: admission.token, channel: admission.room.channel };
+            const next = { code: admission.code, channel: admission.room.channel };
             generation.current++;
             remember(next);
             setRoom(admission.room);
@@ -142,7 +142,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         setBusy(true);
         setError(null);
         try {
-            const next = await roomRequest<Snapshot | null>('/' + credentials.code + path, method, credentials.token);
+            const next = await roomRequest<Snapshot | null>('/' + credentials.code + path, method, credentials.channel);
             if (current !== generation.current) return;
             if (next) setRoom((previous) => newestSnapshot(previous, next));
             else forget();
@@ -159,7 +159,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         setBusy(true);
         setError(null);
         try {
-            await roomRequest<null>('/' + credentials.code + '/admission', 'DELETE', credentials.token);
+            await roomRequest<null>('/' + credentials.code + '/admission', 'DELETE', credentials.channel);
             if (current === generation.current) forget();
         } catch (failure) {
             if (current !== generation.current) return;
@@ -177,7 +177,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
             const next = await roomRequest<Snapshot>(
                 '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value,
                 'POST',
-                credentials.token,
+                credentials.channel,
             );
             if (current === generation.current) {
                 setRoom((previous) => newestSnapshot(previous, next));

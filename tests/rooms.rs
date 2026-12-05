@@ -1,4 +1,34 @@
 use laravel::testing::prelude::*;
+use laravel::testing::{TestRequest, TestResponse};
+
+struct AdmissionAuth {
+    channel: String,
+    name: String,
+    secret: String,
+}
+
+impl AdmissionAuth {
+    fn from(response: &TestResponse) -> Self {
+        let body = response.json();
+        assert!(body.get("token").is_none());
+        let channel = body["room"]["channel"].as_str().unwrap().to_owned();
+        let name = format!("party-{channel}");
+        let secret = response.cookie(&name).expect("admission cookie");
+        assert_eq!(secret.len(), 48);
+        Self { channel, name, secret }
+    }
+}
+
+trait PartyRequest {
+    fn party(self, auth: &AdmissionAuth) -> Self;
+}
+
+impl PartyRequest for TestRequest {
+    fn party(self, auth: &AdmissionAuth) -> Self {
+        self.header("x-party-admission", &auth.channel)
+            .cookie(&auth.name, &auth.secret)
+    }
+}
 
 #[laravel::test]
 async fn party_page_is_accessible_without_an_account(app: Application) {
@@ -20,50 +50,52 @@ async fn room_code_is_not_a_credential(app: Application) {
 async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok().assert_json_path("room.role", "host");
+    let host_auth = AdmissionAuth::from(&created);
     let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
     let code = host["code"].as_str().unwrap();
-    let token = host["token"].as_str().unwrap();
+    let token = &host_auth;
     let room_path = format!("/api/rooms/{code}");
     let members_path = format!("{room_path}/members");
     assert_eq!(code.len(), 4);
-    assert_eq!(token.len(), 48);
+    assert_eq!(token.secret.len(), 48);
 
     let joined = app.post(&members_path).await;
     joined
         .assert_ok()
         .assert_json_path("room.role", "pending")
         .assert_json_count_at("room.players", 0);
+    let guest_auth = AdmissionAuth::from(&joined);
     let guest: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
-    let guest_token = guest["token"].as_str().unwrap();
+    let guest_token = &guest_auth;
     let id = guest["room"]["own_id"].as_str().unwrap();
     let member_path = format!("{members_path}/{id}");
     let approval_path = format!("{member_path}/approval");
 
     app.get(&room_path).await.assert_not_found();
     app.get(&room_path)
-        .token(guest_token)
+        .party(guest_token)
         .await
         .assert_ok()
         .assert_json_count_at("players", 0)
         .assert_json_count_at("pending", 0);
     app.get(&room_path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_count_at("pending", 1)
         .assert_json_missing_path("token")
         .assert_json_missing_path("host");
 
-    app.post(&approval_path).token(guest_token).await.assert_not_found();
-    app.delete(&room_path).token(guest_token).await.assert_not_found();
+    app.post(&approval_path).party(guest_token).await.assert_not_found();
+    app.delete(&room_path).party(guest_token).await.assert_not_found();
 
     app.post(&approval_path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_count_at("players", 1);
     app.get(&room_path)
-        .token(guest_token)
+        .party(guest_token)
         .await
         .assert_ok()
         .assert_json_path("role", "player")
@@ -72,88 +104,88 @@ async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
 
     let lock_path = format!("{room_path}/lock");
     app.post(&lock_path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_path("locked", true);
     app.post(&members_path).await.assert_status(409);
     app.delete(&lock_path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_path("locked", false);
 
-    app.delete(&member_path).token(token).await.assert_ok();
-    app.get(&room_path).token(guest_token).await.assert_not_found();
-    app.delete(&room_path).token(token).await.assert_ok();
-    app.get(&room_path).token(token).await.assert_not_found();
+    app.delete(&member_path).party(token).await.assert_ok();
+    app.get(&room_path).party(guest_token).await.assert_not_found();
+    app.delete(&room_path).party(token).await.assert_ok();
+    app.get(&room_path).party(token).await.assert_not_found();
 }
 
 #[laravel::test]
 async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok();
+    let host_auth = AdmissionAuth::from(&created);
     let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
-    let host_token = host["token"].as_str().unwrap();
+    let host_token = &host_auth;
     let members = format!("{path}/members");
     let admission = format!("{path}/admission");
     let joined = app.post(&members).await;
     joined.assert_ok();
-    let pending: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
-    let pending_token = pending["token"].as_str().unwrap();
+    let pending_auth = AdmissionAuth::from(&joined);
+    let pending_token = &pending_auth;
 
     app.delete(&admission).await.assert_not_found();
-    app.delete(&admission).token(pending_token).await.assert_ok();
-    app.get(&path).token(pending_token).await.assert_not_found();
+    app.delete(&admission).party(pending_token).await.assert_ok();
+    app.get(&path).party(pending_token).await.assert_not_found();
     app.get(&path)
-        .token(host_token)
+        .party(host_token)
         .await
         .assert_ok()
         .assert_json_count_at("pending", 0);
 
     let joined = app.post(&members).await;
     joined.assert_ok();
+    let approved_auth = AdmissionAuth::from(&joined);
     let approved: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
-    let player_token = approved["token"].as_str().unwrap();
+    let player_token = &approved_auth;
     let id = approved["room"]["own_id"].as_str().unwrap();
     app.post(format!("{members}/{id}/approval"))
-        .token(host_token)
+        .party(host_token)
         .await
         .assert_ok();
-    app.delete(&admission).token(player_token).await.assert_ok();
-    app.get(&path).token(player_token).await.assert_not_found();
+    app.delete(&admission).party(player_token).await.assert_ok();
+    app.get(&path).party(player_token).await.assert_not_found();
     app.get(&path)
-        .token(host_token)
+        .party(host_token)
         .await
         .assert_ok()
         .assert_json_count_at("players", 0);
 
     let joined = app.post(&members).await;
     joined.assert_ok();
-    let other: serde_json::Value = serde_json::from_str(&joined.text()).unwrap();
-    app.delete(&admission).token(host_token).await.assert_ok();
-    app.get(&path).token(host_token).await.assert_not_found();
-    app.get(&path)
-        .token(other["token"].as_str().unwrap())
-        .await
-        .assert_not_found();
+    let other_auth = AdmissionAuth::from(&joined);
+    app.delete(&admission).party(host_token).await.assert_ok();
+    app.get(&path).party(host_token).await.assert_not_found();
+    app.get(&path).party(&other_auth).await.assert_not_found();
 }
 
 #[laravel::test]
 async fn room_responses_are_never_cacheable(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok().assert_header("cache-control", "private, no-store");
+    let host_auth = AdmissionAuth::from(&created);
     let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
-    let token = host["token"].as_str().unwrap();
+    let token = &host_auth;
 
     app.get(&path)
         .await
         .assert_not_found()
         .assert_header("cache-control", "private, no-store");
     app.get(&path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_header("cache-control", "private, no-store");
@@ -162,7 +194,7 @@ async fn room_responses_are_never_cacheable(app: Application) {
         .assert_ok()
         .assert_header("cache-control", "private, no-store");
     app.delete(&path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_header("cache-control", "private, no-store");
@@ -173,9 +205,10 @@ async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receivin
     let broadcasts = laravel::broadcast::fake();
     let created = app.post("/api/rooms").await;
     created.assert_ok();
+    let host_auth = AdmissionAuth::from(&created);
     let host: serde_json::Value = serde_json::from_str(&created.text()).unwrap();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
-    let token = host["token"].as_str().unwrap();
+    let token = &host_auth;
     let host_channel = format!("private-{}", host["room"]["channel"].as_str().unwrap());
     let members = format!("{path}/members");
 
@@ -185,11 +218,11 @@ async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receivin
     let guest_channel = format!("private-{}", guest["room"]["channel"].as_str().unwrap());
     let id = guest["room"]["own_id"].as_str().unwrap();
     app.post(format!("{members}/{id}/approval"))
-        .token(token)
+        .party(token)
         .await
         .assert_ok();
-    app.delete(format!("{members}/{id}")).token(token).await.assert_ok();
-    app.post(format!("{path}/lock")).token(token).await.assert_ok();
+    app.delete(format!("{members}/{id}")).party(token).await.assert_ok();
+    app.post(format!("{path}/lock")).party(token).await.assert_ok();
 
     let records = broadcasts.broadcast_named("RoomChanged");
     assert_eq!(records.len(), 4);
@@ -211,72 +244,74 @@ async fn party_dispatch_rejects_unsupported_games_and_invalid_quiz_inputs(app: A
     app.freeze_time();
     let created = app.post("/api/rooms").await;
     created.assert_ok();
+    let host_auth = AdmissionAuth::from(&created);
     let host = created.json();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
-    let token = host["token"].as_str().unwrap();
+    let token = &host_auth;
     let quiz = format!("{path}/rounds/brain-battle");
     let fast = format!("{path}/rounds/fast-tap");
     let members = format!("{path}/members");
-    app.post(&quiz).token(token).await.assert_status(409);
+    app.post(&quiz).party(token).await.assert_status(409);
 
     let joined = app.post(&members).await;
     joined.assert_ok();
+    let guest_auth = AdmissionAuth::from(&joined);
     let guest = joined.json();
-    let guest_token = guest["token"].as_str().unwrap();
+    let guest_token = &guest_auth;
     let id = guest["room"]["own_id"].as_str().unwrap();
-    app.post(&quiz).token(guest_token).await.assert_not_found();
+    app.post(&quiz).party(guest_token).await.assert_not_found();
     app.post(format!("{members}/{id}/approval"))
-        .token(token)
+        .party(token)
         .await
         .assert_ok();
     app.post(format!("{path}/rounds/memory-match"))
-        .token(token)
+        .party(token)
         .await
         .assert_status(409);
 
-    let started = app.post(&quiz).token(token).await;
+    let started = app.post(&quiz).party(token).await;
     started.assert_ok().assert_json_path("round.game", "brain-battle");
     let body = started.json();
     let round = body["round"]["id"].as_str().unwrap();
     let input = format!("{path}/rounds/{round}/inputs");
     let first = format!("{input}/1/0");
-    app.post(&fast).token(token).await.assert_status(409);
-    app.post(&first).token(guest_token).await.assert_status(409);
+    app.post(&fast).party(token).await.assert_status(409);
+    app.post(&first).party(guest_token).await.assert_status(409);
 
     app.travel(4.seconds());
-    app.post(&first).token(token).await.assert_status(409);
+    app.post(&first).party(token).await.assert_status(409);
     app.post(format!("{input}/1/4"))
-        .token(guest_token)
+        .party(guest_token)
         .await
         .assert_status(409);
     app.post(format!("{input}/2/0"))
-        .token(guest_token)
+        .party(guest_token)
         .await
         .assert_status(409);
-    let answered = app.post(&first).token(guest_token).await;
+    let answered = app.post(&first).party(guest_token).await;
     answered
         .assert_ok()
         .assert_json_path("round.data.selected", 0)
         .assert_json_count_at("round.scores", 0)
         .assert_json_missing_path("round.data.correct");
-    app.post(&first).token(guest_token).await.assert_status(409);
-    let host_view = app.get(&path).token(token).await;
+    app.post(&first).party(guest_token).await.assert_status(409);
+    let host_view = app.get(&path).party(token).await;
     host_view.assert_ok().assert_json_count_at("round.scores", 0);
     assert!(host_view.json()["round"]["data"]["selected"].is_null());
 
     app.travel(30.seconds());
-    app.post(&first).token(guest_token).await.assert_status(409);
+    app.post(&first).party(guest_token).await.assert_status(409);
     app.get(&path)
-        .token(guest_token)
+        .party(guest_token)
         .await
         .assert_ok()
         .assert_json_count_at("round.scores", 1);
     app.post(&fast)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_path("round.game", "fast-tap");
-    app.post(&first).token(guest_token).await.assert_status(409);
+    app.post(&first).party(guest_token).await.assert_status(409);
 }
 
 #[laravel::test]
@@ -284,18 +319,20 @@ async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
     created.assert_ok();
+    let host_auth = AdmissionAuth::from(&created);
     let host = created.json();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
-    let token = host["token"].as_str().unwrap();
+    let token = &host_auth;
     let members = format!("{path}/members");
 
     let joined = app.post(&members).await;
     joined.assert_ok();
+    let approved_auth = AdmissionAuth::from(&joined);
     let approved = joined.json();
-    let approved_token = approved["token"].as_str().unwrap();
+    let approved_token = &approved_auth;
     let approved_id = approved["room"]["own_id"].as_str().unwrap();
     app.post(format!("{members}/{approved_id}/approval"))
-        .token(token)
+        .party(token)
         .await
         .assert_ok();
 
@@ -303,39 +340,39 @@ async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
     for _ in 0..8 {
         let joined = app.post(&members).await;
         joined.assert_ok();
-        pending.push(joined.json());
+        pending.push((joined.json(), AdmissionAuth::from(&joined)));
     }
     app.post(&members).await.assert_status(409);
     let expired = &pending[0];
-    let expired_token = expired["token"].as_str().unwrap();
-    let expired_id = expired["room"]["own_id"].as_str().unwrap();
+    let expired_token = &expired.1;
+    let expired_id = expired.0["room"]["own_id"].as_str().unwrap();
 
     app.travel(299.seconds());
     app.get(&path)
-        .token(expired_token)
+        .party(expired_token)
         .await
         .assert_ok()
         .assert_json_path("role", "pending");
     app.get(&path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_count_at("pending", 8);
     app.travel(1.seconds());
 
-    app.get(&path).token(expired_token).await.assert_not_found();
+    app.get(&path).party(expired_token).await.assert_not_found();
     app.post(format!("{members}/{expired_id}/approval"))
-        .token(token)
+        .party(token)
         .await
         .assert_status(409);
     app.get(&path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_count_at("pending", 0)
         .assert_json_count_at("players", 1);
     app.get(&path)
-        .token(approved_token)
+        .party(approved_token)
         .await
         .assert_ok()
         .assert_json_path("role", "player");
@@ -343,11 +380,11 @@ async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
     let replacement = app.post(&members).await;
     replacement.assert_ok().assert_json_path("room.role", "pending");
     app.get(&path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_count_at("pending", 1);
-    app.get(&path).token(expired_token).await.assert_not_found();
+    app.get(&path).party(expired_token).await.assert_not_found();
 }
 
 #[laravel::test]
@@ -374,20 +411,21 @@ async fn room_api_rejects_cross_origin_and_cross_site_browser_requests(app: Appl
         .header("sec-fetch-site", "same-origin")
         .await;
     response.assert_ok();
+    let room_auth = AdmissionAuth::from(&response);
     let room = response.json();
     let path = format!("/api/rooms/{}", room["code"].as_str().unwrap());
-    let token = room["token"].as_str().unwrap();
+    let token = &room_auth;
     app.post(format!("{path}/members"))
         .header("origin", "https://unrelated.example")
         .await
         .assert_forbidden();
     app.delete(&path)
-        .token(token)
+        .party(token)
         .header("sec-fetch-site", "same-site")
         .await
         .assert_forbidden();
     app.post("/api/room-broadcast/auth")
-        .token(token)
+        .party(token)
         .header("origin", "https://unrelated.example")
         .json(json!({
             "socket_id": "1.2",
@@ -397,7 +435,7 @@ async fn room_api_rejects_cross_origin_and_cross_site_browser_requests(app: Appl
         .assert_forbidden()
         .assert_header("cache-control", "private, no-store");
     app.get(&path)
-        .token(token)
+        .party(token)
         .await
         .assert_ok()
         .assert_json_count_at("pending", 0);
@@ -433,53 +471,56 @@ async fn admission_read_and_input_limits_isolate_players_on_the_same_ip(app: App
     app.freeze_time();
     let created = app.post("/api/rooms").await;
     created.assert_ok();
+    let host_auth = AdmissionAuth::from(&created);
     let host = created.json();
     let path = format!("/api/rooms/{}", host["code"].as_str().unwrap());
-    let host_token = host["token"].as_str().unwrap();
+    let host_token = &host_auth;
     let members = format!("{path}/members");
 
     let first = app.post(&members).await;
     first.assert_ok();
+    let first_auth = AdmissionAuth::from(&first);
     let first = first.json();
-    let first_token = first["token"].as_str().unwrap();
+    let first_token = &first_auth;
     let second = app.post(&members).await;
     second.assert_ok();
+    let second_auth = AdmissionAuth::from(&second);
     let second = second.json();
-    let second_token = second["token"].as_str().unwrap();
+    let second_token = &second_auth;
     for player in [&first, &second] {
         let id = player["room"]["own_id"].as_str().unwrap();
         app.post(format!("{members}/{id}/approval"))
-            .token(host_token)
+            .party(host_token)
             .await
             .assert_ok();
     }
 
     for _ in 0..8 {
-        app.get(&path).token(first_token).await.assert_ok();
+        app.get(&path).party(first_token).await.assert_ok();
     }
     app.get(&path)
-        .token(first_token)
+        .party(first_token)
         .await
         .assert_status(429)
         .assert_header_present("retry-after");
-    app.get(&path).token(second_token).await.assert_ok();
-    app.get(&path).token(host_token).await.assert_ok();
+    app.get(&path).party(second_token).await.assert_ok();
+    app.get(&path).party(host_token).await.assert_ok();
 
     let input = format!("{path}/rounds/obsolete/inputs/1/0");
     for _ in 0..40 {
-        app.post(&input).token(first_token).await.assert_status(409);
+        app.post(&input).party(first_token).await.assert_status(409);
     }
     app.post(&input)
-        .token(first_token)
+        .party(first_token)
         .await
         .assert_status(429)
         .assert_header_present("retry-after");
-    app.post(&input).token(second_token).await.assert_status(409);
+    app.post(&input).party(second_token).await.assert_status(409);
     app.post(&input).token("invalid-token").await.assert_not_found();
 
     app.travel(1.seconds());
-    app.get(&path).token(first_token).await.assert_ok();
-    app.post(&input).token(first_token).await.assert_status(409);
+    app.get(&path).party(first_token).await.assert_ok();
+    app.post(&input).party(first_token).await.assert_status(409);
 }
 
 #[laravel::test]
@@ -511,4 +552,89 @@ async fn join_attempts_are_bounded_by_room_instance_and_refill(app: Application)
 
     app.travel(5.seconds());
     app.post(&members).await.assert_status(409);
+}
+
+#[laravel::test]
+async fn cookie_authority_requires_exact_selector_and_cannot_fall_back_to_bearer(app: Application) {
+    let created = app.post("/api/rooms").await;
+    created.assert_ok().assert_json_missing_path("token");
+    let host = AdmissionAuth::from(&created);
+    let cookie = created.header("set-cookie").unwrap();
+    assert!(cookie.contains("HttpOnly"));
+    assert!(cookie.contains("SameSite=Strict"));
+    assert!(cookie.contains("Path=/"));
+    assert!(!cookie.contains("Domain="));
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+
+    let joined = app.post(format!("{path}/members")).await;
+    joined.assert_ok().assert_json_missing_path("token");
+    let guest = AdmissionAuth::from(&joined);
+
+    app.get(&path).token(&host.secret).await.assert_not_found();
+    app.get(&path).cookie(&host.name, &host.secret).await.assert_not_found();
+    app.get(&path)
+        .header("x-party-admission", &guest.channel)
+        .cookie(&guest.name, &host.secret)
+        .await
+        .assert_not_found();
+    app.get(&path)
+        .party(&guest)
+        .cookie(&host.name, &host.secret)
+        .await
+        .assert_ok()
+        .assert_json_path("role", "pending");
+    app.get(&path)
+        .party(&host)
+        .cookie(&guest.name, &guest.secret)
+        .await
+        .assert_ok()
+        .assert_json_path("role", "host");
+
+    app.delete(format!("{path}/admission"))
+        .party(&guest)
+        .await
+        .assert_ok()
+        .assert_cookie_expired(&guest.name);
+    app.get(&path).party(&guest).await.assert_not_found();
+    app.get(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test]
+async fn https_admission_cookies_use_secure_host_prefix(app: Application) {
+    let created = app.post("https://localhost/api/rooms").await;
+    created.assert_ok();
+    let body = created.json();
+    let channel = body["room"]["channel"].as_str().unwrap();
+    let name = format!("__Host-party-{channel}");
+    let cookie = created.header("set-cookie").unwrap();
+    assert!(cookie.starts_with(&format!("{name}=")));
+    assert!(cookie.contains("Secure"));
+    assert!(cookie.contains("HttpOnly"));
+    assert!(cookie.contains("SameSite=Strict"));
+    assert!(cookie.contains("Path=/"));
+    assert!(!cookie.contains("Domain="));
+    let secret = created.cookie(&name).unwrap();
+    let path = format!("https://localhost/api/rooms/{}", body["code"].as_str().unwrap());
+    app.get(&path)
+        .header("x-party-admission", channel)
+        .cookie(&name, &secret)
+        .await
+        .assert_ok();
+    app.delete(&path)
+        .header("x-party-admission", channel)
+        .cookie(&name, &secret)
+        .await
+        .assert_ok()
+        .assert_cookie_expired(&name);
+}
+
+fn broad_cookie_domain() -> Application {
+    app::testing::configure()
+        .with_env("SESSION_DOMAIN", "example.com")
+        .create()
+}
+
+#[laravel::test(app = broad_cookie_domain)]
+async fn room_admissions_fail_closed_on_a_shared_cookie_domain(app: Application) {
+    app.post("/api/rooms").await.assert_status(503);
 }
