@@ -188,3 +188,143 @@ try {
         signal: AbortSignal.timeout(10000),
     });
 }
+
+async function multiRoomPlaylists() {
+    const rooms = [];
+    const latencies = [];
+    const roomCount = 3;
+    const playersPerRoom = 3;
+    const rounds = 3;
+    const taps = 8;
+    const startedAt = performance.now();
+
+    try {
+        for (let index = 0; index < roomCount; index++) {
+            const host = await request(index % 2 ? peer : primary, '', 'POST');
+            rooms.push({ path: '/' + host.code, host, guests: [], snapshot: null });
+        }
+        assert.equal(new Set(rooms.map((room) => room.host.code)).size, roomCount);
+
+        for (const [index, room] of rooms.entries()) {
+            room.guests = await Promise.all(
+                Array.from({ length: playersPerRoom }, (_, player) =>
+                    request((index + player) % 2 ? peer : primary, room.path + '/members', 'POST'),
+                ),
+            );
+            await Promise.all(
+                room.guests.map((guest, player) =>
+                    request(
+                        (index + player) % 2 ? primary : peer,
+                        room.path + '/members/' + guest.room.own_id + '/approval',
+                        'POST',
+                        room.host.auth,
+                    ),
+                ),
+            );
+            const roster = await request(peer, room.path, 'GET', room.host.auth);
+            assert.deepEqual(
+                roster.players.map((player) => player.id).sort(),
+                room.guests.map((guest) => guest.room.own_id).sort(),
+            );
+        }
+
+        for (const [index, room] of rooms.entries()) {
+            const other = rooms[(index + 1) % rooms.length];
+            await request(peer, room.path, 'GET', other.host.auth, 404);
+            await request(primary, room.path, 'GET', other.guests[0].auth, 404);
+        }
+
+        await Promise.all(
+            rooms.map(async (room, index) => {
+                room.snapshot = await request(
+                    index % 2 ? peer : primary,
+                    room.path + '/playlist/5/5/fast-tap',
+                    'POST',
+                    room.host.auth,
+                );
+                assert.equal(room.snapshot.playlist.games.length, 16);
+                assert.equal(room.snapshot.round.scores.length, playersPerRoom);
+            }),
+        );
+
+        const gameplayAt = performance.now();
+        for (let roundIndex = 0; roundIndex < rounds; roundIndex++) {
+            await Promise.all(
+                rooms.map(async (room, roomIndex) => {
+                    const snapshot = room.snapshot;
+                    assert.equal(snapshot.playlist.current, roundIndex + 1);
+                    assert.equal(snapshot.playlist.completed, roundIndex);
+                    assert.ok(snapshot.playlist.scores.every((score) => score.points === roundIndex));
+                    assert.ok(snapshot.round.scores.every((score) => score.score === 0 && score.sequence === 0));
+                    const input = room.path + '/rounds/' + snapshot.round.id + '/inputs/';
+                    await delay(Math.max(0, snapshot.round.starts_at - snapshot.server_now_ms) + 100);
+                    await Promise.all(
+                        room.guests.map(async (guest, playerIndex) => {
+                            for (let sequence = 1; sequence <= taps; sequence++) {
+                                const sent = performance.now();
+                                const state = await request(
+                                    (roomIndex + playerIndex + sequence) % 2 ? primary : peer,
+                                    input + sequence + '/0',
+                                    'POST',
+                                    guest.auth,
+                                );
+                                latencies.push(performance.now() - sent);
+                                const own = state.round.scores.find((score) => score.id === guest.room.own_id);
+                                assert.equal(own.score, sequence);
+                                assert.equal(own.sequence, sequence);
+                                if (sequence < taps) await delay(75);
+                            }
+                        }),
+                    );
+                    const scored = await request(peer, room.path, 'GET', room.host.auth);
+                    assert.ok(scored.round.scores.every((score) => score.score === taps && score.sequence === taps));
+                    await request(primary, input + taps + '/0', 'POST', room.guests[0].auth, 409);
+
+                    if (roundIndex + 1 < rounds) {
+                        await delay(Math.max(0, scored.playlist.next_round_at - scored.server_now_ms) + 100);
+                        room.snapshot = await request(primary, room.path, 'GET', room.host.auth);
+                        assert.notEqual(room.snapshot.round.id, snapshot.round.id);
+                        await request(peer, input + (taps + 1) + '/0', 'POST', room.guests[0].auth, 409);
+                    } else {
+                        await delay(Math.max(0, scored.round.ends_at - scored.server_now_ms) + 100);
+                        room.snapshot = await request(primary, room.path, 'GET', room.host.auth);
+                        assert.equal(room.snapshot.playlist.completed, rounds);
+                        assert.ok(room.snapshot.playlist.scores.every((score) => score.points === rounds));
+                        const stopped = await request(peer, room.path + '/playlist', 'DELETE', room.host.auth);
+                        assert.equal(stopped.playlist.cancelled, true);
+                        assert.equal(stopped.playlist.completed, rounds);
+                        assert.deepEqual(stopped.playlist.scores, room.snapshot.playlist.scores);
+                        assert.equal(stopped.round, null);
+                    }
+                }),
+            );
+        }
+
+        const samples = latencies.toSorted((a, b) => a - b);
+        assert.equal(samples.length, roomCount * playersPerRoom * rounds * taps);
+        const percentile = (fraction) => Math.round(samples[Math.ceil(fraction * samples.length) - 1] * 100) / 100;
+        const metrics = {
+            workload: 'three concurrent 16-round Fast Tap playlists, three played rounds per room, two app processes',
+            rooms: roomCount,
+            players: roomCount * playersPerRoom,
+            plannedRoundsPerRoom: 16,
+            completedRoundsPerRoom: rounds,
+            acceptedInputs: samples.length,
+            exactScorePerPlayerPerRound: taps,
+            exactPlaylistPointsPerPlayer: rounds,
+            gameplayElapsedMs: Math.round(performance.now() - gameplayAt),
+            totalElapsedMs: Math.round(performance.now() - startedAt),
+            requestLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
+            crossRoomIsolation: true,
+            staleInputsRejected: true,
+        };
+        const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+        await mkdir(output, { recursive: true });
+        await writeFile(join(output, 'room-multiload.json'), JSON.stringify(metrics, null, 2) + '\n');
+        console.log('Concurrent playlist load passed: ' + JSON.stringify(metrics));
+    } finally {
+        await Promise.allSettled(rooms.map((room) => request(primary, room.path, 'DELETE', room.host.auth)));
+    }
+}
+
+await multiRoomPlaylists();
