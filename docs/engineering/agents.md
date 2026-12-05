@@ -16,7 +16,7 @@ Lead owns architecture decisions, dependency boundaries and acceptance; implemen
 
 ## Handover checkpoint template
 
-Update HANDOVER.md before ending a substantial session, especially when usage/time/tool limits approach. Include UTC/local date if known, repo, PR/base/head SHA observed before the handover commit, branch, status of actual CI by SHA and run link, changes completed, tests actually executed, pending/unverified, blockers, next smallest actions and integration ordering. Record local changes if not pushed; do not commit secret data. Keep task IDs in ROADMAP; close only with evidence. If current SHA cannot be in a commit that contains itself, document predecessor/evidence SHA and explicitly say check live head. Do not write fake future results.
+For substantial shared-platform work, update HANDOVER.md before ending the session, especially when usage/time/tool limits approach. Independently assigned game agents use the game PR evidence fields in [submission checklist](../games/submission.md) and game-specific guide instead; the platform lead consolidates global status. Include UTC/local date if known, repo, PR/base/head SHA observed before the handover commit, branch, status of actual CI by SHA and run link, changes completed, tests actually executed, pending/unverified, blockers, next smallest actions and integration ordering. Record local changes if not pushed; do not commit secret data. Keep task IDs in ROADMAP; close only with evidence. If current SHA cannot be in a commit that contains itself, document predecessor/evidence SHA and explicitly say check live head. Do not write fake future results.
 
 Minimum handover prompt for any replacement agent:
 
@@ -26,6 +26,6 @@ No private conversation is required. Prefer checking source over asking the owne
 
 ## Platform and cartridge workstreams
 
-The platform lead prioritizes mandatory shared contracts, build/test gates, authority, persistence and operations. Game agents own only their cartridge directories and associated game-specific documentation; coordinate proposed shared contract changes with the platform lead rather than duplicating room, identity, runtime or catalog code. Merge isolated game PRs only with real native/WASM/browser evidence. Keep direct play independent of accounts and commercial features.
+Assigned game agents begin with [quick start](../games/quick-start.md) and the applicable repository skills; one owned slug per PR, no global tracker conflict. The platform lead prioritizes mandatory shared contracts, build/test gates, authority, persistence and operations. Game agents own only their cartridge directories and associated game-specific documentation; coordinate proposed shared contract changes with the platform lead rather than duplicating room, identity, runtime or catalog code. Merge isolated game PRs only with real native/WASM/browser evidence. Keep direct play independent of accounts and commercial features.
 
 Source isolation: the static browser import gate rejects direct filesystem/Vite-internal paths, private directory aliases, extensionless private JSON/test imports, import-equals and bracket-form globs. It remains a source-policy check, not a sandbox; production bundle/private content checks and review remain necessary.

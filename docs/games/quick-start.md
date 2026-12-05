@@ -1,0 +1,105 @@
+# Game developer quick start
+
+For an agent assigned one new game or a bounded change to an existing game. No prior conversation is needed. The canonical technical contract is [cartridge.md](cartridge.md); this page is the ordered route through it. Read [AGENTS.md](../../AGENTS.md), [platform rules](../../.agents/rules/platform.md), [game rules](../../.agents/rules/games.md), [product vision](../product/vision.md) and the short [current handover](../HANDOVER.md). Check live main, open PRs and existing slugs before editing. A named assignment takes priority over an unrelated roadmap task.
+
+## 1. Own your work
+
+Use a separate branch/worktree from current main, one game slug per PR. Check whether another agent owns that slug. Own `games/<slug>/` and an associated game-specific guide under `docs/games/` if needed. Keep temporary source staging outside the catalog and untracked. Do not edit the central catalog, build dispatch, routes, shared shell, global locks/config, global skills or another cartridge merely to integrate a game. If a necessary shared contract is missing, document the smallest requested change in the PR and coordinate a separate platform PR. Do not ship a workaround or duplicate platform service. Game agents record evidence in their own PR/game guide rather than racing to edit the shared handover or roadmap; the platform lead consolidates those.
+
+## 2. Choose a real reference
+
+| Assignment | Read actual source first | Skill |
+|---|---|---|
+| Lightweight reaction or puzzle | [Fast Tap](../../games/fast-tap), [Number Trail](../../games/number-trail), [Memory Match](../../games/memory-match) | [develop-2d-game](../../.agents/skills/develop-2d-game/SKILL.md) |
+| 3D exploration | [Treasure Island](../../games/treasure-island) | [develop-3d-game](../../.agents/skills/develop-3d-game/SKILL.md) |
+| 3D racing/action | [Skyline Sprint](../../games/skyline-sprint) | [develop-3d-game](../../.agents/skills/develop-3d-game/SKILL.md) |
+| 3D puzzle or accessible board | [Sudoku Prism](../../games/sudoku) | [develop-3d-game](../../.agents/skills/develop-3d-game/SKILL.md) |
+| Server-authoritative party game | [Fast Tap](../../games/fast-tap), [Brain Battle](../../games/brain-battle) | [develop-multiplayer-game](../../.agents/skills/develop-multiplayer-game/SKILL.md) |
+| Offline distributable solo trial | [Skyline Sprint](../../games/skyline-sprint), [Sudoku Prism](../../games/sudoku) | [test-game](../../.agents/skills/test-game/SKILL.md) |
+
+Use reference patterns, not their assets/mechanics as a substitute for an original game. The existing renderer enum is `dom | three`; a custom Canvas 2D game may use the DOM delivery adapter if it requires no new capability contract. A new renderer, runtime, device requirement, network protocol or dependency is a reviewed platform change, not a local manifest invention.
+
+## 3. Define before coding
+
+Use [design-game](../../.agents/skills/design-game/SKILL.md): one clear player goal, meaningful decisions, readable feedback, attainable learning curve, session duration, start/finish/replay, supported input and modes. Specify win/loss or completion, deterministic rule state and edge cases, age suitability, EN/MS copy and original/licensed assets. Identify the smallest renderer; estimate the incremental initial compressed transfer (hard CI gate 5 MiB per mode) and test strategy. No sign-in requirement, external network requests, stranger matchmaking, open chat, child profiling or commercial features.
+
+## 4. Set up and build
+
+Follow [operations](../engineering/operations.md) for the actual environment; install Rust >=1.99 with rustfmt/clippy, wasm32 target, compatible Node per package.json, PostgreSQL and Redis/Valkey. Use an isolated DB, unique Redis namespace/cache prefix and local ports per worktree. No shared or production services. In a clean checkout:
+
+```sh
+rustup component add rustfmt clippy
+rustup target add wasm32-unknown-unknown
+npm ci
+cp .env.example .env
+# Configure isolated DATABASE_URL, REDIS_URL and ROOM_REDIS_NAMESPACE first.
+cargo run --locked -- key:generate
+cargo run --locked -- migrate
+npm run games:list
+npm run dev
+```
+
+For party play configure real Reverb and matching VITE_REVERB_* as described in operations; run `cargo run --locked -- reverb:start` in a separate terminal. Restart the server when adding manifest/native sources; rebuild selected WASM explicitly when changing Rust rules. The standard dev process watches app sources, not every cartridge change. For actual verification stop your own dev processes, remove any stale local Vite hot marker, build locked assets and run the actual server with the intended local environment. See the [CI workflow](../../.github/workflows/ci.yml) for the exact browser environment and Playwright install. Never expose a debug server publicly.
+
+## 5. Create complete sources
+
+Use [create-game](../../.agents/skills/create-game/SKILL.md). The factory is not a placeholder generator. Stage complete sources with a temporary `cartridge.json`, then dry-run and generate:
+
+```sh
+SLUG=my-game
+SOURCE=/absolute/path/to/complete-source
+npm run games:create -- "$SLUG" "$SOURCE" --dry-run
+npm run games:create -- "$SLUG" "$SOURCE"
+```
+
+Replace the example slug and source path with your actual values. The code blocks use Bash. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id/runtime; solo/dual mode includes unique snake_case wasmExports matching real exported functions.
+
+| Mode | Required game files (in addition to game.json and thumbnail.svg) |
+|---|---|
+| Solo | Game.tsx, rules.rs, wasm.rs, wasm.ts, wasm.test.mjs, browser.test.mjs |
+| Party only | party.rs, Party.tsx, party.test.mjs; no solo/WASM entrypoints |
+| Both | All solo and party files |
+
+The factory generates game.json and, for solo-capable games, wasm.ts. It does not generate gameplay. Party-only runtime is rust-server, solo/dual runtime rust-wasm. Player ranges for party describe approved guests (1–8 minimum, 2–8 maximum, min <= max); solo-only is exactly one. Do not copy fixture IDs or test-only sources into the release catalog.
+
+Public browser imports are your own files, approved existing external libraries and the explicit paths in `tools/check-cartridge-boundaries.mjs`: shared game contracts, loadWasm, held-input, room cartridge props. No sibling imports or private platform internals. WASM compiler dependency checking also rejects server/test/sibling sources and environment inputs. Server-only answers stay server-side; never rely on browser secrecy. See [asset skill](../../.agents/skills/create-game-assets/SKILL.md) and [optimization skill](../../.agents/skills/optimize-game/SKILL.md).
+
+## 6. Verify real gameplay
+
+Follow [test-game](../../.agents/skills/test-game/SKILL.md) and [verification guide](../engineering/verification.md). For solo/dual, run focused native and WASM tests; for party/dual run focused party native tests. Set the actual slug in Bash; the module name follows automatically. Run the focused commands only for applicable modes.
+
+```sh
+SLUG=my-game
+MODULE="${SLUG//-/_}"
+# Solo/dual:
+cargo test --locked --test cartridge_rules "game_${MODULE}::"
+npm run games:test -- "$SLUG"
+# Party/dual:
+cargo test --locked --lib "features::rooms::rounds::game_${MODULE}::"
+# All modes:
+cargo fmt --check
+find "games/$SLUG" -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+cargo clippy --locked --all-targets -- -D warnings
+npm run games:boundaries
+npm run types:check
+npm run check
+npm run build
+npm run games:budget
+node tools/verify-party-assets.mjs
+```
+
+Start the freshly rebuilt local server (and Reverb for party). Install Playwright 1.56.1 in a separate tools directory as in CI, install Chromium, export PLAYWRIGHT_MODULE to its absolute index.mjs and BROWSER_BASE_URL to your local origin. Run:
+
+```sh
+npm run games:verify -- "$SLUG"
+```
+
+That command checks actual passing native tests for each mode, builds/tests applicable WASM and executes all declared browser journeys. It expects a freshly built, running portal; it does not provision services. Rebuild assets/server after source changes so the browser is testing the same revision. Run full relevant checks and submit for full CI. Do not bypass tests when tools are missing; report the missing check. For offline trial support implement an actual `trial.test.mjs`, build with `npm run games:trial -- SLUG` and run `node tools/trial-smoke.mjs SLUG`; never claim offline qualification just because a bundle builds.
+
+## 7. Definition of done
+
+Use [submission checklist](submission.md) and [review-game](../../.agents/skills/review-game/SKILL.md). A game must be playable end to end through real controls, not just compiled. CI establishes automated acceptance; human fun, physical-device performance, accessibility and production release remain separate gates. Submit exact head, relevant commands/CI links, screenshots, observed performance, asset provenance, actual supported modes and unverified items. Do not merge without authorization. No prior chat or shared tracker edits are required for an independent game PR.
+
+### Handoff prompt for a game agent
+
+> Implement [game concept] as an independent cartridge in AIArmada/games. Start from the latest main in your own branch/worktree. Read AGENTS.md and docs/games/quick-start.md, then the relevant repository skills and reference cartridges. Own games/[slug]/ and any game-specific guide only. Deliver original, polished, bilingual, direct-play gameplay, using canonical runtime/authority contracts and actual native/WASM/browser tests. No registry edits, duplicate infrastructure, new dependency without review, legacy, placeholder features or unverified claims. Follow docs/games/submission.md, open one PR and record exact evidence and blockers there. Do not merge without authorization.

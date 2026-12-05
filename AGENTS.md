@@ -1,6 +1,6 @@
 # Game platform — agent entrypoint
 
-Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). Then read the relevant rules and domain documentation. GitHub, not a conversation, is the source of truth. The handover is an observed checkpoint, never a substitute for checking the live branch, PR, and CI. Update it before ending a substantial work session; record exact tested revisions, remaining work and blockers, and keep the roadmap accurate. Never mark a feature complete merely because code was committed.
+Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). Assigned game developers should follow [game developer quick start](docs/games/quick-start.md) and [submission checklist](docs/games/submission.md). Then read the relevant rules and domain documentation. GitHub, not a conversation, is the source of truth. The handover is an observed checkpoint, never a substitute for checking the live branch, PR, and CI. The platform lead updates it before ending a substantial shared-platform session; game agents record exact evidence and blockers in their own PR and game-specific guide, leaving global tracking to the lead. Never mark a feature complete merely because code was committed.
 
 # Laravel for Rust Application
 
@@ -53,6 +53,10 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
+
+## Game-specific skills
+
+Read `create-game` and choose the applicable `design-game`, `develop-2d-game`, `develop-3d-game`, `develop-multiplayer-game`, `create-game-assets`, `test-game`, `optimize-game` and `review-game` skills under `.agents/skills/`. `resume-project` handles resumption. These are repository instructions, not installed external tools. Start from actual reference cartridges and the quick start; do not change shared contracts without coordination.
 
 ## Game platform engineering contract
 

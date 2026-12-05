@@ -17,6 +17,7 @@
         "prebuild": "npm run games:build",
         "prebuild:ssr": "npm run games:build",
         "games:list": "node tools/list-games.mjs",
+        "docs:check": "node --test tools/check-agent-docs.test.mjs",
         "games:boundaries": "node --test tools/cartridge-boundaries.test.mjs && node tools/check-cartridge-boundaries.mjs",
         "games:create": "node tools/create-game.mjs",
         "games:factory:test": "node --test tools/create-game.test.mjs",

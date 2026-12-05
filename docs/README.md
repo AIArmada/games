@@ -10,6 +10,8 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Architecture](architecture/system.md) | Current repository map, ownership, future platform boundaries |
 | [Status](architecture/status.md) | Implemented and unimplemented capabilities |
 | [Decisions](architecture/decisions.md) | Adopted decisions and unresolved tradeoffs |
+| [Game developer quick start](games/quick-start.md) | Ordered independent-agent workflow, commands, references and handoff prompt |
+| [Game submission checklist](games/submission.md) | Definition of done and evidence fields |
 | [Game development](games/cartridge.md) | End-to-end cartridge implementation and asset/content contract |
 | [Brain Battle](games/brain-battle.md) | Trivia cartridge contract and evidence |
 | [Treasure Island](games/treasure-island.md) | First Three.js exploration cartridge and evidence |
@@ -25,6 +27,8 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Laravel Rust framework references](engineering/laravel-rust.md) | Official guides, version-matched documentation and framework skills |
 | [Agent workflow](engineering/agents.md) | Parallel work, task ownership, correction loop and handoff |
 
-Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework-specific skills are under .agents/skills. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.
+Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework and project-specific skills are under [.agents/skills](../.agents/skills). Assigned game agents follow the quick start and record evidence in their own PR; platform lead maintains shared trackers. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.
+
+Run `npm run docs:check` to verify local links and npm/tool references in the game onboarding entrypoints and skills, plus discovered skill metadata. CI runs this check; it does not prove that the prose is complete or that an independent agent succeeds.
 
 Maintenance: product decisions belong in vision/decisions; current capabilities in status; task sequence in roadmap; exact work state and evidence in handover. Update the affected documents in the same PR. Avoid duplicated mutable status tables outside those files. Links to GitHub runs and commits are evidence, not a promise that the latest revision passes.

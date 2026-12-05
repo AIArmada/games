@@ -1,0 +1,10 @@
+---
+name: create-game-assets
+description: Create original or properly licensed game art, audio and localized content with traceable provenance and optimized delivery.
+---
+
+Read [content and asset contract](../../../docs/games/cartridge.md) and [product vision](../../../docs/product/vision.md). Work within games/SLUG. Define visual direction, camera, scale, palette, readability, asset list and byte budget before production. Create original art or use materials with verified rights for game redistribution; do not copy copyrighted characters, music, brand assets or proprietary question banks. Generated art/audio is not a substitute for reviewing rights, tool terms, content or accessibility.
+
+Keep a cartridge-owned provenance document when using assets: file/path, creator/source/tool and version or generation date where available, license/permission and redistribution/attribution conditions, modifications, dimensions/format/poly count/rig or audio duration as relevant. Keep license text/notices where required; do not commit unused raw source dumps, secrets, prompts containing personal data or undocumented assets. Procedural assets should have a source reference and ownership note. Localized/cultural content requires factual, linguistic and age suitability review; use stable neutral IDs separate from translated copy. Competitive answers live only in server source and private asset folders.
+
+Optimize with measured need: SVG for simple original vector art, efficient raster formats, texture atlases/compressed assets where supported, compact GLB/GLTF, shared geometry/materials and appropriate LOD, trimmed audio with mute/volume control if applicable. Retain source/provenance sufficient for edits; do not load external URLs or trackers. Use real thumbnail matching gameplay. Check contrast and visual cues beyond color; no essential sound-only feedback. Keep cartridge incremental initial gzip under 5 MiB, portable trials under 2 MiB total HTML when supported; test actual MIME/bundle and private asset exclusion. Document what was actually produced, licenses, and unreviewed claims in the PR.
