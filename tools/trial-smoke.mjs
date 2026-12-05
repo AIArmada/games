@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
+import { verifySkipToContent } from './keyboard-accessibility.mjs';
 
 const id = process.argv[2];
 if (!id) throw new Error('Usage: node tools/trial-smoke.mjs <slug>');
@@ -31,6 +32,8 @@ page.on('request', (request) => {
 });
 try {
     await page.goto(url);
+    await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
+    await verifySkipToContent(page);
     await verify({ page, output });
     const notices = await page.locator('#third-party-notices pre').textContent();
     assert.ok(notices);
