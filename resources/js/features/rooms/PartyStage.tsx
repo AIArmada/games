@@ -44,9 +44,12 @@ export default function PartyStage({
         clock.current = { server: Math.max(estimated, room.server_now_ms), local };
         setNow(clock.current.server);
         if (!room.round && room.role !== 'host') return;
-        const timer = window.setInterval(() => {
-            setNow(clock.current.server + performance.now() - clock.current.local);
-        }, room.round ? 100 : 1000);
+        const timer = window.setInterval(
+            () => {
+                setNow(clock.current.server + performance.now() - clock.current.local);
+            },
+            room.round ? 100 : 1000,
+        );
         return () => window.clearInterval(timer);
     }, [room.server_now_ms, room.round?.id, room.role]);
 
@@ -210,9 +213,11 @@ export default function PartyStage({
                             ))}
                         </select>
                     </label>
-                    <p className="text-sm text-[#51645e]">{copy.playlistBudget
+                    <p className="text-sm text-[#51645e]">
+                        {copy.playlistBudget
                             .replace('{min}', String(playlistLimits.minRounds))
-                            .replace('{max}', String(playlistLimits.maxRounds))}</p>
+                            .replace('{max}', String(playlistLimits.maxRounds))}
+                    </p>
                     <div className="grid gap-2 sm:grid-cols-3">
                         {[1, 3, 5].map((minutes) => {
                             const count = plannedRounds(selected, minutes, breakSeconds, remainingMs, playlistLimits);
@@ -236,9 +241,7 @@ export default function PartyStage({
                             key={game.id}
                             type="button"
                             disabled={
-                                busy ||
-                                !eligible.includes(game) ||
-                                !(playlistLimits.durationsMs[game.id] < remainingMs)
+                                busy || !eligible.includes(game) || !(playlistLimits.durationsMs[game.id] < remainingMs)
                             }
                             onClick={() => onStart(game.id)}
                             className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"

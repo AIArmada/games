@@ -19,9 +19,9 @@ export async function verifyStart({ page, guests, hostRound, guestRounds }) {
     const track = (request) => requests.push(new URL(request.url()).pathname);
     await guest.addInitScript(() => {
         if (sessionStorage.getItem('verification.no-webgl') !== 'yes') return;
-        const getContext = HTMLCanvasElement.prototype.getContext;
+        const getContext = Reflect.get(HTMLCanvasElement.prototype, 'getContext');
         HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-            return type === 'webgl2' ? null : getContext.call(this, type, ...args);
+            return type === 'webgl2' ? null : Reflect.apply(getContext, this, [type, ...args]);
         };
     });
     await guest.evaluate(() => sessionStorage.setItem('verification.no-webgl', 'yes'));
