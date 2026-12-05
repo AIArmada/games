@@ -47,7 +47,10 @@ export interface Admission {
 }
 
 export class RoomError extends Error {
-    constructor(public readonly status: number) {
+    constructor(
+        public readonly status: number,
+        public readonly retryAfter: number | null = null,
+    ) {
         super('Room request failed');
     }
 }
@@ -60,10 +63,26 @@ export async function roomRequest<T>(path: string, method = 'GET', channel?: str
         headers,
         credentials: 'same-origin',
         cache: 'no-store',
-        signal,
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
     });
-    if (!response.ok) throw new RoomError(response.status);
+    if (!response.ok) {
+        const raw = response.headers.get('retry-after');
+        const seconds = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+        const retryAfter = seconds !== null ? seconds * 1000 : raw ? Date.parse(raw) - Date.now() : null;
+        throw new RoomError(response.status, retryAfter !== null && Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : null);
+    }
     return (await response.json()) as T;
+}
+
+const RETRY_DELAYS = [1000, 2000, 4000, 8000];
+
+export function snapshotRetryDelay(failure: unknown, attempt: number): number | null {
+    if (attempt >= RETRY_DELAYS.length) return null;
+    if (failure instanceof RoomError && failure.status !== 408 && failure.status !== 429 && failure.status < 500) {
+        return null;
+    }
+    const delay = Math.max(RETRY_DELAYS[attempt], failure instanceof RoomError ? failure.retryAfter ?? 0 : 0);
+    return delay <= 30000 ? delay : null;
 }
 
 export function restore(): Credentials | null {

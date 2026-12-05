@@ -4,7 +4,7 @@ import type { GameManifest } from '../../features/games/contracts';
 import { useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
-import { newestSnapshot, remember, restore, RoomError, roomRequest } from '../../features/rooms/client';
+import { newestSnapshot, remember, restore, RoomError, roomRequest, snapshotRetryDelay } from '../../features/rooms/client';
 import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
@@ -44,19 +44,26 @@ export default function Index({ games }: { games: GameManifest[] }) {
         let pending = false;
         let running = false;
         let timer: number | undefined;
+        let failures = 0;
+        let blockedUntil = 0;
 
         function active() {
             return !controller.signal.aborted && current === generation.current;
         }
 
-        function invalidate() {
-            if (!active()) return;
-            pending = true;
-            if (running || timer !== undefined) return;
+        function schedule(delay: number) {
+            if (!active() || timer !== undefined) return;
             timer = window.setTimeout(() => {
                 timer = undefined;
                 void refresh();
-            }, 500);
+            }, delay);
+        }
+
+        function invalidate() {
+            if (!active() || performance.now() < blockedUntil) return;
+            pending = true;
+            if (running || timer !== undefined) return;
+            schedule(500);
         }
 
         async function refresh() {
@@ -72,6 +79,8 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 );
                 if (!active()) return;
                 setRoom((previous) => newestSnapshot(previous, next));
+                failures = 0;
+                blockedUntil = 0;
                 setError(null);
             } catch (failure) {
                 if (!active()) return;
@@ -84,6 +93,14 @@ export default function Index({ games }: { games: GameManifest[] }) {
                     return;
                 }
                 setError(failure instanceof RoomError ? failure.status : 0);
+                const delay = snapshotRetryDelay(failure, failures++);
+                pending = false;
+                if (delay !== null) {
+                    schedule(delay);
+                } else {
+                    const retryAfter = failure instanceof RoomError ? failure.retryAfter ?? 0 : 0;
+                    blockedUntil = performance.now() + Math.max(30000, retryAfter);
+                }
             } finally {
                 running = false;
                 if (pending) invalidate();
@@ -147,7 +164,10 @@ export default function Index({ games }: { games: GameManifest[] }) {
             if (next) setRoom((previous) => newestSnapshot(previous, next));
             else forget();
         } catch (failure) {
-            if (current === generation.current) setError(failure instanceof RoomError ? failure.status : 0);
+            if (current === generation.current) {
+                setError(failure instanceof RoomError ? failure.status : 0);
+                invalidateRef.current?.();
+            }
         } finally {
             setBusy(false);
         }
@@ -164,7 +184,10 @@ export default function Index({ games }: { games: GameManifest[] }) {
         } catch (failure) {
             if (current !== generation.current) return;
             if (failure instanceof RoomError && failure.status === 404) forget();
-            else setError(failure instanceof RoomError ? failure.status : 0);
+            else {
+                setError(failure instanceof RoomError ? failure.status : 0);
+                invalidateRef.current?.();
+            }
         } finally {
             setBusy(false);
         }
@@ -183,8 +206,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 setRoom((previous) => newestSnapshot(previous, next));
             }
         } catch (failure) {
-            if (current === generation.current && (!(failure instanceof RoomError) || failure.status !== 409)) {
-                setError(failure instanceof RoomError ? failure.status : 0);
+            if (current === generation.current) {
+                if (!(failure instanceof RoomError) || failure.status !== 409) {
+                    setError(failure instanceof RoomError ? failure.status : 0);
+                }
+                invalidateRef.current?.();
             }
         }
     }
