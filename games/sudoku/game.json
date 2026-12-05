@@ -1,0 +1,28 @@
+{
+    "id": "sudoku",
+    "version": "0.1.0",
+    "modes": [
+        "solo"
+    ],
+    "minPlayers": 1,
+    "maxPlayers": 1,
+    "runtime": "rust-wasm",
+    "renderer": "three",
+    "inputs": [
+        "keyboard",
+        "touch",
+        "pointer"
+    ],
+    "translations": {
+        "en": {
+            "title": "Sudoku Prism",
+            "description": "Restore a luminous crystal mosaic. Solve beautifully sculpted Sudoku puzzles with notes, hints and spectacular 3D completion effects.",
+            "category": "Puzzle"
+        },
+        "ms": {
+            "title": "Sudoku Prism",
+            "description": "Pulihkan mozek kristal bercahaya. Selesaikan Sudoku 3D dengan catatan, petunjuk dan animasi kemenangan yang memukau.",
+            "category": "Teka-teki"
+        }
+    }
+}
