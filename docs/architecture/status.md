@@ -7,6 +7,7 @@
 - Fast Tap solo game, Rust rules compiled to WASM, local-only personal record and English/Malay UI.
 - Memory Match second solo cartridge, independent Rust/WASM rules and bilingual UI.
 - Brain Battle third solo cartridge, ten randomized bilingual questions, Rust/WASM rules, answer feedback and replay. Combined CI passed at 2788221, merged into main 6005c5f.
+- The runtime catalog uses the same typed manifest as the build validator. Source-to-runtime manifest equality, discovered routes and authoritative party player ranges are checked by integration tests. Full CI pending for this change.
 - Native Rust rule tests are discovered from manifests into a single integration target; HTTP route tests cover every catalog entry. Cartridge-owned Node WASM contract tests are wired into CI. Native discovery verified on d6af909e, PR #11 merged. Build/test/list commands accept a game ID for targeted agent work.
 - Chromium browser smoke journeys for all six solo games, screenshots, language switching and mobile-width layout wired into CI; certification depends on successful execution.
 - Private room lobby: four-letter locator, high-entropy HttpOnly cookie credentials with SHA-256 digests, host-approved pairing, bounded membership, locking, removal, closure, expiry and per-route throttles. State uses the framework's native Redis API with atomic creation and exact-value compare-and-replace/delete. Real Redis is required for rooms in every environment; generic framework cache remains configurable. Verified at 3d96c38, CI 47484686248; merged PR #17.

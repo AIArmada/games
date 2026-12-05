@@ -16,9 +16,9 @@ async fn guest_can_open_every_discovered_game(app: Application) {
     let games = catalog::games();
     assert!(!games.is_empty());
     for game in games {
-        let slug = game["id"].as_str().expect("validated game ID");
+        let slug = game.id.as_str();
         let url = format!("/play/{slug}");
-        if game["modes"].as_array().unwrap().iter().any(|mode| mode == "solo") {
+        if game.supports_solo() {
             app.get(&url)
                 .await
                 .assert_ok()

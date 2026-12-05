@@ -58,16 +58,12 @@ pub fn channels() -> laravel::broadcast::Channels {
 pub async fn page() -> Page {
     let games: Vec<_> = crate::features::catalog::games()
         .iter()
-        .filter(|game| {
-            game["modes"]
-                .as_array()
-                .is_some_and(|modes| modes.iter().any(|mode| mode == "party"))
-        })
+        .filter(|game| game.supports_party())
         .collect();
     let durations: std::collections::BTreeMap<_, _> = games
         .iter()
         .map(|game| {
-            let id = game["id"].as_str().expect("validated game ID");
+            let id = game.id.as_str();
             (id, super::rounds::PartyRound::duration(id).expect("party duration"))
         })
         .collect();

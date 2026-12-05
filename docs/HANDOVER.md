@@ -1,6 +1,6 @@
 # Current handover — December 5, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `a1a0d387037cec4f9450509f395ea825801860f9`. All implementation PRs through #59 merged; exact #59 PR CI passed. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `410acd1023f9020aeb7a856ccda20aa3e100c487`. #59 and policy-only #63 merged; exact PR-head CI passed for both. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
 
 ## Start here
 
@@ -38,6 +38,8 @@ Sustained workload #35 verified b61b8188, [CI 47501975818](https://github.com/AI
 - [#61](https://github.com/AIArmada/games/issues/61) public competitive leaderboards and [#62](https://github.com/AIArmada/games/issues/62) first-party analytics including country/device and voluntary age/gender are owner-approved objectives. [Policy](product/competition-and-analytics.md) proposes phased design; unresolved consent, retention, publication and privacy gates prevent activation.
 - [#60](https://github.com/AIArmada/games/issues/60) independent onboarding trial is ready for assignment; independent game agents expand catalog; shared platform changes require real use cases and lead review. Additional locales require reviewed content/translation; commercial scope unapproved. No compatibility shims, legacy paths or placeholder features.
 
-## Current policy work
+## Current platform work
 
-#59 passed the documentation tests and full native/browser/offline CI. Agents report cartridge evidence in their own PRs. This policy-only follow-up records approved product objectives and proposed defaults, not implemented collection or personal-data authorization. No schema, ingestion, ranking or dashboard exists; verify the new PR before merge. Independent cartridge development is unblocked.
+Policy-only #63 passed both jobs in [CI 47525928177](https://github.com/AIArmada/games/actions/runs/47525928177) at `6ffbc6f6` and merged into `410acd10`. It records approved objectives and proposed defaults, not collection or personal-data authorization. No schema, ingestion, ranking or dashboard exists. Independent cartridge development is unblocked.
+
+The runtime catalog now deserializes the same typed manifest used by the build validator; solo and party routing and roster tests consume typed mode/range accessors rather than JSON field lookups. Source-to-runtime serialization equality is checked for every discovered cartridge, including the temporary CI party-only fixture. Implementation pending full CI on `refactor/typed-runtime-catalog`; no behavior or policy expansion.
