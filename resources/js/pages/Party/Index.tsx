@@ -35,6 +35,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
     const [connected, setConnected] = useState(false);
+    const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
     const [connectionAttempt, setConnectionAttempt] = useState(0);
 
     function forget() {
@@ -42,6 +43,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         remember(null);
         setCredentials(null);
         setRoom(null);
+        setSnapshotUnavailable(false);
     }
 
     useEffect(() => {
@@ -93,6 +95,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 failures = 0;
                 blockedUntil = 0;
                 setError(null);
+                setSnapshotUnavailable(false);
             } catch (failure) {
                 if (!active()) return;
                 if (failure instanceof RoomError && failure.status === 404) {
@@ -100,9 +103,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
                     remember(null);
                     setCredentials(null);
                     setRoom(null);
+                    setSnapshotUnavailable(false);
                     setError(404);
                     return;
                 }
+                setSnapshotUnavailable(true);
                 setError(failure instanceof RoomError ? failure.status : 0);
                 const delay = snapshotRetryDelay(failure, failures++);
                 pending = false;
@@ -123,6 +128,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         }
 
         document.addEventListener('visibilitychange', visible);
+        window.addEventListener('online', invalidate);
         invalidateRef.current = invalidate;
         const unsubscribe = subscribe(credentials, invalidate, (value) => {
             if (active()) setConnected(value);
@@ -131,6 +137,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
         return () => {
             controller.abort();
             document.removeEventListener('visibilitychange', visible);
+            window.removeEventListener('online', invalidate);
             invalidateRef.current = null;
             unsubscribe();
             window.clearTimeout(timer);
@@ -161,6 +168,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
             generation.current++;
             remember(next);
             setRoom(admission.room);
+            setSnapshotUnavailable(false);
             setCredentials(next);
             setCopied(false);
         } catch (failure) {
@@ -259,7 +267,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
             {credentials && (
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                     <p data-testid="room-realtime" role="status">
-                        {connected ? copy.connected : copy.disconnected}
+                        {snapshotUnavailable
+                            ? copy.snapshotUnavailable
+                            : connected
+                              ? copy.connected
+                              : copy.disconnected}
                     </p>
                     <button
                         type="button"

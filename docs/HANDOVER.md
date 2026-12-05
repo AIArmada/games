@@ -120,7 +120,7 @@ Branch fix/atomic-room-capacity stacked on PR #30 at 9b81f02e. Native Redis Lua 
 
 ## Resume order
 
-1. Verify and merge #34 selected-admission credential hardening.
+1. Verify and merge #35 sustained-load qualification; #34 merged.
 2. Qualify sustained multi-room workload and Redis primary failover.
 3. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
 4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
@@ -139,10 +139,28 @@ Branch test/redis-connectivity-recovery stacked on accessibility PR #32 at 51cec
 
 ## M-01 Unambiguous selected admission cookies
 
-PR #34 rejects duplicate occurrences of the selected cookie before native parsing for protected room operations and private channel authorization. Initial CI 47498975399 flagged one needless borrow in the regression test; corrected at c020647b. Synchronized with main after #32 and #33; combined CI required.
+PR #34 rejects duplicate occurrences of the selected cookie before native parsing for protected room operations and private channel authorization. Initial CI 47498975399 flagged one needless borrow in the regression test; corrected at c020647b. Combined CI 47499525022 passed at eb51d100; PR #34 merged into main 5d6f4b27.
+
+## M-02 Sustained multiplayer qualification
+
+Branch test/sustained-playlist-load stacked on PR #34 at eb51d100. Extend existing real two-server harness with opt-in six-room, 24-player, 16-round natural completion workload (3,072 scored inputs). Default three-room cancellation coverage unchanged; manual CI dispatch profile selects sustained. Verify each round and final authoritative state across nodes; capture latency and elapsed time in separate artifact. No runtime dependencies or framework API changes. Full CI and actual sustained run pending.
+
+Initial CI 47499812926 detected one formatter-only hunk in sustained artifact writing; applied exact suggested formatting. Full CI and sustained dispatch remain pending.
+
+Routine CI 47500042699 passed at 7ee41012. Added reusable sustained-load PR label trigger for explicit qualification, preserving the default smoke profile; label applied to PR #35. The subsequent synchronization run must exercise sustained workload before qualification is marked verified.
+
+Sustained CI 47500989059 confirmed the label selected the sustained profile, but encountered HTTP 429 during admissions (shared loopback IP, 20 joins/minute). Preserve production throttles: stagger sustained room admissions after the first two rooms by 61 seconds, then start all six playlists together. Full sustained qualification pending. PR #36 routine CI 47500636597 passed at 089d1f6e; stacked integration still pending.
+
+## UX-01 Snapshot availability and network restoration
+
+Branch fix/room-snapshot-availability stacked on #35 at 7ee41012. Distinguish an authorized room snapshot outage from a healthy realtime socket: localized connection status remains unavailable until successful snapshot refresh, never falsely shows live updates during a read failure. Browser online event enters the existing coalesced invalidation path, honoring retry budget/cooldown; no new polling or mutation retry. Recovery harness verifies stale status during HTTP failures and exactly one successful online-triggered read while healthy. Full CI pending. Actual network restoration during a long server-directed cooldown still requires a later invalidation or manual reconnect.
+
+Initial CI 47500257370 detected one formatter-only conditional expression hunk; applied exact suggested fix. Full CI pending.
+
+CI 47500636597 passed at 089d1f6e. Synchronized with latest sustained-load branch b61b8188; combined CI pending.
+
+Sustained CI 47501975818 passed at b61b8188; PR #35 merged into main 963d300d (identical tree). Six rooms, 24 players, 96 completed rounds, 3,072 exact inputs, natural completion, cross-room isolation and stale input rejection. Gameplay 283,124 ms; total 344,330 ms; p50 8.02 ms, p95 33.79 ms, maximum 76.08 ms. Bounded CI evidence only, not production capacity or primary failover qualification.
 
 ## I-01 Browser language negotiation
 
-Independent branch feature/browser-language-negotiation from main 5d6f4b27. Use ordered browser language preferences on first visit (match supported English/Malay primary BCP 47 subtag, default English); preserve an explicit stored supported language over device settings. Language selector names carry their own lang attributes. Actual Chromium regression covers ms-MY default, unsupported fr-FR fallback and an explicit English preference surviving reload. No new locale is advertised; Chinese/Tamil content and RTL/pseudolocale qualification remain separate. Full CI pending.
-
-Initial CI 47502164688 detected formatter-only language selector markup; applied exact suggested output. Full CI pending.
+PR #37 uses ordered browser language preferences on first visit, preserving explicit saved choice; accessible language labels and English fallback. Initial formatting corrected; full CI 47502370889 passed at 8698f2e7. Synchronize on #36 to preserve shared ledger and all verification changes; combined CI pending. Chinese/Tamil content review and RTL/pseudolocale remain open.
