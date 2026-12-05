@@ -150,6 +150,20 @@ jobs:
                   trap - EXIT
                   ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
 
+            - name: Build and verify portable game trial
+              env:
+                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+              run: |
+                  npm run games:trial -- skyline-sprint
+                  node tools/trial-smoke.mjs
+
+            - name: Portable game trial
+              uses: actions/upload-artifact@v4
+              with:
+                  name: skyline-sprint-trial
+                  path: trial-artifacts/
+                  if-no-files-found: error
+
             - name: Browser verification evidence
               if: always()
               uses: actions/upload-artifact@v4

@@ -19,3 +19,5 @@ The earlier measured same-scene engine comparison favored Three.js over Bevy for
 ## Verified trial evidence
 
 CI [47486161032](https://github.com/AIArmada/games/actions/runs/47486161032) passed both jobs at 37bf4e0c. Actual Chromium race, finishing, reset, pause/resume and CDP touch/mobile journey passed. WASM artifact 55,714 bytes. Shared lazy Three.js chunk 544.72 kB raw / 135.39 kB estimated gzip; network/device metrics remain open. PR #19 merged into main 09d1ca39. No public server deployment or real device certification.
+
+Portable trial delivery is implemented on feature/portable-solo-trial: build with `npm run games:trial -- skyline-sprint`, open `trial-artifacts/skyline-sprint.html` directly. Same cartridge/rules/graphics, embedded assets and script-hash CSP; no server or internet needed. Real offline Chromium finish and locale/replay test required before publishing the CI artifact. Public hosting and real-device tests remain open.
