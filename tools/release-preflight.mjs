@@ -104,7 +104,7 @@ export async function verifyRelease(origin, local) {
         [...files].some((file) => file.endsWith('.wasm')),
         'No emitted WASM assets',
     );
-    for (const file of [...files].sort()) {
+    for (const file of [...files].sort((a, b) => a.localeCompare(b))) {
         const response = await fetch(origin + '/build/' + file, {
             redirect: 'error',
             signal: AbortSignal.timeout(15000),
