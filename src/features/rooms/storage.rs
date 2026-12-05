@@ -2,15 +2,36 @@ use laravel::config::Section;
 use laravel::redis;
 use std::time::Duration;
 
-use super::{now_ms, state::Room};
+use super::{MAX_ROOM_AGE, now_ms, state::Room};
 
 #[derive(Clone, Section)]
 struct RoomStorage {
     #[env("ROOM_REDIS_NAMESPACE", default = "playroom")]
     namespace: String,
+    #[env("ROOM_MAX_ACTIVE", default = 512)]
+    max_active: u32,
 }
 
 const MAX_RETRIES: u64 = 16;
+const CREATE: &str = r#"
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[3]) then return -1 end
+redis.call('ZADD', KEYS[2], now + tonumber(ARGV[2]), KEYS[1])
+redis.call('PEXPIRE', KEYS[2], ARGV[4])
+local created = redis.pcall('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2])
+if type(created) == 'table' and created.err then
+    redis.call('ZREM', KEYS[2], KEYS[1])
+    return created
+end
+if not created then
+    redis.call('ZREM', KEYS[2], KEYS[1])
+    return 0
+end
+return 1
+"#;
 const REPLACE: &str = r#"
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL') then return 1 end
@@ -18,6 +39,7 @@ return 0
 "#;
 const DELETE: &str = r#"
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('ZREM', KEYS[2], KEYS[1])
 return redis.call('DEL', KEYS[1])
 "#;
 
@@ -33,6 +55,10 @@ pub enum Change<T> {
 
 pub(super) fn namespace() -> String {
     laravel::config().section::<RoomStorage>().namespace.clone()
+}
+
+fn capacity_key() -> String {
+    format!("{}:party:active", namespace())
 }
 
 pub fn key(code: &str) -> laravel::Result<String> {
@@ -64,15 +90,24 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
     if remaining <= 0 {
         return Err(laravel::abort(404));
     }
-    let result: Option<String> = redis::default_connection()?
-        .command("SET")
-        .arg(key)
+    let max_active = laravel::config().section::<RoomStorage>().max_active;
+    if max_active == 0 || max_active > 10_000 {
+        return Err(laravel::abort(503));
+    }
+    let result: i64 = redis::default_connection()?
+        .eval(CREATE)
+        .key(key)
+        .key(capacity_key())
         .arg(serde_json::to_string(room)?)
-        .arg("NX")
-        .arg("PX")
         .arg(remaining)
+        .arg(max_active)
+        .arg(MAX_ROOM_AGE * 1_000 + 1_000)
         .await?;
-    Ok(result.is_some())
+    match result {
+        1 => Ok(true),
+        0 => Ok(false),
+        _ => Err(laravel::abort(503)),
+    }
 }
 
 async fn replace(key: &str, stored: &Version) -> laravel::Result<bool> {
@@ -89,6 +124,7 @@ async fn delete(key: &str, stored: &Version) -> laravel::Result<bool> {
     let changed: i64 = redis::default_connection()?
         .eval(DELETE)
         .key(key)
+        .key(capacity_key())
         .arg(&stored.raw)
         .await?;
     Ok(changed == 1)
@@ -130,6 +166,34 @@ mod tests {
         )
     }
 
+    fn tiny_capacity() -> laravel::Application {
+        crate::testing::configure().with_env("ROOM_MAX_ACTIVE", "1").create()
+    }
+
+    #[laravel::test(app = tiny_capacity)]
+    async fn room_capacity_recovers_after_actual_redis_expiry() -> laravel::Result<()> {
+        let first = key("TEST")?;
+        let short = Room::new(
+            "TEST".into(),
+            str::uuid7().to_string(),
+            &str::random(48),
+            now_ms() / 1_000 + 2,
+        );
+        assert!(create(&first, &short).await?);
+        let second = key("NEXT")?;
+        assert!(create(&second, &room("NEXT")).await.is_err());
+        tokio::time::sleep(Duration::from_millis(2_100)).await;
+        assert!(read(&first).await?.is_none());
+        assert!(create(&second, &room("NEXT")).await?);
+        let count: i64 = redis::default_connection()?.command("ZCARD").arg(capacity_key()).await?;
+        assert_eq!(count, 1);
+        let stored = version(&second).await?.unwrap();
+        assert!(delete(&second, &stored).await?);
+        let count: i64 = redis::default_connection()?.command("ZCARD").arg(capacity_key()).await?;
+        assert_eq!(count, 0);
+        Ok(())
+    }
+
     #[laravel::test(app = crate::testing::create)]
     async fn stale_writes_and_deletions_cannot_overwrite_newer_or_reused_rooms() -> laravel::Result<()> {
         let key = key("TEST")?;
@@ -155,6 +219,8 @@ mod tests {
         assert!(create(&key, &replacement).await?);
         assert!(!replace(&key, &locked).await?);
         assert!(!delete(&key, &locked).await?);
+        let count: i64 = redis::default_connection()?.command("ZCARD").arg(capacity_key()).await?;
+        assert_eq!(count, 1);
         let current = version(&key).await?.unwrap();
         assert_eq!(current.room.channel(Role::Host), replacement.channel(Role::Host));
         assert!(delete(&key, &current).await?);

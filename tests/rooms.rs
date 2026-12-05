@@ -883,3 +883,32 @@ async fn global_admission_budgets_are_separate_and_do_not_block_existing_rooms(a
     app.post("/api/rooms").await.assert_ok();
     app.post("/api/rooms/invalid/members").await.assert_not_found();
 }
+
+fn small_room_capacity() -> Application {
+    app::testing::configure().with_env("ROOM_MAX_ACTIVE", "2").create()
+}
+
+#[laravel::test(app = small_room_capacity)]
+async fn active_room_capacity_blocks_new_rooms_without_blocking_existing_rooms(app: Application) {
+    let first = app.post("/api/rooms").await;
+    first.assert_ok();
+    let host = AdmissionAuth::from(&first);
+    let path = format!("/api/rooms/{}", first.json()["code"].as_str().unwrap());
+    let second = app.post("/api/rooms").await;
+    second.assert_ok();
+    let other = AdmissionAuth::from(&second);
+    let other_path = format!("/api/rooms/{}", second.json()["code"].as_str().unwrap());
+    app.post("/api/rooms").await.assert_status(503).assert_header("cache-control", "private, no-store");
+    let joined = app.post(format!("{path}/members")).await;
+    joined.assert_ok();
+    let guest = AdmissionAuth::from(&joined);
+    let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{id}/approval")).party(&host).await.assert_ok();
+    app.get(&path).party(&guest).await.assert_ok().assert_json_path("role", "player");
+    app.delete(&other_path).party(&other).await.assert_ok();
+    let third = app.post("/api/rooms").await;
+    third.assert_ok();
+    app.get(&path).party(&host).await.assert_ok();
+    app.delete(&path).party(&host).await.assert_ok();
+    app.delete(format!("/api/rooms/{}", third.json()["code"].as_str().unwrap())).party(&AdmissionAuth::from(&third)).await.assert_ok();
+}
