@@ -198,3 +198,5 @@ Integration: #43/#45/#47/#48/#49 reconciled on main bf729711 (#46 verified CI 47
 ## Consolidated platform qualification
 
 Integration #45 incorporates #43/#47/#48/#49 and merged #46 without separately rebasing shared files. Added temporary real party-only fixture (exact two approved guests; no solo files) to the Rust/browser CI job, authoritative ineligible roster rejection before host start, and a completed-round score projection used by actual playlist scoring. No additional persistent game entries or account tracking. Full combined CI pending. D-01 database/account work remains blocked by ownership/retention and privacy review; staging/physical devices still require approved infrastructure and human/device access.
+
+O-01: added executable read-only release preflight for HTTPS, locked catalog and asset identity, MIME, CSP and denied room access, with negative tests and actual loopback CI integration. Issue #24 remains blocked on approved hostname/provider and access. Corrected fixture journey formatter hunk from 47509549613. Combined CI pending.

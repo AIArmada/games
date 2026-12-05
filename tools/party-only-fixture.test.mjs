@@ -16,7 +16,10 @@ export default async function verify({ page, guests, output }) {
     await Promise.all(guests.map((guest) => guest.getByRole('button', { name: 'TAP!' }).click()));
     for (const participant of [page, ...guests]) {
         for (const number of [1, 2]) {
-            await participant.getByTestId('party-score-' + number).filter({ hasText: /^1$/ }).waitFor();
+            await participant
+                .getByTestId('party-score-' + number)
+                .filter({ hasText: /^1$/ })
+                .waitFor();
         }
         await participant.getByText('Round results', { exact: true }).waitFor({ timeout: 20000 });
     }

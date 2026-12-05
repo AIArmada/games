@@ -165,6 +165,8 @@ jobs:
                           exit 1
                       fi
                   done
+                  node --test tools/release-preflight.test.mjs
+                  node tools/release-preflight.mjs "$APP_URL" --local
                   node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
                   kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
