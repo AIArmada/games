@@ -120,7 +120,7 @@ Branch fix/atomic-room-capacity stacked on PR #30 at 9b81f02e. Native Redis Lua 
 
 ## Resume order
 
-1. Verify and merge #34 selected-admission credential hardening.
+1. Verify and merge #35 sustained-load qualification; #34 merged.
 2. Qualify sustained multi-room workload and Redis primary failover.
 3. Establish staging (issue #24), qualify all 3D games on physical devices and continue independent safety/performance review.
 4. Continue sustained load/Redis failover, Party Director preferences/accessibility and regional content before durable family records.
@@ -139,4 +139,14 @@ Branch test/redis-connectivity-recovery stacked on accessibility PR #32 at 51cec
 
 ## M-01 Unambiguous selected admission cookies
 
-PR #34 rejects duplicate occurrences of the selected cookie before native parsing for protected room operations and private channel authorization. Initial CI 47498975399 flagged one needless borrow in the regression test; corrected at c020647b. Synchronized with main after #32 and #33; combined CI required.
+PR #34 rejects duplicate occurrences of the selected cookie before native parsing for protected room operations and private channel authorization. Initial CI 47498975399 flagged one needless borrow in the regression test; corrected at c020647b. Combined CI 47499525022 passed at eb51d100; PR #34 merged into main 5d6f4b27.
+
+## M-02 Sustained multiplayer qualification
+
+Branch test/sustained-playlist-load stacked on PR #34 at eb51d100. Extend existing real two-server harness with opt-in six-room, 24-player, 16-round natural completion workload (3,072 scored inputs). Default three-room cancellation coverage unchanged; manual CI dispatch profile selects sustained. Verify each round and final authoritative state across nodes; capture latency and elapsed time in separate artifact. No runtime dependencies or framework API changes. Full CI and actual sustained run pending.
+
+Initial CI 47499812926 detected one formatter-only hunk in sustained artifact writing; applied exact suggested formatting. Full CI and sustained dispatch remain pending.
+
+Routine CI 47500042699 passed at 7ee41012. Added reusable sustained-load PR label trigger for explicit qualification, preserving the default smoke profile; label applied to PR #35. The subsequent synchronization run must exercise sustained workload before qualification is marked verified.
+
+Sustained CI 47500989059 confirmed the label selected the sustained profile, but encountered HTTP 429 during admissions (shared loopback IP, 20 joins/minute). Preserve production throttles: stagger sustained room admissions after the first two rooms by 61 seconds, then start all six playlists together. Full sustained qualification pending. PR #36 routine CI 47500636597 passed at 089d1f6e; stacked integration still pending.

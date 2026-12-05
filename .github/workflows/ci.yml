@@ -4,6 +4,14 @@ on:
     push:
         branches: [main, master, 0.x]
     pull_request:
+        types: [opened, synchronize, reopened, labeled, unlabeled]
+    workflow_dispatch:
+        inputs:
+            room_load_profile:
+                description: Multiplayer load verification profile
+                type: choice
+                options: [smoke, sustained]
+                default: smoke
 
 permissions:
     contents: read
@@ -92,6 +100,7 @@ jobs:
                   CACHE_STORE: redis
                   REDIS_URL: redis://127.0.0.1:6379
                   ROOM_PEER_URL: http://127.0.0.1:8001
+                  ROOM_LOAD_PROFILE: ${{ inputs.room_load_profile || (contains(github.event.pull_request.labels.*.name, 'sustained-load') && 'sustained' || 'smoke') }}
                   BROADCAST_CONNECTION: reverb
                   REVERB_APP_ID: ci-party
                   REVERB_APP_KEY: ci-party-key
