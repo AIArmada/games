@@ -66,10 +66,14 @@ Branch fix/httponly-room-admissions is based on main d9c04eede. Replaces JSON/se
 
 [PR #17](https://github.com/AIArmada/games/pull/17), fix/atomic-redis-room-authority, initially stacked on PR #16 at 002080d8; retargeted to main 454c8921 after #16 merged. Replaces generic cache lease locking with one native Redis store, SET NX PX on create and exact-value single-key Lua CAS (SET XX KEEPTTL or DEL). A confirmed conflict reloads and reauthorizes the pure state transition, max 16 attempts, no retries on ambiguous write errors. Publication remains post-commit. Absolute Redis TTL preserved and code reuse cannot be overwritten by stale writers. Shared cache rate limits remain intact; real Redis required for all room environments. Added real-store stale-write/delete/reuse/TTL regression and expanded two-process smoke to eight concurrent admissions/approvals. Tests isolate namespaces without flushing shared Redis. Initial CI 47484203280 at c20af6fc passed frontend and stopped on one Rust formatter hunk. Applied exact formatter suggestion. CI 47484408698 on dcca300a passed frontend and Rust formatting, then Clippy found a config temporary lifetime and unused prelude after cache removal. Fixed both at the root; full CI pending. This addresses the expired-lease race, not Redis primary failover, lost writes or production latency/failure certification.
 
+## M-02 bounded load and process recovery
+
+Branch test/multiplayer-load-and-recovery is stacked on PR #17 at 3d96c38 after its config-lifetime/unused-import corrections. Shared smoke adds 64 exact paced Fast Tap inputs by eight clients across both servers, replay rejection and measured response latency. New Chromium harness owns its app/peer/Reverb child processes, refuses occupied loopback ports, uses a unique room namespace, crashes and restarts Reverb while approval commits via the surviving app, then crashes and restarts primary while peer mutates authoritative state. Browser reload/reconnect restores exact admissions and room closure. CI uploads timing JSON and failure logs/screenshots. No dependency or production threshold changes. Full CI pending; retarget after #17 verified/merged. Sustained load, Redis primary failover/data loss and real device/network qualification remain open.
+
 ## Resume order
 
-1. Verify and merge PR #17 atomic Redis authority with exact green CI.
-2. Continue rotation review, global abuse controls and M-02 load/failure recovery.
+1. Verify and merge PR #17 atomic Redis authority, then M-02 load/recovery with exact green CI.
+2. Continue credential rotation review, global abuse controls, sustained load and Redis failover qualification.
 3. Qualify Treasure Island on physical devices.
 4. Continue roadmap for regional content, family accounts, party director, deployment and physical device/human playtest.
 

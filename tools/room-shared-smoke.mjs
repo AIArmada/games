@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const primary = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const peer = process.env.ROOM_PEER_URL;
@@ -116,6 +119,55 @@ try {
         assert.equal(snapshot.role, 'player');
         assert.equal(snapshot.players.length, 8);
     }
+    const started = await request(primary, path + '/rounds/fast-tap', 'POST', auth);
+    assert.equal(started.round.scores.length, 8);
+    const round = path + '/rounds/' + started.round.id + '/inputs/';
+    await delay(Math.max(0, started.round.starts_at - started.server_now_ms) + 100);
+
+    const latencies = [];
+    const tapsPerPlayer = 8;
+    const began = performance.now();
+    await Promise.all(
+        guests.map(async (guest, index) => {
+            for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
+                const sent = performance.now();
+                const snapshot = await request(
+                    (index + sequence) % 2 ? primary : peer,
+                    round + sequence + '/0',
+                    'POST',
+                    guest.auth,
+                );
+                latencies.push(performance.now() - sent);
+                const score = snapshot.round.scores.find((entry) => entry.id === guest.room.own_id);
+                assert.equal(score.sequence, sequence);
+                assert.equal(score.score, sequence);
+                if (sequence < tapsPerPlayer) await delay(75);
+            }
+        }),
+    );
+    const elapsed = performance.now() - began;
+    const scored = await request(peer, path, 'GET', auth);
+    assert.equal(scored.round.scores.length, guests.length);
+    assert.ok(scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer));
+    await request(primary, round + tapsPerPlayer + '/0', 'POST', guests[0].auth, 409);
+    const replay = await request(peer, path, 'GET', auth);
+    assert.deepEqual(replay.round.scores, scored.round.scores);
+
+    const samples = latencies.toSorted((a, b) => a - b);
+    const percentile = (fraction) => Math.round(samples[Math.ceil(fraction * samples.length) - 1] * 100) / 100;
+    const metrics = {
+        workload: 'one eight-player Fast Tap round, paced 75 ms, two app processes, synchronous Reverb',
+        players: guests.length,
+        acceptedInputs: samples.length,
+        elapsedMs: Math.round(elapsed),
+        requestLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
+        exactScorePerPlayer: tapsPerPlayer,
+    };
+    const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+    await mkdir(output, { recursive: true });
+    await writeFile(join(output, 'room-load.json'), JSON.stringify(metrics, null, 2) + '\n');
+    console.log('Bounded room scoring smoke: ' + JSON.stringify(metrics));
+
     await request(peer, path + '/admission', 'DELETE', guests[0].auth);
     await request(primary, path, 'GET', guests[0].auth, 404);
     await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
