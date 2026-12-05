@@ -32,15 +32,26 @@ await test(
         for (const directory of ['src', 'database/migrations', 'database/schema', 'games/demo/.wasm-build-test']) {
             mkdirSync(join(cwd, directory), { recursive: true });
         }
-        for (const path of ['build.rs', 'Cargo.toml', 'Cargo.lock', '.env', 'games/demo/rules.rs', 'games/demo/game.json']) {
+        for (const path of [
+            'build.rs',
+            'Cargo.toml',
+            'Cargo.lock',
+            '.env',
+            'games/demo/rules.rs',
+            'games/demo/game.json',
+        ]) {
             write(path, 'original');
         }
         write('probe.cjs', 'console.log("WATCH_PROBE_READY"); setTimeout(() => {}, 30_000);');
-        const child = spawn(process.execPath, [nodemon, ...options('dev:server'), '--exec', process.execPath, 'probe.cjs'], {
-            cwd,
-            detached: process.platform !== 'win32',
-            stdio: ['ignore', 'pipe', 'pipe'],
-        });
+        const child = spawn(
+            process.execPath,
+            [nodemon, ...options('dev:server'), '--exec', process.execPath, 'probe.cjs'],
+            {
+                cwd,
+                detached: process.platform !== 'win32',
+                stdio: ['ignore', 'pipe', 'pipe'],
+            },
+        );
         let output = '';
         let starts = 0;
         child.stdout.on('data', (data) => {
