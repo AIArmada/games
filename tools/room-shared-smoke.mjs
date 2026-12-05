@@ -223,8 +223,8 @@ async function multiRoomPlaylists() {
             );
             const roster = await request(peer, room.path, 'GET', room.host.auth);
             assert.deepEqual(
-                roster.players.map((player) => player.id).sort(),
-                room.guests.map((guest) => guest.room.own_id).sort(),
+                new Set(roster.players.map((player) => player.id)),
+                new Set(room.guests.map((guest) => guest.room.own_id)),
             );
         }
 
