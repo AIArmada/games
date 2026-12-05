@@ -180,3 +180,7 @@ Stacked on #40 at 6bb3d2a1. Typed manifest and factory accept party-only mode wi
 Initial party-only CI 47505005406 passed factory, WASM and TypeScript checks; both jobs stopped on formatter-only hunks. Applied exact suggested formatting. Full verification pending.
 
 Synchronized #41 with #40 at c9786a84, preserving actual two-guest browser regression and party-only scoped routing. Dual-mode scoped browser verification now runs both modes. Generated server party module names are stable slug-based names, while serialized game tags are unchanged. Added `npm run games:verify -- <slug>` for native, applicable WASM and real scoped browser tests against a running freshly built server. Full CI remains mandatory. No game files changed; combined CI pending.
+
+## EN-02 Native test execution gate and asset budget integration
+
+PR #40 CI 47505377719 passed at c9786a84, merged a530294d. PR #41 CI 47505705884 passed at 2775057c, merged 63120ef5; actual party-only cartridge consumer remains pending. PR #43 initial frontend CI 47506010167 passed asset budget: shell 121889 gzip bytes; maximum incremental solo 172633 (Skyline Sprint), all nine mode entries below 5242880. Synchronized with current platform and added explicit native test execution gate (zero tests is not success) to both full CI and scoped verifier, using actual libtest output from stable slug-based modules. No individual game changes. Combined CI pending.
