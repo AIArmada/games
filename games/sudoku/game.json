@@ -1,6 +1,6 @@
 {
     "id": "sudoku",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "modes": ["solo"],
     "minPlayers": 1,
     "maxPlayers": 1,

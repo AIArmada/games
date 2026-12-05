@@ -1,30 +1,32 @@
 import type { Rules } from './wasm';
 
 const KEY = 'playroom.sudoku.checkpoint';
-const VERSION = 1;
+const VERSION = 2;
 const MAX_BYTES = 4096;
 const MAX_SECONDS = 31_536_000;
 
 export type Checkpoint = {
-    version: 1;
+    version: 2;
     seed: number;
     difficulty: number;
     hints: number;
     seconds: number;
     selected: number;
     pencil: boolean;
+    finished: boolean;
     cells: [number, number][];
 };
+
+type StoredV2 = Checkpoint;
+type StoredV1 = Omit<Checkpoint, 'version' | 'finished'> & { version: 1 };
+type Stored = StoredV1 | StoredV2;
 
 function integer(value: unknown, max: number): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
 }
 
-function valid(value: unknown): value is Checkpoint {
-    if (typeof value !== 'object' || value === null) return false;
-    const data = value as Partial<Checkpoint>;
+function common(data: Partial<Stored>) {
     return (
-        data.version === VERSION &&
         integer(data.seed, 0xffffffff) &&
         integer(data.difficulty, 2) &&
         integer(data.hints, 3) &&
@@ -44,6 +46,13 @@ function valid(value: unknown): value is Checkpoint {
     );
 }
 
+function valid(value: unknown): value is Stored {
+    if (typeof value !== 'object' || value === null) return false;
+    const data = value as Partial<Stored>;
+    if (data.version === 1) return common(data);
+    return data.version === VERSION && typeof (data as Partial<StoredV2>).finished === 'boolean' && common(data);
+}
+
 export function restore(rules: Rules): Checkpoint | null {
     try {
         const raw = localStorage.getItem(KEY);
@@ -54,7 +63,9 @@ export function restore(rules: Rules): Checkpoint | null {
         for (const [value, notes] of data.cells) {
             if (!rules.restoreCell(value, notes)) return null;
         }
-        return rules.restoreCommit() ? data : null;
+        return rules.restoreCommit()
+            ? { ...data, version: VERSION, finished: data.version === 2 ? data.finished : false }
+            : null;
     } catch {
         return null;
     }
