@@ -27,6 +27,14 @@ export function inspectCartridge(directory, id) {
             throw new Error('Party entrypoint does not match manifest: ' + name + ': ' + id);
         }
     }
+    const { minPlayers, maxPlayers } = manifest;
+    const validRange =
+        Number.isInteger(minPlayers) &&
+        Number.isInteger(maxPlayers) &&
+        (manifest.modes.includes('party')
+            ? minPlayers >= 1 && maxPlayers >= 2 && maxPlayers <= 8 && minPlayers <= maxPlayers
+            : minPlayers === 1 && maxPlayers === 1);
+    if (!validRange) throw new Error('Invalid player range for declared modes: ' + id);
     return { directory, manifest, source: join(directory, 'wasm.rs'), test: join(directory, 'wasm.test.mjs') };
 }
 

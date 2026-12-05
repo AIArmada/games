@@ -85,3 +85,10 @@ await test('rejects duplicate or unsafe exports and staged symlinks', (t) => {
     assert.deepEqual(readdirSync(join(options.root, 'games')), []);
     assert.deepEqual(readdirSync(options.root).sort(), ['games', 'source']);
 });
+
+await test('rejects invalid solo player range before publication', (t) => {
+    const options = fixture(t);
+    options.spec.manifest.minPlayers = 2;
+    writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
+    assert.throws(() => createCartridge(options), /Invalid player range/);
+});

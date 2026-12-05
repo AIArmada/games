@@ -23,3 +23,7 @@ Minimum handover prompt for any replacement agent:
 > Continue AIArmada/games. Read AGENTS.md, docs/README.md, docs/HANDOVER.md and docs/ROADMAP.md at the latest intended branch. Fetch live PRs and CI, resolve drift, then execute the highest unblocked task. Preserve Rust-first technology freedom, international Malaysia-first product, conventional feature ownership, no legacy/shims/dead code, private family safety and real verification. Work on existing PR when appropriate, no merge without authorization. Update the repository handover with exact evidence before stopping.
 
 No private conversation is required. Prefer checking source over asking the owner to repeat documented intent.
+
+## Platform and cartridge workstreams
+
+The platform lead prioritizes mandatory shared contracts, build/test gates, authority, persistence and operations. Game agents own only their cartridge directories and associated game-specific documentation; coordinate proposed shared contract changes with the platform lead rather than duplicating room, identity, runtime or catalog code. Merge isolated game PRs only with real native/WASM/browser evidence. Keep direct play independent of accounts and commercial features.

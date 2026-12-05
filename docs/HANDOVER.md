@@ -164,3 +164,7 @@ Sustained CI 47501975818 passed at b61b8188; PR #35 merged into main 963d300d (i
 ## I-01 Browser language negotiation
 
 PR #37 uses ordered browser language preferences on first visit, preserving explicit saved choice; accessible language labels and English fallback. Initial formatting corrected; full CI 47502370889 passed at 8698f2e7. Synchronize on #36 to preserve shared ledger and all verification changes; combined CI pending. Chinese/Tamil content review and RTL/pseudolocale remain open.
+
+## Platform-first work allocation (2026-12-05)
+
+Owner directed the platform agent to prioritize mandatory shared technical capabilities; separate agents build individual cartridges. Keep game-specific mechanics, art and content in their own directories and branches. PR #37 combined CI 47503306171 passed at bae921af, merged main f4bf9296. PR #38 remains an independent existing game PR. This platform PR removes the artificial requirement that party games accept a single guest: solo-only ranges are 1/1; party-enabled ranges describe approved guests (1–8 min, 2–8 max, min <= max). Existing clients and generated server dispatch already use the same range. Rust typed manifest and JS factory enforce the range, with negative fixtures. No existing game files changed. Full CI pending. Next shared tasks: mode/capability contracts for genuinely party-only games, source/asset ownership and scalable CI, round authority/security, durable results and deployment verification; do not create speculative payment or profile features as a prerequisite to direct play.
