@@ -4,7 +4,7 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 ## Identity and scope
 
-- [ ] Unique slug, version, concept, supported modes, player ranges and actual controls match the typed manifest.
+- [ ] Unique slug, version, concept, supported modes, player ranges and actual controls match the typed manifest. Existing cartridges with changed runtime files or manifest metadata must increase their version (`npm run games:versions -- origin/main HEAD` after committing).
 - [ ] One owned cartridge and optional game-specific documentation; no unrelated edits, manual registry, duplicate room/runtime code, hidden placeholders, shims or stale generated artifacts.
 - [ ] EN/MS interface, instructions, game feedback, results/replay and error states; direct play needs no account.
 - [ ] All assets original or licensed with provenance, distribution terms and required notices; no tracking or external asset fetches.
