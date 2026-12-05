@@ -33,7 +33,10 @@
 
 - Browser admission hygiene and fixed capability lifetime verified 25f7a327, CI 47487325651; PR #20 merged.
 - Party Director short automatic playlists, cumulative points, frozen roster and host cancellation verified 456202c0, CI 47488113094; PR #21 merged. Physical-device/human playtest and longer sessions/preferences remain open.
-- Standalone offline Skyline Sprint HTML verified by actual offline Chromium at fc584b28, CI Rust job 145575720126; PR #22 integration pending. 882,854 bytes raw, 246,939 bytes gzip. No public hosting claim.
+- Standalone offline Skyline Sprint HTML verified by actual offline Chromium at fc584b28, CI Rust job 145575720126; PR #22 verified at bea3f380 and merged; final artifact includes third-party notices. No public hosting claim.
+
+- Global admission budgets verified at 49be954a, CI 47490329271; PR #23 merged.
+- Sudoku Prism 3D solo cartridge implemented on feature/sudoku-prism-3d with seeded unique puzzles, three clue-count tiers, pencil notes, undo, optional hints, conflict checking, accessible projected 3D board controls and offline trial. Full CI pending.
 
 ## Not implemented or certified
 

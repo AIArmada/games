@@ -155,13 +155,22 @@ jobs:
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
               run: |
                   npm run games:trial -- skyline-sprint
-                  node tools/trial-smoke.mjs
+                  node tools/trial-smoke.mjs skyline-sprint
+                  npm run games:trial -- sudoku
+                  node tools/trial-smoke.mjs sudoku
 
-            - name: Portable game trial
+            - name: Portable Skyline Sprint trial
               uses: actions/upload-artifact@v4
               with:
                   name: skyline-sprint-trial
-                  path: trial-artifacts/
+                  path: trial-artifacts/skyline-sprint*
+                  if-no-files-found: error
+
+            - name: Portable Sudoku Prism trial
+              uses: actions/upload-artifact@v4
+              with:
+                  name: sudoku-trial
+                  path: trial-artifacts/sudoku*
                   if-no-files-found: error
 
             - name: Browser verification evidence
