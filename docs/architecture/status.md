@@ -29,7 +29,7 @@
 
 - Skyline Sprint advanced solo 3D racing trial merged in PR #19 at 37bf4e0c (CI 47486161032). Original coastal skyway, three rivals, Rust/WASM fixed-step driving, boost gates and hazards, Three.js chase camera, bilingual touch/keyboard UI and replay. Full CI passed, including real desktop/mobile Chromium; no public deployment or physical-device certification.
 
-- PR #18 passed the bounded eight-player scoring/replay and actual process-crash/reconnect tests at 4ec58e00 (CI 47486094533); combined CI with Skyline Sprint pending. Observed p95 17.01 ms and primary crash recovery 329 ms in CI, not production SLOs.
+- PR #18 passed the bounded eight-player scoring/replay and actual process-crash/reconnect tests at 4ec58e00 (CI 47486094533); combined CI with Skyline Sprint passed 47486760279 at 651b42ca and merged. Observed p95 17.01 ms and primary crash recovery 329 ms in CI, not production SLOs.
 
 ## Not implemented or certified
 

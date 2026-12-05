@@ -725,7 +725,7 @@ async fn admission_scan_rejects_excess_cookie_names_before_allocating_room_state
     let mut request = app.post("/api/rooms");
     for i in 0..33 {
         request = request.cookie(
-            format!("party-rooms.PLAY.0193fced-4f35-7000-8000-{i:012x}.host"),
+            &format!("party-rooms.PLAY.0193fced-4f35-7000-8000-{i:012x}.host"),
             "invalid",
         );
     }
