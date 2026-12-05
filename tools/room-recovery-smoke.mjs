@@ -156,6 +156,70 @@ try {
     await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
     phases.appCrashRecoveryMs = Math.round(performance.now() - appOutageAt);
 
+    const snapshotUrl = base + path;
+    let snapshotAttempts = 0;
+    const attemptedAt = [];
+    const retryAt = performance.now();
+    await guest.route(snapshotUrl, async (route) => {
+        if (route.request().method() !== 'GET') {
+            await route.continue();
+            return;
+        }
+        snapshotAttempts++;
+        attemptedAt.push(performance.now());
+        if (snapshotAttempts === 1) {
+            await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+        } else if (snapshotAttempts === 2) {
+            await route.fulfill({
+                status: 429,
+                headers: { 'retry-after': '3' },
+                contentType: 'application/json',
+                body: '{}',
+            });
+        } else {
+            await route.continue();
+        }
+    });
+    await guest.getByRole('button', { name: 'Reconnect' }).click();
+    await guest.getByRole('alert').filter({ hasText: 'Too many requests.' }).waitFor();
+    await guest.getByRole('alert').waitFor({ state: 'hidden', timeout: 15000 });
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    assert.equal(snapshotAttempts, 3);
+    assert.ok(attemptedAt[1] - attemptedAt[0] >= 950);
+    assert.ok(attemptedAt[2] - attemptedAt[1] >= 2950);
+    await delay(2600);
+    assert.equal(snapshotAttempts, 3, 'Successful recovery must not turn into polling');
+    await guest.unroute(snapshotUrl);
+    phases.snapshotRetry = { attempts: snapshotAttempts, recoveryMs: Math.round(performance.now() - retryAt) };
+
+    await crash(reverb);
+    await page.getByTestId('room-realtime').filter({ hasText: 'Connecting to live updates' }).waitFor();
+    let commands = 0;
+    const unlockUrl = snapshotUrl + '/lock';
+    await page.route(unlockUrl, async (route) => {
+        if (route.request().method() !== 'DELETE') {
+            await route.continue();
+            return;
+        }
+        commands++;
+        const committed = await route.fetch();
+        assert.equal(committed.status(), 200);
+        assert.equal((await committed.json()).locked, false);
+        await route.abort('failed');
+    });
+    await page.getByRole('button', { name: 'Unlock room' }).click();
+    await page.getByRole('button', { name: 'Lock room', exact: true }).waitFor();
+    await delay(1200);
+    assert.equal(commands, 1, 'An ambiguous mutation must never be replayed');
+    await page.unroute(unlockUrl);
+    phases.ambiguousMutation = { commands, reconciled: true, reverbUnavailable: true };
+    reverb = start('reverb-after-ambiguous-mutation', ['reverb:start']);
+    await ready(reverb, reverbUrl, true);
+    await page.getByRole('button', { name: 'Reconnect' }).click();
+    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+    await guest.getByRole('button', { name: 'Reconnect' }).click();
+    await guest.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+
     await page.getByRole('button', { name: 'Close room' }).click();
     await guest.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
     assert.deepEqual(failures, []);
