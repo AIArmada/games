@@ -16,3 +16,7 @@ Requested G-05 standalone trial: standard 9×9 Sudoku transformed into a sculptu
 Catalog route `/play/sudoku`; `npm run games:trial -- sudoku` produces `trial-artifacts/sudoku.html`, a single-file script-hash CSP artifact with embedded WASM, React/Three.js and installed dependency notices. Offline journey uses the actual puzzle and independently solves it through user-facing controls. CI publishes `sudoku-trial` with actual board, in-progress and victory screenshots; the portal's mobile screenshot is in browser-verification. No hosting target is configured.
 
 Native rule tests validate puzzle uniqueness, seeded transformations, immutable clues, conflicts, notes, hints, undo and completion. WASM tests repeat the state contract and enforce a 100 KiB rules budget. Real desktop and mobile Chromium test keyboard/touch, difficulty, complete/replay, check, notes, undo and hint; offline also verifies locale switching, no external requests/errors and licenses. Initial cartridge and offline trial verified at e3950cfb, [CI 47492373057](https://github.com/AIArmada/games/actions/runs/47492373057), merged PR #25. Local resume extension has staged Rust validation and reload/corruption/blocked-storage browser tests; full CI pending. Do not claim production performance or human-tested engagement from automation.
+
+## Optional rendering research
+
+See the [Three.js rendering and UX audit](sudoku-threejs-audit.md) for historical scene estimates, candidate improvements and proposed acceptance checks. These are not shipped features or verified physical-device results.
