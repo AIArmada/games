@@ -46,7 +46,7 @@ console.log('Sudoku Prism WASM contract passed (' + bytes.length + ' bytes)');
 
 rules.reset(42, 1);
 const original = Array.from({ length: 81 }, (_, index) => [rules.value(index), rules.notes(index)]);
-const blanks = original.flatMap(([value], index) => value ? [] : [index]);
+const blanks = original.flatMap(([value], index) => (value ? [] : [index]));
 assert.equal(rules.hint(blanks[0]), 1);
 assert.equal(rules.pencil(blanks[1], 9), 1);
 const saved = Array.from({ length: 81 }, (_, index) => [rules.value(index), rules.notes(index)]);
@@ -56,10 +56,16 @@ for (const [value, notes] of saved) assert.equal(rules.restore_cell(value, notes
 assert.equal(rules.restore_commit(), 1);
 assert.equal(rules.hints(), 2);
 assert.equal(rules.can_undo(), 0);
-assert.deepEqual(Array.from({ length: 81 }, (_, index) => [rules.value(index), rules.notes(index)]), saved);
+assert.deepEqual(
+    Array.from({ length: 81 }, (_, index) => [rules.value(index), rules.notes(index)]),
+    saved,
+);
 assert.equal(rules.restore_begin(42, 1, 2), 1);
 assert.equal(rules.restore_cell(10, 0), 0);
 assert.equal(rules.restore_commit(), 0);
-assert.deepEqual(Array.from({ length: 81 }, (_, index) => [rules.value(index), rules.notes(index)]), saved);
+assert.deepEqual(
+    Array.from({ length: 81 }, (_, index) => [rules.value(index), rules.notes(index)]),
+    saved,
+);
 assert.equal(rules.restore_begin(42, 1, 4), 0);
 assert.equal(rules.restore_commit(), 0);

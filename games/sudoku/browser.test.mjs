@@ -115,15 +115,21 @@ export default async function verify({ page, browser, base, output, errors }) {
         const mobile = await context.newPage();
         mobile.on('pageerror', (error) => errors.push(error.message));
         await mobile.addInitScript(() => {
-            const original = Storage.prototype.setItem;
+            const writeLocal = localStorage.setItem.bind(localStorage);
+            const writeSession = sessionStorage.setItem.bind(sessionStorage);
             Storage.prototype.setItem = function (key, value) {
-                if (key === 'playroom.sudoku.checkpoint') throw new DOMException('Storage blocked', 'SecurityError');
-                original.call(this, key, value);
+                if (this === localStorage && key === 'playroom.sudoku.checkpoint') {
+                    throw new DOMException('Storage blocked', 'SecurityError');
+                }
+                (this === localStorage ? writeLocal : writeSession)(key, value);
             };
         });
         await mobile.goto(base + '/play/sudoku');
         const board = await boardValues(mobile);
-        await mobile.getByTestId('sudoku-save-status').filter({ hasText: 'Progress is not saved in this browser' }).waitFor();
+        await mobile
+            .getByTestId('sudoku-save-status')
+            .filter({ hasText: 'Progress is not saved in this browser' })
+            .waitFor();
         await mobile.getByLabel('Graphics').selectOption('low');
         const blank = board.indexOf(0);
         await cell(mobile, blank).tap();
