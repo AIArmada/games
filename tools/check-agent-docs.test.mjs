@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, posix } from 'node:path';
 import { test } from 'node:test';
 
-const entrypoints = [
-    'AGENTS.md',
-    'README.md',
-    'docs/README.md',
-    'docs/HANDOVER.md',
-    'docs/games/quick-start.md',
-    'docs/games/submission.md',
-    'docs/games/cartridge.md',
-    'docs/engineering/agents.md',
-];
+const entrypoints = ['AGENTS.md', 'README.md'];
+
+function markdownFiles(root) {
+    return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+        const path = posix.join(root, entry.name);
+        if (entry.isDirectory()) return markdownFiles(path);
+        return entry.isFile() && entry.name.endsWith('.md') ? [path] : [];
+    });
+}
 
 function verifyGuide(path, content, scripts, exists) {
     for (const match of content.matchAll(/\]\(([^)]+)\)/g)) {
@@ -56,7 +56,8 @@ await test('onboarding entrypoints, declared skills, npm commands and tools reso
     for (const name of declared) {
         assert.ok(names.includes(name), 'Unknown declared game skill: ' + name);
     }
-    for (const path of [...entrypoints, ...declared.map((name) => root + '/' + name + '/SKILL.md')]) {
+    const guides = [...entrypoints, ...markdownFiles('docs'), ...markdownFiles('.agents/rules')];
+    for (const path of [...guides, ...declared.map((name) => root + '/' + name + '/SKILL.md')]) {
         verifyGuide(path, readFileSync(path, 'utf8'), scripts, existsSync);
     }
 });
@@ -71,4 +72,19 @@ await test('rejects broken onboarding links and obsolete command names', () => {
     assert.throws(() => verifyGuide(path, 'node tools/missing.mjs', scripts, exists), /missing tool/);
     assert.throws(() => verifySkill('create-game', '---\nname: wrong\ndescription: Some text\n---\n'), /name/);
     assert.throws(() => verifySkill('create-game', '---\nname: create-game\n---\n'), /description/);
+});
+
+await test('discovers nested guides and validates newly added documentation', () => {
+    const root = mkdtempSync(posix.join(tmpdir(), 'games-docs-'));
+    try {
+        const nested = posix.join(root, 'engineering');
+        mkdirSync(nested);
+        const guide = posix.join(nested, 'new-guide.md');
+        writeFileSync(guide, '[Missing](missing.md)');
+        writeFileSync(posix.join(nested, 'ignore.txt'), 'not documentation');
+        assert.deepEqual(markdownFiles(root), [guide]);
+        assert.throws(() => verifyGuide(guide, readFileSync(guide, 'utf8'), {}, () => false), /missing local link/);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

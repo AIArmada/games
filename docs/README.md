@@ -22,6 +22,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Multiplayer](architecture/multiplayer.md) | Actual HTTP protocol, state and future realtime design |
 | [Security and safety](engineering/security.md) | Threat model, privacy, data and release gates |
 | [Verification](engineering/verification.md) | Commands, CI, browser harness, evidence and benchmarks |
+| [Building Three.js games](engineering/threejs-games.md) | Renderer choice, scene lifecycle, visual quality, performance and verification; optional cartridge-specific research |
 | [Operations](engineering/operations.md) | Setup, release, configuration, recovery |
 | [Realtime implementation](engineering/realtime.md) | Native Reverb, authorization, revocation and CI |
 | [Room hardening](engineering/room-hardening.md) | Shared Redis and admission security |
