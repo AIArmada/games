@@ -7,6 +7,7 @@ import { installLifecycleProbe, lifecycleSnapshot, verifyLifecycleProbe } from '
 import { verifyCartridgeRecovery, verifyPartyCartridgeRecovery } from './cartridge-recovery.mjs';
 import { verifyDeviceCapabilities } from './device-capabilities.mjs';
 import { verifyHeldInput } from './held-input.test.mjs';
+import { verifyGamepads } from './gamepad-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
@@ -51,6 +52,7 @@ page.on('pageerror', (error) => errors.push(error.message));
 
 try {
     verifyHeldInput();
+    verifyGamepads();
     verifyPlaylistSelection();
     await verifyLifecycleProbe(browser);
     const landing = await page.goto(base);
