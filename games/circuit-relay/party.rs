@@ -46,15 +46,14 @@ impl PartyRound {
     }
 
     fn target(&self) -> u32 {
-        let value = self.seed.wrapping_add(self.turns.next_sequence().wrapping_mul(0x9e37_79b9));
+        let value = self
+            .seed
+            .wrapping_add(self.turns.next_sequence().wrapping_mul(0x9e37_79b9));
         (value ^ (value >> 16)) % 4
     }
 
     fn playing(&self, now: i64) -> bool {
-        now >= self.starts_at
-            && self.active(now)
-            && self.progress < GOAL
-            && self.turns.next_sequence() <= MAX_ATTEMPTS
+        now >= self.starts_at && self.active(now) && self.progress < GOAL && self.turns.next_sequence() <= MAX_ATTEMPTS
     }
 
     pub fn input(&mut self, id: &str, player: &str, sequence: u32, value: u32, now: i64) -> bool {
@@ -110,8 +109,16 @@ mod tests {
         assert!(!round.input("round", "a", 1, 4, 3_000));
         assert!(round.input("round", "a", 1, value, 3_000));
         assert!(!round.input("round", "a", 1, value, 3_000));
-        assert!(!round.view("circuit-relay", 3_000, None).data["can_act"].as_bool().unwrap());
-        assert!(round.view("circuit-relay", 3_000, Some("b")).data["can_act"].as_bool().unwrap());
+        assert!(
+            !round.view("circuit-relay", 3_000, None).data["can_act"]
+                .as_bool()
+                .unwrap()
+        );
+        assert!(
+            round.view("circuit-relay", 3_000, Some("b")).data["can_act"]
+                .as_bool()
+                .unwrap()
+        );
         let wrong = (round.target() + 1) % 4;
         assert!(round.input("round", "b", 2, wrong, 3_100));
         assert_eq!(round.progress, 1);
@@ -122,6 +129,12 @@ mod tests {
         assert_eq!(round.progress, GOAL);
         assert!(!round.input("round", "b", 8, round.target(), 4_000));
         assert!(!round.input("round", "b", 8, round.target(), TOTAL_DURATION_MS));
-        assert!(round.view("circuit-relay", TOTAL_DURATION_MS, None).scores.iter().all(|s| s.score == GOAL));
+        assert!(
+            round
+                .view("circuit-relay", TOTAL_DURATION_MS, None)
+                .scores
+                .iter()
+                .all(|s| s.score == GOAL)
+        );
     }
 }

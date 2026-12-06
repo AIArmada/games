@@ -72,7 +72,12 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
             <p data-testid="relay-progress" className="text-4xl font-black tabular-nums">
                 {data.progress}/{data.goal}
             </p>
-            <progress aria-label={text.play} className="w-full accent-[#ffcf67]" max={data.goal} value={data.progress} />
+            <progress
+                aria-label={text.play}
+                className="w-full accent-[#ffcf67]"
+                max={data.goal}
+                value={data.progress}
+            />
             {!finished && !won && (
                 <>
                     <p className="text-lg tabular-nums">
@@ -86,9 +91,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                             <p data-testid="relay-target" data-value={data.target} className="text-3xl font-bold">
                                 {text.target}: {symbols[data.target]} {text.names[data.target]}
                             </p>
-                            {room.role === 'player' && (
-                                <p role="status">{acting ? text.act : text.waiting}</p>
-                            )}
+                            {room.role === 'player' && <p role="status">{acting ? text.act : text.waiting}</p>}
                             {acting && (
                                 <div className="grid grid-cols-2 gap-3">
                                     {symbols.map((symbol, value) => (

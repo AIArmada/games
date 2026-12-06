@@ -172,7 +172,9 @@ export default function PartyStage({
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
                     {!playlistEligible.length && <p>{copy.playlistEligibility}</p>}
-                    {playlistEligible.length > 0 && selected.length === 0 && <p role="status">{copy.playlistSelectGame}</p>}
+                    {playlistEligible.length > 0 && selected.length === 0 && (
+                        <p role="status">{copy.playlistSelectGame}</p>
+                    )}
                     <p className="text-sm" data-testid="playlist-selection-limit">
                         {copy.playlistSelection
                             .replace('{count}', String(selected.length))

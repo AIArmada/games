@@ -82,7 +82,10 @@ export function validateModes(game) {
             !(solo
                 ? cap.relationship === 'solo'
                 : cap.relationship === 'competitive' ||
-                  (mode === 'party' && cap.relationship === 'cooperative' && cap.minPlayers >= 2 && cap.timing === 'turn-based')) ||
+                  (mode === 'party' &&
+                      cap.relationship === 'cooperative' &&
+                      cap.minPlayers >= 2 &&
+                      cap.timing === 'turn-based')) ||
             cap.authority !== (browser ? 'local' : 'server') ||
             cap.resultEligibility !== (browser ? 'practice-only' : 'private-session') ||
             !Array.isArray(cap.inputs) ||
