@@ -495,10 +495,19 @@ try {
                 await verify({ page, guest, guests: [...guests], output });
                 for (const participant of [page, ...guests, display]) {
                     if (relationship === 'cooperative') {
-                        await participant.getByTestId('playlist-goals').filter({ hasText: 'Goals completed: 1/1' }).waitFor();
+                        await participant
+                            .getByTestId('playlist-goals')
+                            .filter({ hasText: 'Goals completed: 1/1' })
+                            .waitFor();
                     } else {
-                        await participant.getByTestId('playlist-team-1').filter({ hasText: 'Team 1: 1 Wins' }).waitFor();
-                        await participant.getByTestId('playlist-team-2').filter({ hasText: 'Team 2: 0 Wins' }).waitFor();
+                        await participant
+                            .getByTestId('playlist-team-1')
+                            .filter({ hasText: 'Team 1: 1 Wins' })
+                            .waitFor();
+                        await participant
+                            .getByTestId('playlist-team-2')
+                            .filter({ hasText: 'Team 2: 0 Wins' })
+                            .waitFor();
                         await participant.getByTestId('playlist-draws').filter({ hasText: 'Draws: 0' }).waitFor();
                     }
                 }

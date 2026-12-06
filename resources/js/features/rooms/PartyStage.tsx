@@ -156,7 +156,9 @@ export default function PartyStage({
                                             {copy.playlistTeam} {team.number}: {team.wins} {copy.playlistWins}
                                         </p>
                                         <p className="text-sm">
-                                            {team.players.map((player) => copy.playerLabel + ' ' + player.number).join(', ')}
+                                            {team.players
+                                                .map((player) => copy.playerLabel + ' ' + player.number)
+                                                .join(', ')}
                                         </p>
                                     </div>
                                 ))}

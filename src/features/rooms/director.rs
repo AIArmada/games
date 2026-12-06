@@ -159,7 +159,10 @@ impl Playlist {
         intermission: i64,
     ) -> Option<Self> {
         let relationship = PartyRound::relationship(games.first()?)?;
-        if games.iter().any(|game| PartyRound::relationship(game) != Some(relationship)) {
+        if games
+            .iter()
+            .any(|game| PartyRound::relationship(game) != Some(relationship))
+        {
             return None;
         }
         let mut cursor = now;
@@ -248,19 +251,31 @@ impl Playlist {
         let completed = self.rounds.iter().take_while(|round| round.ends_at <= cutoff);
         let mut standings = match PartyRound::relationship(self.rounds[0].round.game()).expect("party relationship") {
             Relationship::Competitive => Standings::Competitive {
-                scores: self.roster.iter().map(|(id, number)| PlaylistScore {
-                    id: id.clone(),
-                    number: *number,
-                    points: 0,
-                }).collect(),
+                scores: self
+                    .roster
+                    .iter()
+                    .map(|(id, number)| PlaylistScore {
+                        id: id.clone(),
+                        number: *number,
+                        points: 0,
+                    })
+                    .collect(),
             },
             Relationship::Cooperative => Standings::Cooperative { goals_completed: 0 },
             Relationship::Team => {
                 let [a, b] = team_participants(&self.roster);
                 Standings::Team {
                     teams: [
-                        PlaylistTeam { number: 1, players: a, wins: 0 },
-                        PlaylistTeam { number: 2, players: b, wins: 0 },
+                        PlaylistTeam {
+                            number: 1,
+                            players: a,
+                            wins: 0,
+                        },
+                        PlaylistTeam {
+                            number: 2,
+                            players: b,
+                            wins: 0,
+                        },
                     ],
                     draws: 0,
                 }
@@ -278,7 +293,8 @@ impl Playlist {
                         if let Some(entry) = round_scores.iter().find(|entry| entry.id == score.id)
                             && entry.score > 0
                         {
-                            score.points += 1 + round_scores.iter().filter(|other| other.score < entry.score).count() as u32;
+                            score.points +=
+                                1 + round_scores.iter().filter(|other| other.score < entry.score).count() as u32;
                         }
                     }
                 }
@@ -340,7 +356,9 @@ mod tests {
         options.games = "circuit-relay".into();
         let mut cooperative = Playlist::new(&options, "p".into(), 0, 180_000, roster(), 1).unwrap();
         for sequence in 1..=6 {
-            let target = cooperative.round_view(3_000, None).unwrap().data["target"].as_u64().unwrap() as u32;
+            let target = cooperative.round_view(3_000, None).unwrap().data["target"]
+                .as_u64()
+                .unwrap() as u32;
             let player = if sequence % 2 == 1 { "a" } else { "b" };
             assert!(cooperative.input("p-0", player, sequence, target, 3_000));
         }
@@ -352,13 +370,18 @@ mod tests {
         assert_eq!(after["completed"], 1);
         assert!(after.get("scores").is_none());
         assert!(cooperative.cancel(40_000));
-        assert_eq!(serde_json::to_value(cooperative.view(180_000)).unwrap()["goals_completed"], 1);
+        assert_eq!(
+            serde_json::to_value(cooperative.view(180_000)).unwrap()["goals_completed"],
+            1
+        );
 
         options.games = "signal-sprint".into();
         assert!(Playlist::new(&options, "p".into(), 0, 180_000, roster(), 1).is_none());
         let players = vec![("d".into(), 8), ("a".into(), 2), ("c".into(), 6), ("b".into(), 3)];
         let mut team = Playlist::new(&options, "t".into(), 0, 180_000, players, 1).unwrap();
-        let target = team.round_view(3_000, None).unwrap().data["teams"][0]["target"].as_u64().unwrap() as u32;
+        let target = team.round_view(3_000, None).unwrap().data["teams"][0]["target"]
+            .as_u64()
+            .unwrap() as u32;
         assert!(team.input("t-0", "a", 1, target, 3_000));
         let after = serde_json::to_value(team.view(33_000)).unwrap();
         assert_eq!(after["relationship"], "team");
