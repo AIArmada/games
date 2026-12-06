@@ -15,7 +15,9 @@ export function lanOrigins(app, socket, loopback = false) {
     const url = new URL(app);
     const ws = new URL(socket);
     for (const endpoint of [url, ws]) {
-        assert.ok(!endpoint.username && !endpoint.password && endpoint.pathname === '/' && !endpoint.search && !endpoint.hash);
+        assert.ok(
+            !endpoint.username && !endpoint.password && endpoint.pathname === '/' && !endpoint.search && !endpoint.hash,
+        );
         if (loopback) {
             assert.equal(endpoint.hostname, '127.0.0.1', 'CI LAN guard requires loopback');
         } else {
@@ -34,20 +36,18 @@ export function permittedLanRequest(raw, origins, websocket = false) {
 }
 
 export async function guardLanContext(context, origins, violations) {
-    await context.route('**/*', async (route) => {
-        if (permittedLanRequest(route.request().url(), origins)) {
-            await route.continue();
-        } else {
+    await context.route(
+        (url) => !permittedLanRequest(url.href, origins),
+        async (route) => {
             violations.push('HTTP request to ' + new URL(route.request().url()).origin);
             await route.abort('blockedbyclient');
-        }
-    });
-    await context.routeWebSocket('**/*', async (socket) => {
-        if (permittedLanRequest(socket.url(), origins, true)) {
-            socket.connectToServer();
-        } else {
+        },
+    );
+    await context.routeWebSocket(
+        (url) => !permittedLanRequest(url.href, origins, true),
+        async (socket) => {
             violations.push('WebSocket request to ' + new URL(socket.url()).origin);
             await socket.close({ code: 1008, reason: 'Outside approved LAN' });
-        }
-    });
+        },
+    );
 }
