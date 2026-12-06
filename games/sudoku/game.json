@@ -1,12 +1,21 @@
 {
     "id": "sudoku",
-    "version": "0.2.0",
-    "modes": ["solo"],
-    "minPlayers": 1,
-    "maxPlayers": 1,
-    "runtime": "rust-wasm",
-    "renderer": "three",
-    "inputs": ["keyboard", "touch", "pointer"],
+    "version": "0.3.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "three",
+            "inputs": ["keyboard", "touch", "pointer"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "turn-based",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
     "translations": {
         "en": {
             "title": "Sudoku Prism",

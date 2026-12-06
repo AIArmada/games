@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { verifyRelease } from './release-preflight.mjs';
 import { cartridges } from './cartridges.mjs';
+import { hasBrowser } from './mode-contract.mjs';
 import { verifyNativeCoverage } from './check-native-coverage.mjs';
 
 const id = process.argv[2];
@@ -20,7 +21,7 @@ function run(command, args, capture = false) {
 }
 
 let nativeLog = '';
-if (manifest.modes.includes('solo')) {
+if (hasBrowser(manifest)) {
     nativeLog += run(
         'cargo',
         ['test', '--locked', '--test', 'cartridge_rules', module, '--', '--format', 'pretty'],
@@ -28,7 +29,7 @@ if (manifest.modes.includes('solo')) {
     );
     run(process.execPath, ['tools/test-games.mjs', id]);
 }
-if (manifest.modes.includes('party')) {
+if (manifest.modes.party) {
     nativeLog += run(
         'cargo',
         ['test', '--locked', '--lib', 'features::rooms::rounds::' + module, '--', '--format', 'pretty'],

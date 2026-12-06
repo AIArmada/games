@@ -3,6 +3,7 @@ import { Suspense, useState } from 'react';
 import CartridgeBoundary, { CartridgeFailure } from '../../features/games/CartridgeBoundary';
 import { findCartridge } from '../../features/games/cartridges';
 import { findLocalCartridge } from '../../features/games/local-cartridges';
+import { browserModes } from '../../features/games/contracts';
 import type { GameManifest, LocalMode } from '../../features/games/contracts';
 import { messages, modeLabel, useLocale } from '../../features/games/localization';
 import PortalLayout from '../../features/games/PortalLayout';
@@ -16,8 +17,9 @@ export default function Play({ game }: { game: GameManifest }) {
         id: game.id,
         mode: 'solo',
     });
-    const modes = game.modes.filter((mode): mode is 'solo' | LocalMode => mode !== 'party');
-    const mode = selection.id === game.id && modes.includes(selection.mode) ? selection.mode : 'solo';
+    const modes = browserModes(game);
+    const defaultMode = game.modes.solo ? 'solo' : modes[0];
+    const mode = selection.id === game.id && modes.includes(selection.mode) ? selection.mode : defaultMode;
     const Solo = findCartridge(game.id);
     const Local = findLocalCartridge(game.id);
 

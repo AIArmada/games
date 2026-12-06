@@ -12,7 +12,7 @@ export function verifyNativeCoverage(output, games) {
         });
     for (const game of games) {
         const module = 'game_' + game.id.replaceAll('-', '_') + '::';
-        for (const mode of game.modes) {
+        for (const mode of Object.keys(game.modes)) {
             const prefix =
                 mode === 'party'
                     ? 'features::rooms::rounds::' + module

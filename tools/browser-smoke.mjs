@@ -88,7 +88,7 @@ try {
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
 
-    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.includes('solo'))) {
+    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.solo)) {
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
         const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
@@ -111,10 +111,12 @@ try {
     }
 
     for (const { directory, manifest } of selected) {
-        for (const mode of manifest.modes.filter((mode) => mode.startsWith('local-'))) {
+        for (const mode of Object.keys(manifest.modes).filter((mode) => mode.startsWith('local-'))) {
             await page.locator('a[href="/play/' + manifest.id + '"]').click();
             const label = mode === 'local-duel' ? 'Two players on this device' : 'Pass and play';
-            await page.getByRole('button', { name: label, exact: true }).click();
+            if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
+                await page.getByRole('button', { name: label, exact: true }).click();
+            }
             const { default: verify } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
             await verify({ page, context, output, mode });
             await page.getByRole('link', { name: /All games/ }).click();
@@ -151,7 +153,7 @@ try {
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
     }
-    if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.includes('party'))) {
+    if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party)) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();
         const creation = page.waitForResponse(
             (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
@@ -317,8 +319,8 @@ try {
         assert.equal(await display.getByTestId('party-presentation').getAttribute('data-presenting'), 'true');
 
         const partyGames = selected
-            .filter(({ manifest }) => manifest.modes.includes('party'))
-            .sort((a, b) => a.manifest.minPlayers - b.manifest.minPlayers);
+            .filter(({ manifest }) => manifest.modes.party)
+            .sort((a, b) => a.manifest.modes.party.minPlayers - b.manifest.modes.party.minPlayers);
         assert.ok(partyGames.length > 0);
         const guests = [guest];
         let previousRound;
@@ -370,7 +372,9 @@ try {
         }
 
         async function startRound(manifest) {
-            assert.ok(guests.length >= manifest.minPlayers && guests.length <= manifest.maxPlayers);
+            assert.ok(
+                guests.length >= manifest.modes.party.minPlayers && guests.length <= manifest.modes.party.maxPlayers,
+            );
             const observers = [...guests, display];
             const observations = observers.map((player) =>
                 player.waitForResponse(async (response) => {
@@ -434,8 +438,8 @@ try {
         }
 
         for (const game of partyGames) {
-            await shrinkRoster(game.manifest.maxPlayers);
-            if (guests.length < game.manifest.minPlayers) {
+            await shrinkRoster(game.manifest.modes.party.maxPlayers);
+            if (guests.length < game.manifest.modes.party.minPlayers) {
                 const start = page.getByRole('button', {
                     name: 'Start ' + game.manifest.translations.en.title,
                     exact: true,
@@ -451,7 +455,7 @@ try {
                 );
                 assert.equal(rejected.status(), 409);
             }
-            await expandRoster(game.manifest.minPlayers);
+            await expandRoster(game.manifest.modes.party.minPlayers);
             const verify = await startGame(game);
             await verify({ page, guest, guests: [...guests], output });
             await page

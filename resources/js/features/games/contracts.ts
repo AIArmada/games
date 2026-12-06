@@ -3,15 +3,24 @@ export type Locale = 'en' | 'ms';
 export type LocalMode = 'local-duel' | 'local-turns';
 export type GameMode = 'solo' | 'party' | LocalMode;
 
-export interface GameManifest {
-    id: string;
-    version: string;
-    modes: GameMode[];
+export interface ModeCapability {
     minPlayers: number;
     maxPlayers: number;
     runtime: 'rust-wasm' | 'rust-server';
     renderer: 'dom' | 'three';
-    inputs: ('pointer' | 'keyboard' | 'touch')[];
+    inputs: ('pointer' | 'keyboard' | 'touch' | 'gamepad')[];
+    topology: 'device' | 'server-room';
+    display: 'personal' | 'shared' | 'shared-and-personal';
+    timing: 'turn-based' | 'realtime' | 'timed-round';
+    relationship: 'solo' | 'competitive';
+    authority: 'local' | 'server';
+    resultEligibility: 'practice-only' | 'private-session';
+}
+
+export interface GameManifest {
+    id: string;
+    version: string;
+    modes: Partial<Record<GameMode, ModeCapability>>;
     translations: Record<Locale, { title: string; description: string; category: string }>;
 }
 
@@ -21,4 +30,12 @@ export interface GameProps {
 
 export interface LocalGameProps extends GameProps {
     mode: LocalMode;
+}
+
+export function modeIds(game: GameManifest): GameMode[] {
+    return Object.keys(game.modes) as GameMode[];
+}
+
+export function browserModes(game: GameManifest): ('solo' | LocalMode)[] {
+    return modeIds(game).filter((mode): mode is 'solo' | LocalMode => mode !== 'party');
 }

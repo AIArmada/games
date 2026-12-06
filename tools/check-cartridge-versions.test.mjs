@@ -47,9 +47,9 @@ await test('standalone tests and markdown do not require a version bump; manifes
     write('games/demo/browser.test.mjs', 'test');
     write('games/demo/README.md', 'guide');
     assert.deepEqual(verifyVersions(base, commit(), cwd), []);
-    manifest('1.9.9', { minPlayers: 2 });
+    manifest('1.9.9', { modes: { party: { minPlayers: 2 } } });
     assert.equal(verifyVersions(base, commit(), cwd).length, 1);
-    manifest('2.0.0', { minPlayers: 2 });
+    manifest('2.0.0', { modes: { party: { minPlayers: 2 } } });
     assert.deepEqual(verifyVersions(base, commit(), cwd), []);
 });
 

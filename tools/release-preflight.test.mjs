@@ -60,8 +60,8 @@ await test('rejects insecure CSP and mismatched deployed asset content or MIME',
 });
 
 await test('release qualification excludes temporary integration cartridge and stale entries', () => {
-    const fixture = { id: 'verification-party-fixture', modes: ['party'] };
-    const game = { id: 'fast-tap', modes: ['solo', 'party'] };
+    const fixture = { id: 'verification-party-fixture', modes: { party: {} } };
+    const game = { id: 'fast-tap', modes: { solo: {}, party: {} } };
     const manifest = { 'games/fast-tap/Game.tsx': {} };
     const integration = { ...manifest, 'games/verification-party-fixture/Party.tsx': {} };
     assert.doesNotThrow(() => verifyFixtureIsolation([game], manifest));
@@ -109,8 +109,8 @@ await test('reads the native Inertia v3 page version and rejects missing or dupl
 
 await test('release WASM assets must equal the actual compiled rules for every solo cartridge', () => {
     const games = [
-        { id: 'demo', modes: ['solo', 'party'] },
-        { id: 'party-only', modes: ['party'] },
+        { id: 'demo', modes: { solo: {}, party: {} } },
+        { id: 'party-only', modes: { party: {} } },
     ];
     const source = 'games/demo/rules.wasm';
     const file = 'assets/rules-hash.wasm';

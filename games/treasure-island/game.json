@@ -1,12 +1,21 @@
 {
     "id": "treasure-island",
-    "version": "0.1.0",
-    "modes": ["solo"],
-    "minPlayers": 1,
-    "maxPlayers": 1,
-    "runtime": "rust-wasm",
-    "renderer": "three",
-    "inputs": ["keyboard", "touch", "pointer"],
+    "version": "0.2.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "three",
+            "inputs": ["keyboard", "touch", "pointer"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "realtime",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
     "translations": {
         "en": {
             "title": "Treasure Island",

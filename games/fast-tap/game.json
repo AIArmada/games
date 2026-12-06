@@ -1,12 +1,47 @@
 {
     "id": "fast-tap",
-    "version": "0.2.1",
-    "modes": ["solo", "local-duel", "party"],
-    "minPlayers": 1,
-    "maxPlayers": 8,
-    "runtime": "rust-wasm",
-    "renderer": "dom",
-    "inputs": ["pointer", "keyboard", "touch"],
+    "version": "0.4.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "realtime",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        },
+        "local-duel": {
+            "minPlayers": 2,
+            "maxPlayers": 2,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch", "gamepad"],
+            "topology": "device",
+            "display": "shared",
+            "timing": "realtime",
+            "relationship": "competitive",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        },
+        "party": {
+            "minPlayers": 1,
+            "maxPlayers": 8,
+            "runtime": "rust-server",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "server-room",
+            "display": "shared-and-personal",
+            "timing": "realtime",
+            "relationship": "competitive",
+            "authority": "server",
+            "resultEligibility": "private-session"
+        }
+    },
     "translations": {
         "en": {
             "title": "Fast Tap",

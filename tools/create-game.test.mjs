@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCartridge } from './create-game.mjs';
 import { inspectCartridge } from './cartridges.mjs';
+import { validateModes } from './mode-contract.mjs';
 
 const original = 'games/number-trail';
 
@@ -26,7 +27,6 @@ function fixture(t) {
     cpSync(original, source, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(source, 'game.json'), 'utf8'));
     delete manifest.id;
-    delete manifest.runtime;
     for (const name of ['game.json', 'wasm.ts', 'rules.wasm']) rmSync(join(source, name), { force: true });
     const spec = {
         manifest,
@@ -58,16 +58,35 @@ await test('rejects invalid slugs, missing source and inconsistent party declara
     const options = fixture(t);
     assert.throws(() => createCartridge({ ...options, id: '../escape' }), /Invalid cartridge slug/);
     const specPath = join(options.source, 'cartridge.json');
-    options.spec.manifest.modes = ['solo', 'party'];
+    const solo = options.spec.manifest.modes.solo;
+    const party = {
+        ...solo,
+        minPlayers: 2,
+        maxPlayers: 4,
+        runtime: 'rust-server',
+        topology: 'server-room',
+        display: 'shared-and-personal',
+        relationship: 'competitive',
+        authority: 'server',
+        resultEligibility: 'private-session',
+    };
+    const local = {
+        ...solo,
+        minPlayers: 2,
+        maxPlayers: 2,
+        display: 'shared',
+        relationship: 'competitive',
+    };
+    options.spec.manifest.modes = { solo, party };
     writeFileSync(specPath, JSON.stringify(options.spec));
     assert.throws(() => createCartridge(options), /Party entrypoint/);
-    options.spec.manifest.modes = ['solo', 'local-duel'];
+    options.spec.manifest.modes = { solo, 'local-duel': { ...local, timing: 'realtime' } };
     writeFileSync(specPath, JSON.stringify(options.spec));
     assert.throws(() => createCartridge(options), /Local play entrypoint/);
-    options.spec.manifest.modes = ['solo', 'local-turns'];
+    options.spec.manifest.modes = { solo, 'local-turns': { ...local, timing: 'turn-based' } };
     writeFileSync(specPath, JSON.stringify(options.spec));
     assert.throws(() => createCartridge(options), /Local play entrypoint/);
-    options.spec.manifest.modes = ['solo'];
+    options.spec.manifest.modes = { solo };
     writeFileSync(specPath, JSON.stringify(options.spec));
     rmSync(join(options.source, 'browser.test.mjs'));
     assert.throws(() => createCartridge(options), /Solo entrypoint.*browser.test.mjs/);
@@ -94,16 +113,15 @@ await test('rejects duplicate or unsafe exports and staged symlinks', (t) => {
 
 await test('rejects invalid solo player range before publication', (t) => {
     const options = fixture(t);
-    options.spec.manifest.minPlayers = 2;
+    options.spec.manifest.modes.solo.minPlayers = 2;
     writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
-    assert.throws(() => createCartridge(options), /Invalid player range/);
+    assert.throws(() => createCartridge(options), /Invalid per-mode gameplay capability/);
 });
 
 await test('party-only sources publish without generated WASM or solo entrypoints', (t) => {
     const options = fixture(t);
-    options.spec.manifest.modes = ['party'];
-    options.spec.manifest.minPlayers = 2;
-    options.spec.manifest.maxPlayers = 4;
+    const party = JSON.parse(readFileSync('games/fast-tap/game.json', 'utf8')).modes.party;
+    options.spec.manifest.modes = { party: { ...party, minPlayers: 2, maxPlayers: 4 } };
     delete options.spec.wasmExports;
     for (const name of ['Game.tsx', 'rules.rs', 'wasm.rs', 'wasm.test.mjs', 'browser.test.mjs']) {
         rmSync(join(options.source, name));
@@ -115,7 +133,76 @@ await test('party-only sources publish without generated WASM or solo entrypoint
     writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
     const result = createCartridge(options);
     assert.deepEqual(result.generated, ['game.json']);
-    assert.equal(inspectCartridge(result.directory, options.id).manifest.runtime, 'rust-server');
+    assert.equal(inspectCartridge(result.directory, options.id).manifest.modes.party.runtime, 'rust-server');
     assert.ok(!existsSync(join(result.directory, 'Game.tsx')));
     assert.ok(!existsSync(join(result.directory, 'wasm.ts')));
+});
+
+await test('local-only sources publish WASM and local entrypoints without a solo wrapper', (t) => {
+    const options = fixture(t);
+    const original = JSON.parse(readFileSync('games/memory-match/game.json', 'utf8'));
+    options.spec.manifest = {
+        version: original.version,
+        modes: { 'local-turns': original.modes['local-turns'] },
+        translations: original.translations,
+    };
+    options.spec.wasmExports = [
+        'reset',
+        'turn',
+        'score',
+        'card_count',
+        'pair_count',
+        'reveal',
+        'clear_mismatch',
+        'visible',
+        'matched',
+        'attempts',
+        'pairs',
+        'has_mismatch',
+        'finished',
+    ];
+    for (const name of readdirSync(options.source))
+        rmSync(join(options.source, name), { recursive: true, force: true });
+    for (const name of [
+        'Board.tsx',
+        'Local.tsx',
+        'local.test.mjs',
+        'rules.rs',
+        'wasm.rs',
+        'wasm.test.mjs',
+        'thumbnail.svg',
+    ]) {
+        cpSync(join('games/memory-match', name), join(options.source, name));
+    }
+    writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
+    const result = createCartridge(options);
+    assert.deepEqual(result.generated, ['game.json', 'wasm.ts']);
+    assert.deepEqual(Object.keys(inspectCartridge(result.directory, options.id).manifest.modes), ['local-turns']);
+    assert.ok(!existsSync(join(result.directory, 'Game.tsx')));
+});
+
+await test('strict capability validation rejects obsolete and inconsistent declarations', () => {
+    const manifest = JSON.parse(readFileSync('games/fast-tap/game.json', 'utf8'));
+    assert.doesNotThrow(() => validateModes(manifest));
+    for (const [field, value] of [
+        ['minPlayers', 1],
+        ['runtime', 'rust-server'],
+        ['authority', 'server'],
+        ['topology', 'server-room'],
+        ['display', 'personal'],
+        ['timing', 'turn-based'],
+        ['resultEligibility', 'private-session'],
+        ['inputs', ['keyboard', 'keyboard']],
+        ['obsolete', true],
+    ]) {
+        const invalid = structuredClone(manifest);
+        invalid.modes['local-duel'][field] = value;
+        assert.throws(() => validateModes(invalid), /Invalid per-mode gameplay capability/);
+    }
+    const obsolete = { ...manifest, runtime: 'rust-wasm' };
+    assert.throws(() => validateModes(obsolete), /canonical fields/);
+    const missing = structuredClone(manifest);
+    delete missing.modes.party.renderer;
+    assert.throws(() => validateModes(missing), /Invalid per-mode gameplay capability/);
+    assert.throws(() => validateModes({ ...manifest, modes: ['solo'] }));
 });

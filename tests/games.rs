@@ -18,7 +18,7 @@ async fn guest_can_open_every_discovered_game(app: Application) {
     for game in games {
         let slug = game.id.as_str();
         let url = format!("/play/{slug}");
-        if game.supports_solo() {
+        if game.supports_browser() {
             app.get(&url)
                 .await
                 .assert_ok()
