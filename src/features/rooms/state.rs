@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn display_capacity_is_separate_and_pending_budget_is_shared() {
-        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 100);
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('H'), 100);
         for index in 0..MAX_PENDING {
             room.join(
                 index.to_string(),
