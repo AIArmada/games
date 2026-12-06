@@ -25,4 +25,3 @@ export async function thirdPartyNotices(root, modules) {
     }
     return notices.join('\n\n' + '='.repeat(48) + '\n\n');
 }
-

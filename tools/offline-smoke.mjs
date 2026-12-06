@@ -3,7 +3,9 @@ import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
+const { chromium } = await import(
+    process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright'
+);
 const origin = process.env.APP_URL ?? 'http://127.0.0.1:8000';
 const browser = await chromium.launch();
 const context = await browser.newContext({ locale: 'en-US' });
@@ -16,7 +18,9 @@ try {
     await page.getByText('Ready offline', { exact: true }).waitFor({ timeout: 120_000 });
     const cached = await page.evaluate(async () => {
         const names = (await caches.keys()).filter((name) => name.startsWith('playroom-offline-'));
-        const urls = await Promise.all(names.map(async (name) => (await (await caches.open(name)).keys()).map((request) => request.url)));
+        const urls = await Promise.all(
+            names.map(async (name) => (await (await caches.open(name)).keys()).map((request) => request.url)),
+        );
         return {
             names,
             urls: urls.flat(),

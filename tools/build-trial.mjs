@@ -69,7 +69,6 @@ function escapeHtml(value) {
     return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-
 const script = chunks[0].code.replace(/<\/script/gi, '<\\/script');
 const css = Buffer.from(assets[0].source)
     .toString('utf8')

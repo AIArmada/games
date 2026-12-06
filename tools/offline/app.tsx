@@ -88,7 +88,9 @@ function App() {
         <div className="min-h-dvh bg-[#fff8ee] text-[#182b29]">
             <SkipToContent locale={locale} />
             <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6">
-                <a href="/" className="text-xl font-black text-[#196f62]">{copy.brand}</a>
+                <a href="/" className="text-xl font-black text-[#196f62]">
+                    {copy.brand}
+                </a>
                 <label className="flex items-center gap-2 font-semibold">
                     {copy.language}
                     <select
@@ -105,10 +107,16 @@ function App() {
                 <h1 className="text-3xl font-black">{ms ? 'Permainan luar talian' : 'Offline game library'}</h1>
                 <p role="status" data-testid="offline-status" className="mt-3 font-bold text-[#196f62]">
                     {state === 'ready'
-                        ? ms ? 'Sedia dimainkan luar talian' : 'Ready offline'
+                        ? ms
+                            ? 'Sedia dimainkan luar talian'
+                            : 'Ready offline'
                         : state === 'failed'
-                          ? ms ? 'Penyediaan tidak berjaya' : 'Offline preparation failed'
-                          : ms ? 'Menyediakan permainan…' : 'Preparing offline games…'}
+                          ? ms
+                              ? 'Penyediaan tidak berjaya'
+                              : 'Offline preparation failed'
+                          : ms
+                            ? 'Menyediakan permainan…'
+                            : 'Preparing offline games…'}
                 </p>
                 <p className="my-4 text-[#51645e]">
                     {ms
@@ -122,7 +130,11 @@ function App() {
                 )}
                 {selected ? (
                     <>
-                        <button type="button" onClick={() => setSelected(undefined)} className="mb-5 font-bold text-[#196f62]">
+                        <button
+                            type="button"
+                            onClick={() => setSelected(undefined)}
+                            className="mb-5 font-bold text-[#196f62]"
+                        >
                             ← {copy.home}
                         </button>
                         <h2 className="mb-4 text-2xl font-black">{selected.translations[locale].title}</h2>
@@ -139,7 +151,11 @@ function App() {
                                 className="rounded-2xl border border-[#e5ddcd] bg-white p-5 text-left"
                             >
                                 <span className="block text-xl font-black">{game.translations[locale].title}</span>
-                                <span className="mt-2 block text-sm">{browserModes(game).map((mode) => modeLabel(mode, locale)).join(' · ')}</span>
+                                <span className="mt-2 block text-sm">
+                                    {browserModes(game)
+                                        .map((mode) => modeLabel(mode, locale))
+                                        .join(' · ')}
+                                </span>
                             </button>
                         ))}
                     </div>

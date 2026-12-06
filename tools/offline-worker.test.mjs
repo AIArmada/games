@@ -11,7 +11,10 @@ const digest = createHash('sha256').update(body).digest('hex');
 
 function harness(contents = body) {
     const listeners = new Map();
-    const store = new Map([['unrelated', new Map()], ['playroom-offline-old', new Map()]]);
+    const store = new Map([
+        ['unrelated', new Map()],
+        ['playroom-offline-old', new Map()],
+    ]);
     const caches = {
         async open(name) {
             if (!store.has(name)) store.set(name, new Map());
@@ -25,7 +28,11 @@ function harness(contents = body) {
     runInNewContext(offlineWorker([[path, digest]], 'test'), {
         self: {
             location: { origin },
-            clients: { claim: async () => { claimed = true; } },
+            clients: {
+                claim: async () => {
+                    claimed = true;
+                },
+            },
             addEventListener: (name, handler) => listeners.set(name, handler),
         },
         caches,
@@ -41,18 +48,23 @@ function harness(contents = body) {
         Response,
     });
     function dispatch(name, request) {
+        /** @type {Promise<Response | void> | undefined} */
         let result;
         listeners.get(name)({
             request,
-            waitUntil: (promise) => { result = promise; },
-            respondWith: (promise) => { result = promise; },
+            waitUntil: (promise) => {
+                result = promise;
+            },
+            respondWith: (promise) => {
+                result = promise;
+            },
         });
-        return result;
+        return /** @type {Promise<Response> | undefined} */ (result);
     }
     return { store, dispatch, claimed: () => claimed };
 }
 
-test('verified installation activates and serves only allowlisted public assets', async () => {
+await test('verified installation activates and serves only allowlisted public assets', async () => {
     const app = harness();
     await app.dispatch('install');
     await app.dispatch('activate');
@@ -68,7 +80,7 @@ test('verified installation activates and serves only allowlisted public assets'
     assert.equal(app.dispatch('fetch', request('https://other.test' + path)), undefined);
 });
 
-test('corrupt asset rejects installation without removing existing caches', async () => {
+await test('corrupt asset rejects installation without removing existing caches', async () => {
     const app = harness('corrupted content');
     await assert.rejects(app.dispatch('install'), /integrity failed/);
     assert.deepEqual([...app.store.keys()], ['unrelated', 'playroom-offline-old']);
