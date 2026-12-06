@@ -22,11 +22,11 @@ where
     D: serde::Deserializer<'de>,
 {
     let players = Vec::<Participant>::deserialize(deserializer)?;
-    let roster: Vec<_> = players.iter().map(|player| (player.id.clone(), player.number)).collect();
-    if players.is_empty()
-        || !valid_roster(&roster)
-        || !players.windows(2).all(|pair| pair[0].number < pair[1].number)
-    {
+    let roster: Vec<_> = players
+        .iter()
+        .map(|player| (player.id.clone(), player.number))
+        .collect();
+    if players.is_empty() || !valid_roster(&roster) || !players.windows(2).all(|pair| pair[0].number < pair[1].number) {
         return Err(serde::de::Error::custom("invalid turn roster"));
     }
     Ok(players)
@@ -115,7 +115,11 @@ mod tests {
         assert!(restored.advance("a", 4));
         assert_eq!(restored.current_number(), 4);
         assert_eq!(
-            restored.scores(3).iter().map(|score| score.sequence).collect::<Vec<_>>(),
+            restored
+                .scores(3)
+                .iter()
+                .map(|score| score.sequence)
+                .collect::<Vec<_>>(),
             [4, 2, 3]
         );
         assert!(stored.get("next").is_none());
