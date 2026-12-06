@@ -111,7 +111,7 @@ impl PartyRound {
     }
 }
 
-fn valid_roster(players: &[(String, u32)]) -> bool {
+pub(super) fn valid_roster(players: &[(String, u32)]) -> bool {
     players.iter().enumerate().all(|(index, (id, number))| {
         !id.is_empty()
             && (1..=8).contains(number)

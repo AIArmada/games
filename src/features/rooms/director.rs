@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::rounds::{CompletedOutcome, CompletedParticipant, PartyRound, RoundView, team_participants};
+use super::rounds::{CompletedOutcome, CompletedParticipant, PartyRound, RoundView, team_participants, valid_roster};
 use crate::features::catalog::Relationship;
 
 pub(super) const MIN_ROUNDS: usize = 2;
@@ -40,13 +40,39 @@ pub enum Session {
     Playlist(Playlist),
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 pub struct Playlist {
     rounds: Vec<ScheduledRound>,
     roster: Vec<(String, u32)>,
-    #[serde(deserialize_with = "Option::deserialize")]
     cancelled_at: Option<i64>,
+}
+
+impl<'de> Deserialize<'de> for Playlist {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Stored {
+            rounds: Vec<ScheduledRound>,
+            roster: Vec<(String, u32)>,
+            #[serde(deserialize_with = "Option::deserialize")]
+            cancelled_at: Option<i64>,
+        }
+
+        let Stored {
+            rounds,
+            roster,
+            cancelled_at,
+        } = Stored::deserialize(deserializer)?;
+        let playlist = Self {
+            rounds,
+            roster,
+            cancelled_at,
+        };
+        if !playlist.valid() {
+            return Err(serde::de::Error::custom("invalid playlist schedule or roster"));
+        }
+        Ok(playlist)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,6 +153,65 @@ impl Session {
 }
 
 impl Playlist {
+    fn valid(&self) -> bool {
+        if !(MIN_ROUNDS..=MAX_ROUNDS).contains(&self.rounds.len())
+            || self.roster.is_empty()
+            || self.roster.len() > 8
+            || !valid_roster(&self.roster)
+        {
+            return false;
+        }
+        let first = &self.rounds[0];
+        let last = &self.rounds[self.rounds.len() - 1];
+        if !last
+            .ends_at
+            .checked_sub(first.starts_at)
+            .is_some_and(|duration| (1..=300_000).contains(&duration))
+            || self
+                .cancelled_at
+                .is_some_and(|at| at < first.starts_at || at >= last.ends_at)
+        {
+            return false;
+        }
+        let relationship = PartyRound::relationship(first.round.game());
+        let eligible = PartyRound::eligible(self.roster.len());
+        let intermission = self.rounds[1].starts_at.checked_sub(first.ends_at);
+        if !matches!(intermission, Some(5_000 | 10_000 | 15_000)) {
+            return false;
+        }
+        let mut roster = self.roster.clone();
+        roster.sort_by_key(|(_, number)| *number);
+        let mut ids = std::collections::HashSet::new();
+        let mut games = std::collections::HashSet::new();
+        for (index, scheduled) in self.rounds.iter().enumerate() {
+            let game = scheduled.round.game();
+            if !eligible.contains(&game)
+                || PartyRound::relationship(game) != relationship
+                || scheduled.ends_at.checked_sub(scheduled.starts_at) != PartyRound::duration(game)
+                || (index > 0
+                    && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at) != intermission)
+            {
+                return false;
+            }
+            games.insert(game);
+            let view = scheduled.round.view(i64::MAX, None);
+            if view.ends_at != scheduled.ends_at
+                || view.starts_at < scheduled.starts_at
+                || view.starts_at >= view.ends_at
+                || view.id.is_empty()
+                || !ids.insert(view.id)
+            {
+                return false;
+            }
+            let mut participants: Vec<_> = view.scores.into_iter().map(|score| (score.id, score.number)).collect();
+            participants.sort_by_key(|(_, number)| *number);
+            if participants != roster {
+                return false;
+            }
+        }
+        games.len() <= MAX_SELECTED_GAMES
+    }
+
     pub fn new(
         options: &PlaylistOptions,
         id: String,
@@ -190,11 +275,12 @@ impl Playlist {
         if rounds.len() < MIN_ROUNDS {
             return None;
         }
-        Some(Self {
+        let playlist = Self {
             rounds,
             roster,
             cancelled_at: None,
-        })
+        };
+        playlist.valid().then_some(playlist)
     }
 
     fn end(&self) -> i64 {
@@ -207,7 +293,7 @@ impl Playlist {
     }
 
     pub fn cancel(&mut self, now: i64) -> bool {
-        if !self.active(now) {
+        if !self.active(now) || now < self.rounds[0].starts_at {
             return false;
         }
         self.cancelled_at = Some(now);
@@ -417,9 +503,30 @@ mod tests {
         missing.as_object_mut().unwrap().remove("cancelled_at");
         assert!(serde_json::from_value::<Playlist>(missing).is_err());
 
-        let mut round = canonical;
+        let mut round = canonical.clone();
         round["rounds"][0]["obsolete"] = serde_json::json!(true);
         assert!(serde_json::from_value::<Playlist>(round).is_err());
+
+        for (pointer, value) in [
+            ("/rounds", serde_json::json!([])),
+            ("/roster", serde_json::json!([["a", 1], ["a", 2]])),
+            ("/roster", serde_json::json!([["a", 1], ["other", 2]])),
+            ("/rounds/0/ends_at", serde_json::json!(13_001)),
+            ("/rounds/1/starts_at", serde_json::json!(12_000)),
+            ("/rounds/0/round/state/ends_at", serde_json::json!(13_001)),
+            ("/rounds/1/round/state/id", serde_json::json!("p-0")),
+            ("/cancelled_at", serde_json::json!(-1)),
+            ("/cancelled_at", serde_json::json!(45_000)),
+        ] {
+            let mut invalid = canonical.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(serde_json::from_value::<Playlist>(invalid).is_err(), "{pointer}");
+        }
+
+        let group = Playlist::build("p".into(), 18_000, 100_000, roster(), 1, &["circuit-relay"], 5_000).unwrap();
+        let mut mixed = canonical;
+        mixed["rounds"][1] = serde_json::to_value(&group.rounds[0]).unwrap();
+        assert!(serde_json::from_value::<Playlist>(mixed).is_err());
     }
 
     #[test]
