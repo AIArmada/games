@@ -172,11 +172,11 @@ jobs:
                           exit 1
                       fi
                   done
-                  node --test tools/release-preflight.test.mjs
+                  node --test tools/release-preflight.test.mjs tools/lan-network.test.mjs
                   node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
                   node tools/runtime-realtime-smoke.mjs
                   node tools/room-shared-smoke.mjs
-                  node tools/browser-smoke.mjs
+                  BROWSER_LAN_SOCKET_ORIGIN=ws://127.0.0.1:8080 node tools/browser-smoke.mjs
                   kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
                   wait "$server" "$peer" "$reverb" 2>/dev/null || true
                   trap - EXIT

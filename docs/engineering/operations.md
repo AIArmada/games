@@ -70,3 +70,19 @@ The integration fixture is not a release cartridge. The preflight rejects its ma
 Explicit staging browser qualification (creates and closes one temporary private room; approved isolated staging only): `BROWSER_BASE_URL=https://<approved-staging-host> BROWSER_APPROVED_STAGING=https://<approved-staging-host> PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node tools/browser-smoke.mjs fast-tap`. The remote harness refuses non-HTTPS, mismatched approval and unscoped runs before browser launch. It uses normal certificate verification, checks actual host and guest `__Host-party-` cookies (Secure, HttpOnly, SameSite=Strict, Path=/, no Domain), inaccessible JavaScript secrets, actual WSS, private room approval, reconnect, scoring and revocation. It attempts cleanup even on assertion failure; the room TTL remains the final safety bound. Do not use against production or an unapproved host. Local CI exercises the same helper with HTTP/WS, so HTTPS/WSS must still be verified on staging. No credentials in the report.
 
 Private round serialization includes the game manifest version in its generated discriminant. Drain existing rooms before this format cutover or deploying a changed party cartridge version; incompatible tags fail deserialization rather than execute under new rules. This is a version identity check, not a byte-level rules fingerprint. Increment the manifest version on rules changes. Browser snapshots do not expose the private tag.
+
+## Private LAN qualification
+
+A local host runs the existing locked Laravel Rust application, PostgreSQL, Redis and Reverb with all assets built beforehand. Use an isolated private network, no Internet dependency, local PostgreSQL/Redis addresses, local queue/session/cache settings, no external telemetry or provider credentials, a private IPv4 address with a trusted HTTPS certificate covering that IP, and WSS on that same host. Do not expose Redis, PostgreSQL, backend Reverb publishing or debug services to guests; use an explicitly configured TLS reverse proxy and trusted proxy configuration. Set APP_ENV=production and APP_DEBUG=false, APP_URL to the client-reachable HTTPS origin, BROWSER_REVERB_HOST/PORT/SCHEME and BROWSER_REVERB_APP_KEY to the corresponding public endpoint. Only the web and websocket listener need be reachable. Never bypass certificate verification or use HTTP for physical LAN testing. Verify the host firewall and network isolation separately; browser policy alone is not a firewall.
+
+From an approved host, use the existing private-room browser journey with a strict network allowlist:
+
+```sh
+BROWSER_BASE_URL=https://192.168.1.20:8443 \\
+BROWSER_APPROVED_LAN=https://192.168.1.20:8443 \\
+BROWSER_LAN_SOCKET_ORIGIN=wss://192.168.1.20:9443 \\
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs \\
+node tools/browser-smoke.mjs fast-tap
+```
+
+Replace the example addresses with the actual private host. The harness rejects public addresses, different application/socket hosts, credentials in URLs, insecure physical LAN origins and unapproved targets. It blocks external HTTP and websocket traffic in its primary gameplay contexts and asserts no rejected requests. CI uses explicit loopback HTTP/WS with the same guard. Scan the actual room QR on separate physical devices with WAN disconnected; verify approval, input, read-only screen, reload, revocation and round version isolation. Physical network isolation, certificate provisioning, packaged host distribution and discovery beyond QR/address are still open GP-01c gates. No cloud calls or LAN security claims follow from the loopback test alone.

@@ -10,6 +10,7 @@ import { verifyHeldInput } from './held-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
+import { guardLanContext, lanOrigins } from './lan-network.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -17,9 +18,16 @@ const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 
 const requested = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const target = new URL(requested);
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
-const base = releaseOrigin(requested, local);
+const lan = process.env.BROWSER_LAN_SOCKET_ORIGIN
+    ? lanOrigins(requested, process.env.BROWSER_LAN_SOCKET_ORIGIN, local)
+    : null;
+const base = lan ? lan.app : releaseOrigin(requested, local);
 const secure = target.protocol === 'https:';
-if (!local) {
+if (lan && !local) {
+    assert.equal(process.env.BROWSER_APPROVED_LAN, base, 'Explicit LAN origin approval is required');
+    assert.equal(process.argv[2], 'fast-tap', 'Physical LAN qualification is limited to Fast Tap');
+}
+if (!local && !lan) {
     assert.equal(process.env.BROWSER_APPROVED_STAGING, base, 'Explicit staging origin approval is required');
     assert.equal(process.argv[2], 'fast-tap', 'Remote qualification is limited to the scoped Fast Tap journey');
 }
@@ -30,7 +38,13 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const violations = [];
+async function newContext(options) {
+    const context = await browser.newContext(lan ? { ...options, serviceWorkers: 'block' } : options);
+    if (lan) await guardLanContext(context, lan, violations);
+    return context;
+}
+const context = await newContext({ viewport: { width: 1280, height: 900 } });
 await installLifecycleProbe(context);
 const page = await context.newPage();
 const errors = [];
@@ -130,7 +144,7 @@ try {
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
         ]) {
-            const localizedContext = await browser.newContext({ locale });
+            const localizedContext = await newContext({ locale });
             try {
                 const localized = await localizedContext.newPage();
                 localized.on('pageerror', (error) => errors.push(error.message));
@@ -218,7 +232,7 @@ try {
         await page.reload();
         await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
         await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
-        const guestContext = await browser.newContext({
+        const guestContext = await newContext({
             viewport: { width: 390, height: 844 },
             isMobile: true,
             hasTouch: true,
@@ -288,7 +302,7 @@ try {
             headers: { 'X-Party-Admission': guestChannel, Accept: 'application/json' },
         });
         assert.equal(unauthorized.status(), 404);
-        const displayContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+        const displayContext = await newContext({ viewport: { width: 1920, height: 1080 } });
         const display = await displayContext.newPage();
         display.on('pageerror', (error) => errors.push(error.message));
         await display.goto(invite);
@@ -328,7 +342,7 @@ try {
                 await new Promise((resolve) => setTimeout(resolve, 61000));
             }
             while (guests.length < minimum) {
-                const extraContext = await browser.newContext({
+                const extraContext = await newContext({
                     viewport: { width: 390, height: 844 },
                     isMobile: true,
                     hasTouch: true,
@@ -553,6 +567,8 @@ try {
         await guestContext.close();
     }
     assert.deepEqual(errors, []);
+    assert.deepEqual(violations, [], 'Browser requested an endpoint outside the LAN allowlist');
+    if (lan) console.log('LAN browser traffic was restricted to the approved HTTP and WebSocket origins');
     console.log('Discovered browser journeys passed');
 } catch (error) {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
