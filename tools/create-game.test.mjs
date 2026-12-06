@@ -61,6 +61,9 @@ await test('rejects invalid slugs, missing source and inconsistent party declara
     options.spec.manifest.modes = ['solo', 'party'];
     writeFileSync(specPath, JSON.stringify(options.spec));
     assert.throws(() => createCartridge(options), /Party entrypoint/);
+    options.spec.manifest.modes = ['solo', 'local-duel'];
+    writeFileSync(specPath, JSON.stringify(options.spec));
+    assert.throws(() => createCartridge(options), /Local duel entrypoint/);
     options.spec.manifest.modes = ['solo'];
     writeFileSync(specPath, JSON.stringify(options.spec));
     rmSync(join(options.source, 'browser.test.mjs'));

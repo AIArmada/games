@@ -13,7 +13,12 @@ export function verifyNativeCoverage(output, games) {
     for (const game of games) {
         const module = 'game_' + game.id.replaceAll('-', '_') + '::';
         for (const mode of game.modes) {
-            const prefix = mode === 'party' ? 'features::rooms::rounds::' + module : module;
+            const prefix =
+                mode === 'party'
+                    ? 'features::rooms::rounds::' + module
+                    : mode === 'local-duel'
+                      ? module + 'tests::local_duel_'
+                      : module;
             if (!passed.some((name) => name.startsWith(prefix))) {
                 throw new Error('No passing native tests for ' + game.id + ' (' + mode + ')');
             }

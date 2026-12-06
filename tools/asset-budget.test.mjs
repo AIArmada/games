@@ -34,3 +34,13 @@ await test('fails on eager cartridge code, eager WASM, missing entries and exces
     assert.throws(() => measureAssets(missing, games, read), /Missing production manifest entry/);
     assert.throws(() => measureAssets(fixture(), games, read, 1), /budget exceeded/);
 });
+
+await test('local duel has its own lazy entrypoint and includes the shared WASM', () => {
+    const manifest = fixture();
+    manifest['games/sample/Local.tsx'] = { file: 'local.js', imports: ['shared'] };
+    const local = [{ id: 'sample', modes: ['local-duel'] }];
+    const report = measureAssets(manifest, local, read);
+    assert.equal(report.modes[0].incremental.rawBytes, Buffer.byteLength('local.jsrules.wasm'));
+    delete manifest['games/sample/Local.tsx'];
+    assert.throws(() => measureAssets(manifest, local, read), /Missing production manifest entry/);
+});

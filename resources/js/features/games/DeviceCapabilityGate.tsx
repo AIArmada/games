@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { GameManifest, Locale } from './contracts';
+import type { GameManifest, GameMode, Locale } from './contracts';
 import { messages } from './localization';
 
 type Requirement = 'wasm' | 'webgl2';
 
-function unsupported(game: GameManifest, mode: 'solo' | 'party'): Requirement | null {
-    if (mode === 'solo' && game.runtime === 'rust-wasm') {
+function unsupported(game: GameManifest, mode: GameMode): Requirement | null {
+    if (mode !== 'party' && game.runtime === 'rust-wasm') {
         try {
             if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))) return 'wasm';
         } catch {
@@ -36,7 +36,7 @@ export default function DeviceCapabilityGate({
     children,
 }: {
     game: GameManifest;
-    mode: 'solo' | 'party';
+    mode: GameMode;
     locale: Locale;
     children: ReactNode;
 }) {

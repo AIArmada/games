@@ -12,6 +12,7 @@ await test('allows own browser files, dependencies and the public platform contr
             import type { GameProps } from '../../resources/js/features/games/contracts';
             import { loadWasm } from '@/features/games/loadWasm';
             import { createHeldInput } from '@/features/games/held-input';
+            import { useLocalInput } from '@/features/games/local-input';
             import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
             import questions from './questions.json';
             import url from './rules.wasm?url';
@@ -53,6 +54,14 @@ await test('only approved platform adapters may discover public cartridge entryp
         violations('resources/js/features/rooms/cartridges.ts', "import.meta.glob('../../../../games/*/Party.tsx');"),
         [],
     );
+    assert.deepEqual(
+        violations(
+            'resources/js/features/games/local-cartridges.ts',
+            "import.meta.glob('../../../../games/*/Local.tsx');",
+        ),
+        [],
+    );
+    assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/Local.tsx');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/*.json');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../**/*.json');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../game?/*/*.json');").length, 1);
