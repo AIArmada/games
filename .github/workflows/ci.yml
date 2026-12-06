@@ -199,6 +199,7 @@ jobs:
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
                   node tools/release-preflight.mjs "$APP_URL" --local
+                  node tools/offline-smoke.mjs
                   test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
 
             - name: Remove temporary party-only verification cartridge
