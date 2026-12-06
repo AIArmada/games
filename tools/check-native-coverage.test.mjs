@@ -30,3 +30,14 @@ await test('local duel requires a passing mode-specific native test', () => {
         verifyNativeCoverage(log + '\n' + 'test game_sample_game::tests::local_duel_isolation ... ok', local),
     );
 });
+
+await test('pass-and-play requires its own native tests rather than local duel or solo coverage', () => {
+    const local = [{ id: 'sample-game', modes: ['solo', 'local-turns'] }];
+    assert.throws(
+        () => verifyNativeCoverage(log + '\n' + 'test game_sample_game::tests::local_duel_isolation ... ok', local),
+        /local-turns/,
+    );
+    assert.doesNotThrow(() =>
+        verifyNativeCoverage(log + '\n' + 'test game_sample_game::tests::local_turns_handover ... ok', local),
+    );
+});
