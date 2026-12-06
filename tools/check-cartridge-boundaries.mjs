@@ -154,7 +154,7 @@ function* browserSources(directory) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const errors = [];
-    for (const directory of ['games', 'resources/js']) {
+    for (const directory of ['games', 'resources/js', 'tools/offline']) {
         for (const path of browserSources(directory)) {
             errors.push(...violations(path, readFileSync(path, 'utf8')));
         }

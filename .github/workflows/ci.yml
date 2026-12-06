@@ -277,6 +277,9 @@ jobs:
             - name: Verify cartridge import ownership
               run: npm run games:boundaries
 
+            - name: Verify offline cache isolation and integrity
+              run: node --test tools/offline-worker.test.mjs
+
             - name: Verify cartridge factory
               run: npm run games:factory:test
 

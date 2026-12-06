@@ -13,7 +13,7 @@ page.on('pageerror', (error) => errors.push(error.message));
 try {
     const response = await page.goto(origin + '/offline/index.html');
     assert.ok(response?.ok());
-    await page.getByTestId('offline-status').getByText('Ready offline', { exact: true }).waitFor({ timeout: 120_000 });
+    await page.getByText('Ready offline', { exact: true }).waitFor({ timeout: 120_000 });
     const cached = await page.evaluate(async () => {
         const names = (await caches.keys()).filter((name) => name.startsWith('playroom-offline-'));
         const urls = await Promise.all(names.map(async (name) => (await (await caches.open(name)).keys()).map((request) => request.url)));
@@ -35,8 +35,13 @@ try {
     await page.getByTestId('offline-game-fast-tap').click();
     await page.getByRole('button', { name: 'Two players on this device' }).click();
     await page.getByRole('button', { name: 'Start duel', exact: true }).click();
-    await page.keyboard.press('a');
-    await page.keyboard.press('l');
+    await page.keyboard.press('KeyA');
+    await page.keyboard.press('KeyL');
+    await page.waitForTimeout(50);
+    await page.getByRole('button', { name: 'Player 1', exact: true }).click();
+    assert.equal(await page.getByTestId('local-score-0').textContent(), '2');
+    assert.equal(await page.getByTestId('local-score-1').textContent(), '1');
+    await page.getByRole('status').filter({ hasText: 'Player 1 wins!' }).waitFor({ timeout: 15_000 });
     await mkdir('browser-artifacts', { recursive: true });
     await page.screenshot({ path: resolve('browser-artifacts/offline-duel.png') });
     assert.deepEqual(errors, []);

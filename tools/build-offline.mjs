@@ -41,6 +41,12 @@ const modules = Object.assign(
         output.filter((file) => file.type === 'chunk').map((file) => file.modules),
     ),
 );
+for (const module of Object.keys(modules)) {
+    const path = module.replaceAll('\\', '/').split('?')[0];
+    if (/\/resources\/js\/features\/rooms\//.test(path) || /\/games\/[^/]+\/(?:Party\.tsx|server\/|party-[^/]+)$/.test(path)) {
+        throw new Error('Private room module in offline library: ' + path);
+    }
+}
 await writeFile(resolve(directory, 'notices.txt'), await thirdPartyNotices(root, modules));
 await writeFile(
     resolve(directory, 'icon.svg'),
