@@ -68,7 +68,7 @@ export default function Local({ locale }: GameProps) {
     const tap = useCallback((player: LocalPlayer) => {
         if (!active.current || !engines.current) return;
         const score = engines.current[player].tap(Math.floor(performance.now() - started.current));
-        setScores((previous) => player === 0 ? [score, previous[1]] : [previous[0], score]);
+        setScores((previous) => (player === 0 ? [score, previous[1]] : [previous[0], score]));
     }, []);
     useLocalInput(phase === 'playing', tap);
 
@@ -110,7 +110,9 @@ export default function Local({ locale }: GameProps) {
                 {([0, 1] as const).map((player) => (
                     <div key={player} className="grid gap-3 rounded-2xl bg-white/10 p-3">
                         <p className="font-bold">{text.player} {player + 1}</p>
-                        <p data-testid={'local-score-' + player} className="text-4xl font-black tabular-nums">{scores[player]}</p>
+                        <p data-testid={'local-score-' + player} className="text-4xl font-black tabular-nums">
+                            {scores[player]}
+                        </p>
                         <button
                             type="button"
                             disabled={phase !== 'playing'}
@@ -130,12 +132,22 @@ export default function Local({ locale }: GameProps) {
             {phase === 'error' && (
                 <>
                     <p role="alert">{text.failed}</p>
-                    <button type="button" onClick={() => { setPhase('loading'); setAttempt((value) => value + 1); }}>{text.retry}</button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setPhase('loading');
+                            setAttempt((value) => value + 1);
+                        }}
+                    >
+                        {text.retry}
+                    </button>
                 </>
             )}
             {phase === 'finished' && (
                 <p role="status" className="text-2xl font-black">
-                    {scores[0] === scores[1] ? text.tie : text.player + ' ' + (scores[0] > scores[1] ? 1 : 2) + ' ' + text.wins}
+                    {scores[0] === scores[1]
+                        ? text.tie
+                        : text.player + ' ' + (scores[0] > scores[1] ? 1 : 2) + ' ' + text.wins}
                 </p>
             )}
             {(phase === 'ready' || phase === 'finished') && (

@@ -12,7 +12,10 @@ export default function Play({ game }: { game: GameManifest }) {
     const [locale, setLocale] = useLocale();
     const copy = messages[locale];
     const translation = game.translations[locale];
-    const [selection, setSelection] = useState<{ id: string; mode: 'solo' | 'local-duel' }>({ id: game.id, mode: 'solo' });
+    const [selection, setSelection] = useState<{ id: string; mode: 'solo' | 'local-duel' }>({
+        id: game.id,
+        mode: 'solo',
+    });
     const local = game.modes.includes('local-duel');
     const mode = local && selection.id === game.id ? selection.mode : 'solo';
     const Cartridge = mode === 'local-duel' ? findLocalCartridge(game.id) : findCartridge(game.id);

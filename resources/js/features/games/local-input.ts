@@ -8,7 +8,12 @@ export function useLocalInput(active: boolean, onInput: (player: LocalPlayer) =>
         function keydown(event: KeyboardEvent) {
             if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
             const target = event.target;
-            if (target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'))) return;
+            if (
+                target instanceof HTMLElement &&
+                (target.isContentEditable || target.matches('input, textarea, select'))
+            ) {
+                return;
+            }
             const player = event.code === 'KeyA' ? 0 : event.code === 'KeyL' ? 1 : null;
             if (player === null) return;
             event.preventDefault();

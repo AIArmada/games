@@ -22,3 +22,11 @@ await test('requires actual passing native tests for every declared mode', () =>
     );
     assert.throws(() => verifyNativeCoverage('test result: ok. 0 passed', games), /No passing native tests/);
 });
+
+await test('local duel requires a passing mode-specific native test', () => {
+    const local = [{ id: 'sample-game', modes: ['solo', 'local-duel'] }];
+    assert.throws(() => verifyNativeCoverage(log, local), /local-duel/);
+    assert.doesNotThrow(() =>
+        verifyNativeCoverage(log + '\n' + 'test game_sample_game::tests::local_duel_isolation ... ok', local),
+    );
+});

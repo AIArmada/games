@@ -38,7 +38,12 @@ export default function Index({ games }: { games: GameManifest[] }) {
                             <div className="p-5">
                                 <p className="text-sm font-bold text-[#196f62]">
                                     {translation.category}
-                                    {' · ' + game.modes.map((mode) => mode === 'solo' ? copy.solo : mode === 'local-duel' ? copy.localDuel : copy.party).join(' · ')}
+                                    {' · ' +
+                                        game.modes
+                                            .map((mode) =>
+                                                mode === 'solo' ? copy.solo : mode === 'local-duel' ? copy.localDuel : copy.party,
+                                            )
+                                            .join(' · ')}
                                 </p>
                                 <h3 className="mt-2 text-2xl font-black">{translation.title}</h3>
                                 <p className="mt-2 text-[#51645e]">{translation.description}</p>
