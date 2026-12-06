@@ -50,3 +50,24 @@ export function createHeldInput<Action extends string>(bindings: Readonly<Partia
         },
     };
 }
+
+export function createSplitInput<Action extends string>(
+    bindings: readonly [Readonly<Partial<Record<string, Action>>>, Readonly<Partial<Record<string, Action>>>],
+) {
+    const players = [createHeldInput(bindings[0]), createHeldInput(bindings[1])] as const;
+    return {
+        players,
+        clear() {
+            for (const player of players) player.clear();
+        },
+        keyDown(event: KeyboardEvent, enabled: boolean) {
+            for (const player of players) player.keyDown(event, enabled);
+        },
+        keyUp(event: KeyboardEvent) {
+            for (const player of players) player.keyUp(event);
+        },
+        blur(event: FocusEvent) {
+            for (const player of players) player.blur(event);
+        },
+    };
+}

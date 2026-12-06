@@ -14,6 +14,7 @@ export const messages = {
         solo: 'Solo',
         localDuel: 'Two players on this device',
         localTurns: 'Pass and play',
+        localSplit: 'Split-screen',
         playMode: 'Play mode',
         play: 'Play now',
         loading: 'Loading game…',
@@ -39,6 +40,7 @@ export const messages = {
         solo: 'Solo',
         localDuel: 'Dua pemain pada peranti ini',
         localTurns: 'Main bergilir',
+        localSplit: 'Skrin berbelah',
         playMode: 'Mod permainan',
         play: 'Main sekarang',
         loading: 'Memuatkan permainan…',
@@ -94,6 +96,7 @@ export function modeLabel(mode: GameMode, locale: Locale): string {
         party: copy.party,
         'local-duel': copy.localDuel,
         'local-turns': copy.localTurns,
+        'local-split': copy.localSplit,
     };
     return labels[mode];
 }

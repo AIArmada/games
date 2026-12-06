@@ -1,7 +1,7 @@
 export const modeIds = (game) => Object.keys(game.modes);
 export const hasBrowser = (game) => modeIds(game).some((mode) => mode !== 'party');
 
-const kinds = ['solo', 'party', 'local-duel', 'local-turns'];
+const kinds = ['solo', 'party', 'local-duel', 'local-turns', 'local-split'];
 const fields = [
     'minPlayers',
     'maxPlayers',
@@ -74,9 +74,10 @@ export function validateModes(game) {
             cap.runtime !== (browser ? 'rust-wasm' : 'rust-server') ||
             !['dom', 'three'].includes(cap.renderer) ||
             cap.topology !== (browser ? 'device' : 'server-room') ||
-            cap.display !== (solo ? 'personal' : browser ? 'shared' : 'shared-and-personal') ||
+            cap.display !==
+                (solo ? 'personal' : mode === 'local-split' ? 'split' : browser ? 'shared' : 'shared-and-personal') ||
             !['turn-based', 'realtime', 'timed-round'].includes(cap.timing) ||
-            (mode === 'local-duel' && cap.timing !== 'realtime') ||
+            (['local-duel', 'local-split'].includes(mode) && cap.timing !== 'realtime') ||
             (mode === 'local-turns' && cap.timing !== 'turn-based') ||
             cap.relationship !== (solo ? 'solo' : 'competitive') ||
             cap.authority !== (browser ? 'local' : 'server') ||

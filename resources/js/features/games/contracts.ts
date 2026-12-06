@@ -1,6 +1,6 @@
 export type Locale = 'en' | 'ms';
 
-export type LocalMode = 'local-duel' | 'local-turns';
+export type LocalMode = 'local-duel' | 'local-turns' | 'local-split';
 export type GameMode = 'solo' | 'party' | LocalMode;
 
 export interface ModeCapability {
@@ -10,7 +10,7 @@ export interface ModeCapability {
     renderer: 'dom' | 'three';
     inputs: ('pointer' | 'keyboard' | 'touch' | 'gamepad')[];
     topology: 'device' | 'server-room';
-    display: 'personal' | 'shared' | 'shared-and-personal';
+    display: 'personal' | 'shared' | 'shared-and-personal' | 'split';
     timing: 'turn-based' | 'realtime' | 'timed-round';
     relationship: 'solo' | 'competitive';
     authority: 'local' | 'server';

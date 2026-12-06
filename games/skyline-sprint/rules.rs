@@ -138,6 +138,21 @@ impl Race {
     }
 }
 
+pub fn split_winner(first_distance: f32, first_elapsed: f32, second_distance: f32, second_elapsed: f32) -> u32 {
+    use std::cmp::Ordering;
+
+    let order = if first_distance >= LENGTH && second_distance >= LENGTH {
+        second_elapsed.total_cmp(&first_elapsed)
+    } else {
+        first_distance.total_cmp(&second_distance)
+    };
+    match order {
+        Ordering::Greater => 1,
+        Ordering::Less => 2,
+        Ordering::Equal => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +219,28 @@ mod tests {
         assert!(race.finished());
         assert!(!race.completed());
         assert_eq!(race.elapsed, DURATION);
+    }
+
+    #[test]
+    fn local_split_races_have_independent_controls_and_deterministic_winner() {
+        let mut a = Race::default();
+        let mut b = Race::default();
+        for _ in 0..120 {
+            a.advance(-1.0, false, true, STEP);
+            b.advance(1.0, true, false, STEP);
+        }
+        assert!(a.lateral < -2.0 && b.lateral > 2.0);
+        assert!(a.distance > b.distance);
+        assert!(a.energy < b.energy);
+        for _ in 0..3600 {
+            a.advance(0.0, false, true, STEP);
+            b.advance(0.0, false, false, STEP);
+        }
+        assert!(a.completed() && b.completed());
+        assert_eq!(split_winner(a.distance, a.elapsed, b.distance, b.elapsed), 1);
+        assert_eq!(split_winner(LENGTH, 20.0, LENGTH, 20.0), 0);
+        assert_eq!(split_winner(550.0, DURATION, LENGTH, 30.0), 2);
+        assert_eq!(split_winner(550.0, DURATION, 500.0, DURATION), 1);
     }
 
     #[test]
