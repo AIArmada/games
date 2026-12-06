@@ -135,11 +135,9 @@ async fn display_admission_is_read_only_and_independently_revocable(app: Applica
     let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
     let approval = format!("{path}/members/{id}/approval");
     app.post(&approval).party(&display).await.assert_not_found();
-    app.get(&path)
-        .party(&host)
-        .await
-        .assert_ok()
-        .assert_json_path("pending.0.kind", "display");
+    let pending = app.get(&path).party(&host).await;
+    pending.assert_ok();
+    assert_eq!(pending.json()["pending"][0]["kind"], "display");
     app.post(&approval).party(&host).await.assert_ok();
     app.get(&path)
         .party(&display)
@@ -174,7 +172,7 @@ async fn display_admission_is_read_only_and_independently_revocable(app: Applica
         .party(&display)
         .await
         .assert_ok()
-        .assert_json_path("round.id", &round)
+        .assert_json_path("round.id", round.as_str())
         .assert_json_count_at("round.scores", 1);
     app.delete(format!("{path}/members/{id}")).party(&host).await.assert_ok();
     app.get(&path).party(&display).await.assert_not_found();

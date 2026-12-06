@@ -490,7 +490,9 @@ impl Room {
                         now,
                         match role {
                             Role::Host => None,
-                            Role::Member(index) => self.members[index].number().map(|_| self.members[index].id.as_str()),
+                            Role::Member(index) => self.members[index]
+                                .number()
+                                .map(|_| self.members[index].id.as_str()),
                         },
                     )
                 })
@@ -548,6 +550,39 @@ mod tests {
         room.remove("screen").unwrap();
         assert!(room.role(&token('d'), 3_000).is_none());
         assert!(room.role(&token('p'), 3_000).is_some());
+    }
+
+    #[test]
+    fn display_capacity_is_separate_and_pending_budget_is_shared() {
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 100);
+        for index in 0..MAX_PENDING {
+            room.join(
+                index.to_string(),
+                format!("PAIR{index:02}"),
+                &token((b'a' + index as u8) as char),
+                AdmissionKind::Display,
+                0,
+            )
+            .unwrap();
+        }
+        assert!(
+            room.join("player".into(), "PLAYER".into(), &token('p'), AdmissionKind::Player, 0)
+                .is_err()
+        );
+        for index in 0..MAX_DISPLAYS {
+            room.approve(&index.to_string(), 0).unwrap();
+        }
+        assert!(room.approve(&MAX_DISPLAYS.to_string(), 0).is_err());
+        assert_eq!(room.approved_count(AdmissionKind::Display), MAX_DISPLAYS);
+        assert!(
+            room.join("player".into(), "PLAYER".into(), &token('p'), AdmissionKind::Player, 0)
+                .is_ok()
+        );
+        room.approve("player", 0).unwrap();
+        assert_eq!(room.approved_players(), vec![("player".into(), 1)]);
+        room.remove("0").unwrap();
+        room.approve(&MAX_DISPLAYS.to_string(), 0).unwrap();
+        assert_eq!(room.approved_count(AdmissionKind::Display), MAX_DISPLAYS);
     }
 
     #[test]

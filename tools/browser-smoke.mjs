@@ -277,7 +277,7 @@ try {
         const display = await displayContext.newPage();
         display.on('pageerror', (error) => errors.push(error.message));
         await display.goto(invite);
-        await display.getByRole('button', { name: 'Request to join as display' }).click();
+        await display.getByRole('button', { name: 'Pair a display' }).click();
         await display.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         const displayPair = await display.getByTestId('pairing-code').textContent();
         await page.getByText(displayPair, { exact: true }).waitFor();
@@ -299,6 +299,7 @@ try {
         await display.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
         await display.getByRole('button', { name: 'Present on big screen' }).click();
         await display.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        assert.equal(await display.getByTestId('party-presentation').getAttribute('data-presenting'), 'true');
 
         const partyGames = selected
             .filter(({ manifest }) => manifest.modes.includes('party'))

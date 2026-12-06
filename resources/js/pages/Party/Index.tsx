@@ -41,7 +41,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
     const [presentationChannel, setPresentationChannel] = useState<string | null>(null);
     const presentationRef = useRef<HTMLElement>(null);
     const canPresent = room?.role === 'host' || room?.role === 'display';
-    const presenting = canPresent && presentationChannel === room.channel;
+    const presenting = canPresent && presentationChannel === room?.channel;
 
     const exitPresentation = useCallback(() => {
         setPresentationChannel(null);
@@ -487,7 +487,8 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                                                         className={button}
                                                         disabled={
                                                             busy ||
-                                                            (guest.kind === 'player' && Boolean(room.playlist && !room.playlist.finished))
+                                                            (guest.kind === 'player' &&
+                                                                Boolean(room.playlist && !room.playlist.finished))
                                                         }
                                                         onClick={() =>
                                                             void manage('/members/' + guest.id + '/approval', 'POST')
@@ -531,14 +532,25 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                                 <>
                                     <h3 className="text-xl font-black">{copy.roster}</h3>
                                     {!room.players.length && <p>{copy.empty}</p>}
-                                    {room.role === 'host' && room.displays.map((display, index) => (
-                                        <div key={display.id} className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3">
-                                            <span className="font-bold">{copy.displayLabel} {index + 1}</span>
-                                            <button type="button" className={secondary} disabled={busy} onClick={() => void manage('/members/' + display.id, 'DELETE')}>
-                                                {copy.remove}
-                                            </button>
-                                        </div>
-                                    ))}
+                                    {room.role === 'host' &&
+                                        room.displays.map((display, index) => (
+                                            <div
+                                                key={display.id}
+                                                className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                            >
+                                                <span className="font-bold">
+                                                    {copy.displayLabel} {index + 1}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className={secondary}
+                                                    disabled={busy}
+                                                    onClick={() => void manage('/members/' + display.id, 'DELETE')}
+                                                >
+                                                    {copy.remove}
+                                                </button>
+                                            </div>
+                                        ))}
                                     {room.players.map((player) => (
                                         <div
                                             key={player.id}
