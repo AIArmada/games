@@ -90,3 +90,26 @@ await test('rejects alternate import forms and private directory aliases', () =>
         1,
     );
 });
+
+await test('glob options cannot redirect otherwise permitted platform discovery', () => {
+    const importer = 'resources/js/app.tsx';
+    for (const options of [
+        "{ base: '../../games' }",
+        "{ 'base': '../../games' }",
+        "{ ['base']: '../../games' }",
+        '{ ...options }',
+        'options',
+        '{ exhaustive: true }',
+    ]) {
+        const source = "import.meta.glob('./pages/**/*.tsx', " + options + ');';
+        assert.equal(violations(importer, source).length, 1, source);
+    }
+    const adapter = 'resources/js/features/games/thumbnails.ts';
+    assert.deepEqual(
+        violations(
+            adapter,
+            "import.meta.glob('../../../../games/*/thumbnail.svg', { eager: true, import: 'default', query: '?url' });",
+        ),
+        [],
+    );
+});
