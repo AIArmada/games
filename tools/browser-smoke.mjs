@@ -164,12 +164,36 @@ try {
         await qr.waitFor();
         assert.ok((await qr.locator('path').getAttribute('d')).length > 100);
         await page.screenshot({ path: output + '/party-invite-qr.png', fullPage: true });
+        await page.getByRole('button', { name: 'Present on big screen' }).click();
+        const presentation = page.getByTestId('party-presentation');
+        await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await presentation.getByRole('img', { name: 'Scan to request to join' }).waitFor();
+        assert.equal(await presentation.getByLabel('Invite link').count(), 0);
+        assert.equal(await presentation.getByRole('button', { name: 'Close room' }).count(), 0);
+        await page.screenshot({ path: output + '/party-presentation.png' });
         const sameBrowserGuest = await context.newPage();
         await sameBrowserGuest.goto(invite);
         await sameBrowserGuest.getByRole('button', { name: 'Request to join' }).click();
         await sameBrowserGuest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         const sameBrowserPair = await sameBrowserGuest.getByTestId('pairing-code').textContent();
+        await presentation.getByText('A guest is waiting. Exit presentation to review join requests.').waitFor();
+        assert.equal(await presentation.getByText(sameBrowserPair, { exact: true }).count(), 0);
+        await presentation.getByRole('button', { name: 'Exit presentation' }).click();
         await page.getByText(sameBrowserPair, { exact: true }).waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        assert.equal(await presentation.getByTestId('party-code').textContent(), roomCode);
+        await page.evaluate(() =>
+            Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false }),
+        );
+        await presentation.getByRole('button', { name: 'Present on big screen' }).click();
+        await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        assert.equal(await page.getByRole('link', { name: 'Private party', exact: true }).count(), 0);
+        await page.keyboard.press('Escape');
+        await presentation.getByRole('button', { name: 'Present on big screen' }).waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        await page.evaluate(() => Reflect.deleteProperty(document, 'fullscreenEnabled'));
         await sameBrowserGuest.reload();
         await sameBrowserGuest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         await sameBrowserGuest.getByRole('button', { name: 'Leave room' }).click();

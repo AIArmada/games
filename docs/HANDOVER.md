@@ -50,4 +50,8 @@ Version progression gate: [CI 47530678202](https://github.com/AIArmada/games/act
 
 Read-only release preflight verifies native Inertia HTML and JSON representations, Vary, expected component/URL/catalog props, asset version consistency and stale-version reload. Both jobs passed in [CI 47533530031](https://github.com/AIArmada/games/actions/runs/47533530031) at `2d37efe`; merged #68 into `f0341ab7`. No new framework adapter or API.
 
-Developer reload: existing nodemon server/queue processes now watch cartridge Rust/JSON sources and build.rs. CI exercises actual nodemon restarts against temporary source fixtures, not a string-only assertion; browser WASM rebuild remains explicit. Verification pending.
+Developer reload: existing nodemon server/queue processes now watch cartridge Rust/JSON sources and build.rs. CI exercises actual nodemon restarts against temporary source fixtures, not a string-only assertion; browser WASM rebuild remains explicit. Verified in CI 47536132025 at 59ef3749 and merged #69 into 73079086.
+
+Compiled/emitted/served WASM equality verified in CI 47535889685 at 2245bcf4 and merged #70 into 5e3f84ae. Static glob option ownership regression verified in CI 47536605934 at d45abbfe and merged #71 into 26035258.
+
+GP-01 ([issue #75](https://github.com/AIArmada/games/issues/75)): user explicitly approved native gameplay and display capabilities as launch scope. First shared presentation increment adds host-controlled fullscreen/viewport projection using the existing party room, QR, game stage and authoritative connection, with host pairing and admission management hidden. Browser regression covers entry, hidden pairing and management, exit and unchanged room identity. CI pending. Independent read-only display admissions, offline LAN, local multiplayer modes, gamepads, asynchronous and high-frequency transport remain distinct implementation gates; no claim of completion. See product vision and roadmap.
