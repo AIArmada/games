@@ -58,6 +58,10 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 
 Read `create-game` and choose the applicable `design-game`, `develop-2d-game`, `develop-3d-game`, `develop-multiplayer-game`, `create-game-assets`, `test-game`, `optimize-game` and `review-game` skills under `.agents/skills/`. `resume-project` handles resumption. These are repository instructions, not installed external tools. Start from actual reference cartridges and the quick start; do not change shared contracts without coordination.
 
+## Non-negotiable development cutover rule
+
+Until the owner explicitly revokes this rule: **no backward compatibility, no legacy code or paths, no leftovers, and no backfill**. This applies to the entire existing repository and every new change. Change canonical contracts, base migrations, callers, fixtures, tests and documentation together. Delete replaced APIs, obsolete implementations, compatibility aliases, old readers/writers and stale references instead of preserving them. Do not add data conversion, migration or backfill paths to support obsolete pre-release formats. Reject incompatible state and use isolated development resets or an authorized room drain where needed; never destroy live or shared data without explicit authorization. Preserve legitimate supported framework capabilities, current device support, safe error handling and useful negative regression tests; they are not backward compatibility. Review all affected consumers and report unresolved violations before merge.
+
 ## Game platform engineering contract
 
 Read .agents/rules/platform.md and .agents/rules/games.md before game or platform work. The product is a global, family-friendly browser portal launching in Malaysia. Rust is the backbone of server and shared browser logic, not a restriction on rendering or UI technology. Do not replace working technology without measured benefit.

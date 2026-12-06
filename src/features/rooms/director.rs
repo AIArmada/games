@@ -40,13 +40,16 @@ pub enum Session {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Playlist {
     rounds: Vec<ScheduledRound>,
     roster: Vec<(String, u32)>,
+    #[serde(deserialize_with = "Option::deserialize")]
     cancelled_at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ScheduledRound {
     starts_at: i64,
     ends_at: i64,
@@ -268,6 +271,27 @@ mod tests {
 
     fn roster() -> Vec<(String, u32)> {
         vec![("a".into(), 1), ("b".into(), 2)]
+    }
+
+    #[test]
+    fn stored_playlist_rejects_missing_and_obsolete_fields() {
+        let playlist =
+            Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).unwrap();
+        let canonical = serde_json::to_value(playlist).unwrap();
+        let restored: Playlist = serde_json::from_value(canonical.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), canonical);
+
+        let mut extra = canonical.clone();
+        extra["obsolete"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Playlist>(extra).is_err());
+
+        let mut missing = canonical.clone();
+        missing.as_object_mut().unwrap().remove("cancelled_at");
+        assert!(serde_json::from_value::<Playlist>(missing).is_err());
+
+        let mut round = canonical;
+        round["rounds"][0]["obsolete"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Playlist>(round).is_err());
     }
 
     #[test]
