@@ -1109,7 +1109,10 @@ async fn team_playlist_keeps_frozen_membership_and_counts_only_completed_rounds(
             .assert_ok();
         ids.push(id);
     }
-    let started = app.post(format!("{path}/playlist/3/5/signal-sprint")).party(&host).await;
+    let started = app
+        .post(format!("{path}/playlist/3/5/signal-sprint"))
+        .party(&host)
+        .await;
     started
         .assert_ok()
         .assert_json_path("playlist.relationship", "team")
