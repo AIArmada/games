@@ -183,7 +183,9 @@ try {
         await page.getByText(sameBrowserPair, { exact: true }).waitFor();
         assert.equal(await presentation.getAttribute('data-presenting'), 'false');
         assert.equal(await presentation.getByTestId('party-code').textContent(), roomCode);
-        await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false }));
+        await page.evaluate(() =>
+            Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false }),
+        );
         await presentation.getByRole('button', { name: 'Present on big screen' }).click();
         await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
         assert.equal(await presentation.getAttribute('data-presenting'), 'true');

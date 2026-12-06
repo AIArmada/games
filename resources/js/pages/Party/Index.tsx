@@ -473,7 +473,9 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                                                     <button
                                                         type="button"
                                                         className={button}
-                                                        disabled={busy || Boolean(room.playlist && !room.playlist.finished)}
+                                                        disabled={
+                                                            busy || Boolean(room.playlist && !room.playlist.finished)
+                                                        }
                                                         onClick={() =>
                                                             void manage('/members/' + guest.id + '/approval', 'POST')
                                                         }
