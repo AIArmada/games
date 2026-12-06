@@ -29,10 +29,11 @@ export interface Snapshot {
     revision: number;
     channel: string;
     expires_at: number;
-    role: 'host' | 'player' | 'pending';
+    role: 'host' | 'player' | 'pending' | 'display';
     locked: boolean;
     players: { id: string; number: number }[];
-    pending: { id: string; pair: string }[];
+    pending: { id: string; pair: string; kind: 'player' | 'display' }[];
+    displays: { id: string }[];
     own_id: string | null;
     pair: string | null;
     round: PartyRound | null;

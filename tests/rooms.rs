@@ -122,6 +122,71 @@ async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
 }
 
 #[laravel::test]
+async fn display_admission_is_read_only_and_independently_revocable(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let code = created.json()["code"].as_str().unwrap().to_owned();
+    let path = format!("/api/rooms/{code}");
+    let joined = app.post(format!("{path}/displays")).await;
+    joined.assert_ok().assert_json_path("room.role", "pending");
+    let display = AdmissionAuth::from(&joined);
+    let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    let approval = format!("{path}/members/{id}/approval");
+    app.post(&approval).party(&display).await.assert_not_found();
+    let pending = app.get(&path).party(&host).await;
+    pending.assert_ok();
+    assert_eq!(pending.json()["pending"][0]["kind"], "display");
+    app.post(&approval).party(&host).await.assert_ok();
+    app.get(&path)
+        .party(&display)
+        .await
+        .assert_ok()
+        .assert_json_path("role", "display")
+        .assert_json_count_at("players", 0)
+        .assert_json_count_at("pending", 0)
+        .assert_json_count_at("displays", 0);
+    app.post(format!("{path}/rounds/fast-tap"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/lock"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.delete(&path).party(&display).await.assert_not_found();
+    let joined = app.post(format!("{path}/members")).await;
+    joined.assert_ok();
+    let player = AdmissionAuth::from(&joined);
+    let player_id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{player_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+    let started = app.post(format!("{path}/rounds/fast-tap")).party(&host).await;
+    started.assert_ok();
+    let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/rounds/{round}/inputs/1/0"))
+        .party(&display)
+        .await
+        .assert_status(409);
+    app.get(&path)
+        .party(&display)
+        .await
+        .assert_ok()
+        .assert_json_path("round.id", round.as_str())
+        .assert_json_count_at("round.scores", 1);
+    app.delete(format!("{path}/members/{id}"))
+        .party(&host)
+        .await
+        .assert_ok();
+    app.get(&path).party(&display).await.assert_not_found();
+    app.get(&path).party(&player).await.assert_ok();
+    app.delete(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test]
 async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok();

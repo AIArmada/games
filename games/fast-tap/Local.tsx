@@ -14,7 +14,8 @@ const copy = {
         player: 'Player',
         controller: 'Controller',
         noController: 'Keyboard / touch',
-        controllerHint: 'Connect a standard gamepad, press a button to wake it, then assign it to a player. Press the bottom face button to tap.',
+        controllerHint:
+            'Connect a standard gamepad, press a button to wake it, then assign it to a player. Press the bottom face button to tap.',
         time: 'Time left',
         loading: 'Getting ready…',
         failed: 'Unable to load the duel.',
@@ -30,7 +31,8 @@ const copy = {
         player: 'Pemain',
         controller: 'Alat kawalan',
         noController: 'Papan kekunci / sentuhan',
-        controllerHint: 'Sambungkan alat kawalan standard, tekan butang untuk mengaktifkannya, kemudian pilih pemain. Tekan butang muka bawah untuk menepuk.',
+        controllerHint:
+            'Sambungkan alat kawalan standard, tekan butang untuk mengaktifkannya, kemudian pilih pemain. Tekan butang muka bawah untuk menepuk.',
         time: 'Baki masa',
         loading: 'Sedang bersedia…',
         failed: 'Duel gagal dimuatkan.',
@@ -126,14 +128,22 @@ export default function Local({ locale }: GameProps) {
                             {text.controller} {player + 1}
                             <select
                                 className="min-w-0 rounded-lg bg-white p-2 text-[#174b45]"
+                                aria-label={text.controller + ' ' + (player + 1)}
                                 value={gamepads.assigned[player] ?? ''}
                                 onChange={(event) =>
-                                    gamepads.assign(player, event.target.value === '' ? null : Number(event.target.value))
+                                    gamepads.assign(
+                                        player,
+                                        event.target.value === '' ? null : Number(event.target.value),
+                                    )
                                 }
                             >
                                 <option value="">{text.noController}</option>
                                 {gamepads.available.map((index) => (
-                                    <option key={index} value={index} disabled={gamepads.assigned[1 - player] === index}>
+                                    <option
+                                        key={index}
+                                        value={index}
+                                        disabled={gamepads.assigned[1 - player] === index}
+                                    >
                                         {text.controller} {index + 1}
                                     </option>
                                 ))}

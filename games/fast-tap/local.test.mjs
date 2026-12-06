@@ -19,7 +19,7 @@ export default async function verify({ page, context, output }) {
         });
         window.__localTestPads = pads;
     });
-    const controller = (player) => page.getByLabel('Controller ' + player, { exact: true });
+    const controller = (player) => page.getByRole('combobox', { name: 'Controller ' + player, exact: true });
     await controller(1).locator('option[value="0"]').waitFor({ state: 'attached' });
     await controller(1).selectOption('0');
     assert.equal(await controller(2).locator('option[value="0"]').isDisabled(), true);

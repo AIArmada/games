@@ -10,7 +10,7 @@ mod storage;
 use credential::Credential;
 use laravel::str;
 use limits::Action;
-use state::{Role, Room};
+use state::{AdmissionKind, Role, Room};
 use storage::{Change, key};
 
 const MAX_ROOM_AGE: i64 = 7_200;
@@ -61,7 +61,7 @@ async fn create() -> laravel::Result<Admission> {
     Err(laravel::abort(503))
 }
 
-async fn join(code: &str) -> laravel::Result<Admission> {
+async fn join(code: &str, kind: AdmissionKind) -> laravel::Result<Admission> {
     let key = key(code)?;
     let current = load(&key).await?;
     let instance = current.channel(Role::Host);
@@ -77,7 +77,7 @@ async fn join(code: &str) -> laravel::Result<Admission> {
             .map(|_| str::random(6).to_ascii_uppercase())
             .find(|pair| room.pair_available(pair, at))
             .ok_or_else(|| laravel::abort(503))?;
-        let role = room.join(id, pair, &token, at).map_err(|_| laravel::abort(409))?;
+        let role = room.join(id, pair, &token, kind, at).map_err(|_| laravel::abort(409))?;
         Ok(Change::Save((
             Admission {
                 code: code.to_owned(),
@@ -130,11 +130,11 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
         let mut channels = room.active_channels();
         match &action {
             HostAction::Approve(id) => {
-                channels.extend(room.player_channel(id));
+                channels.extend(room.member_channel(id));
                 room.approve(id, at).map_err(|_| laravel::abort(409))?;
             }
             HostAction::Remove(id) => {
-                channels.extend(room.player_channel(id));
+                channels.extend(room.member_channel(id));
                 room.remove(id).map_err(|_| laravel::abort(404))?;
             }
             HostAction::Lock(value) => room.set_locked(*value),
@@ -199,7 +199,7 @@ async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
         match role {
             Role::Host => Ok(Change::Delete(room.all_channels(at))),
-            Role::Player(_) => {
+            Role::Member(_) => {
                 let departed = room.channel(role);
                 room.leave(role).map_err(|_| laravel::abort(404))?;
                 let mut channels = room.active_channels();

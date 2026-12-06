@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::credential::{self, Budget, Credential};
 use super::limits::AdmissionAction;
+use super::state::AdmissionKind;
 use super::{self as rooms, Admission, HostAction};
 
 #[middleware]
@@ -97,12 +98,20 @@ pub async fn create(request: Request) -> laravel::Result<Response> {
 }
 
 pub async fn join(Params(code): Params<String>, request: Request) -> laravel::Result<Response> {
+    admit(&code, request, AdmissionKind::Player).await
+}
+
+pub async fn join_display(Params(code): Params<String>, request: Request) -> laravel::Result<Response> {
+    admit(&code, request, AdmissionKind::Display).await
+}
+
+async fn admit(code: &str, request: Request, kind: AdmissionKind) -> laravel::Result<Response> {
     AdmissionAction::Join.enforce().await?;
     let budget = Budget::inspect(&request).await?;
     if budget.full() {
         return Ok(full_browser(budget));
     }
-    Ok(budget.clean(admission_response(rooms::join(&code).await?, request.is_secure())))
+    Ok(budget.clean(admission_response(rooms::join(code, kind).await?, request.is_secure())))
 }
 
 pub async fn show(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
