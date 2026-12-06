@@ -41,11 +41,9 @@ export default function Party(props: PartyProps) {
     );
     const manifest = JSON.parse(readFileSync(join(source, 'game.json'), 'utf8'));
     manifest.id = id;
-    manifest.modes = ['party'];
-    manifest.runtime = 'rust-server';
-    manifest.renderer = 'three';
-    manifest.minPlayers = 2;
-    manifest.maxPlayers = 2;
+    manifest.modes = {
+        party: { ...manifest.modes.party, renderer: 'three', minPlayers: 2, maxPlayers: 2 },
+    };
     manifest.translations.en.title = 'Party-only verification fixture';
     manifest.translations.ms.title = 'Ujian parti dua pemain';
     writeFileSync(join(directory, 'game.json'), JSON.stringify(manifest, null, 4) + '\n');

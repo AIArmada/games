@@ -1,11 +1,21 @@
 {
     "id": "lantern-logic",
-    "version": "0.1.0",
-    "modes": ["solo"],
-    "minPlayers": 1,
-    "maxPlayers": 1,
-    "renderer": "dom",
-    "inputs": ["pointer", "keyboard", "touch"],
+    "version": "0.2.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "turn-based",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
     "translations": {
         "en": {
             "title": "Lantern Logic",
@@ -17,6 +27,5 @@
             "description": "Padamkan semua tanglung dengan mencari turutan langkah yang tepat.",
             "category": "Teka-teki"
         }
-    },
-    "runtime": "rust-wasm"
+    }
 }

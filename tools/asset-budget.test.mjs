@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { measureAssets } from './asset-budget.mjs';
 
-const games = [{ id: 'sample', modes: ['solo', 'party'] }];
+const games = [{ id: 'sample', modes: { solo: {}, party: {} } }];
 const fixture = () => ({
     'resources/js/app.tsx': { file: 'app.js', imports: ['shared'], dynamicImports: ['games/sample/Game.tsx'] },
     'resources/js/pages/Games/Index.tsx': { file: 'index.js', imports: ['shared'] },
@@ -38,7 +38,7 @@ await test('fails on eager cartridge code, eager WASM, missing entries and exces
 await test('local duel has its own lazy entrypoint and includes the shared WASM', () => {
     const manifest = fixture();
     manifest['games/sample/Local.tsx'] = { file: 'local.js', imports: ['shared'] };
-    const local = [{ id: 'sample', modes: ['local-duel'] }];
+    const local = [{ id: 'sample', modes: { 'local-duel': {} } }];
     const report = measureAssets(manifest, local, read);
     assert.equal(report.modes[0].incremental.rawBytes, Buffer.byteLength('local.jsrules.wasm'));
     delete manifest['games/sample/Local.tsx'];

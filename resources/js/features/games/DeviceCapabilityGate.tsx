@@ -6,14 +6,16 @@ import { messages } from './localization';
 type Requirement = 'wasm' | 'webgl2';
 
 function unsupported(game: GameManifest, mode: GameMode): Requirement | null {
-    if (mode !== 'party' && game.runtime === 'rust-wasm') {
+    const capability = game.modes[mode];
+    if (!capability) throw new Error('Undeclared gameplay capability');
+    if (capability.runtime === 'rust-wasm') {
         try {
             if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))) return 'wasm';
         } catch {
             return 'wasm';
         }
     }
-    if (game.renderer === 'three') {
+    if (capability.renderer === 'three') {
         const canvas = document.createElement('canvas');
         try {
             const context = canvas.getContext('webgl2');

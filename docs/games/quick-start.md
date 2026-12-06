@@ -54,15 +54,16 @@ npm run games:create -- "$SLUG" "$SOURCE" --dry-run
 npm run games:create -- "$SLUG" "$SOURCE"
 ```
 
-Replace the example slug and source path with your actual values. The code blocks use Bash. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id/runtime; solo/dual mode includes unique snake_case wasmExports matching real exported functions.
+Replace the example slug and source path with your actual values. The code blocks use Bash. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id; browser-capable modes include unique snake_case wasmExports matching real exported functions.
 
-| Mode | Required game files (in addition to game.json and thumbnail.svg) |
+| Declared capability | Required game files (in addition to game.json and thumbnail.svg) |
 |---|---|
-| Solo | Game.tsx, rules.rs, wasm.rs, wasm.ts, wasm.test.mjs, browser.test.mjs |
-| Party only | party.rs, Party.tsx, party.test.mjs; no solo/WASM entrypoints |
-| Both | All solo and party files |
+| Any browser mode | rules.rs, wasm.rs, wasm.ts, wasm.test.mjs |
+| Solo | Game.tsx, browser.test.mjs |
+| Local duel or turns | Local.tsx, local.test.mjs |
+| Party | party.rs, Party.tsx, party.test.mjs |
 
-The factory generates game.json and, for solo-capable games, wasm.ts. It does not generate gameplay. Party-only runtime is rust-server, solo/dual runtime rust-wasm. Player ranges for party describe approved guests (1–8 minimum, 2–8 maximum, min <= max); solo-only is exactly one. Do not copy fixture IDs or test-only sources into the release catalog.
+The factory generates game.json and, for browser-capable games, wasm.ts. Each mode declares its own complete capability object (player range, runtime, renderer, inputs, topology, display, timing, relationship, authority, result eligibility). Party-only has no browser files; local-only needs no solo files. See the actual manifests and [cartridge contract](cartridge.md). The factory does not generate gameplay. Do not copy fixture IDs or test-only sources into the release catalog.
 
 Public browser imports are your own files, approved existing external libraries and the explicit paths in `tools/check-cartridge-boundaries.mjs`: shared game contracts, loadWasm, held-input, room cartridge props. No sibling imports or private platform internals. WASM compiler dependency checking also rejects server/test/sibling sources and environment inputs. Server-only answers stay server-side; never rely on browser secrecy. See [asset skill](../../.agents/skills/create-game-assets/SKILL.md) and [optimization skill](../../.agents/skills/optimize-game/SKILL.md).
 

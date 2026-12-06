@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
+import { hasBrowser } from './mode-contract.mjs';
 
 export function releaseOrigin(raw, local = false) {
     const url = new URL(raw);
@@ -111,7 +112,7 @@ export function verifyAsset(file, contentType, expected, received) {
 }
 
 export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
-    for (const game of games.filter((entry) => entry.modes.includes('solo'))) {
+    for (const game of games.filter(hasBrowser)) {
         const source = 'games/' + game.id + '/rules.wasm';
         const entries = Object.entries(manifest).filter(([key, entry]) => key === source || entry.src === source);
         assert.equal(entries.length, 1, 'Expected one emitted WASM entry: ' + source);
@@ -127,7 +128,11 @@ export function verifyFixtureIsolation(games, manifest, integration = false) {
     const game = games.find((entry) => entry.id === fixture);
     const entries = Object.keys(manifest).filter((key) => key.startsWith('games/' + fixture + '/'));
     if (integration) {
-        assert.deepEqual(game?.modes, ['party'], 'Integration build must contain the party-only fixture');
+        assert.deepEqual(
+            Object.keys(game?.modes ?? {}),
+            ['party'],
+            'Integration build must contain the party-only fixture',
+        );
         assert.ok(entries.includes('games/' + fixture + '/Party.tsx'));
     } else {
         assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
@@ -207,13 +212,13 @@ export async function verifyRelease(origin, local, integration = false) {
     assert.equal(new URL(location, origin).href, origin + '/');
     await outdated.arrayBuffer();
     report.inertia.push({ path: '/', status: 409, staleVersion: true });
-    await verifyPage('/party', 'Party/Index', { games: sortedGames.filter((game) => game.modes.includes('party')) });
+    await verifyPage('/party', 'Party/Index', { games: sortedGames.filter((game) => game.modes.party) });
     const catalog = await get('/api/games', 200, 'application/json');
     const remote = await catalog.json();
     const sort = (items) => [...items].sort((a, b) => a.id.localeCompare(b.id));
     assert.deepEqual(sort(remote), sort(games), 'Deployed catalog differs from the locked build');
     for (const game of games) {
-        const solo = game.modes.includes('solo');
+        const solo = hasBrowser(game);
         const path = '/play/' + game.id;
         if (solo) {
             await verifyPage(path, 'Games/Play', { game });
