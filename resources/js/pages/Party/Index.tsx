@@ -2,7 +2,7 @@ import { Head } from '@inertiajs/react';
 import PartyStage from '../../features/rooms/PartyStage';
 import type { PlaylistLimits } from '../../features/rooms/playlist-selection';
 import type { GameManifest } from '../../features/games/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
 import {
@@ -42,12 +42,12 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
     const presentationRef = useRef<HTMLElement>(null);
     const presenting = room?.role === 'host' && presentationChannel === room.channel;
 
-    function exitPresentation() {
+    const exitPresentation = useCallback(() => {
         setPresentationChannel(null);
-        if (document.fullscreenElement === presentationRef.current) {
+        if (document.fullscreenElement && document.fullscreenElement === presentationRef.current) {
             void document.exitFullscreen().catch(() => {});
         }
-    }
+    }, []);
 
     function enterPresentation() {
         if (room?.role !== 'host') return;
@@ -72,7 +72,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
             document.removeEventListener('keydown', escape);
             document.removeEventListener('fullscreenchange', fullscreenChanged);
         };
-    }, [presenting]);
+    }, [presenting, exitPresentation]);
 
     function forget() {
         generation.current++;
@@ -299,33 +299,35 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                     : copy.error;
 
     return (
-        <PortalLayout locale={locale} onLocaleChange={setLocale}>
+        <PortalLayout locale={locale} onLocaleChange={setLocale} presentation={presenting}>
             <Head title={copy.title} />
-            <h1 className="text-4xl font-black">{copy.title}</h1>
-            <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
-            {error !== null && (
-                <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
-                    {errorMessage}
-                </p>
-            )}
-            {credentials && (
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <p data-testid="room-realtime" role="status">
-                        {snapshotUnavailable
-                            ? copy.snapshotUnavailable
-                            : connected
-                              ? copy.connected
-                              : copy.disconnected}
+            <div hidden={presenting}>
+                <h1 className="text-4xl font-black">{copy.title}</h1>
+                <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
+                {error !== null && (
+                    <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
+                        {errorMessage}
                     </p>
-                    <button
-                        type="button"
-                        className={secondary}
-                        onClick={() => setConnectionAttempt((value) => value + 1)}
-                    >
-                        {copy.reconnect}
-                    </button>
-                </div>
-            )}
+                )}
+                {credentials && (
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <p data-testid="room-realtime" role="status">
+                            {snapshotUnavailable
+                                ? copy.snapshotUnavailable
+                                : connected
+                                  ? copy.connected
+                                  : copy.disconnected}
+                        </p>
+                        <button
+                            type="button"
+                            className={secondary}
+                            onClick={() => setConnectionAttempt((value) => value + 1)}
+                        >
+                            {copy.reconnect}
+                        </button>
+                    </div>
+                )}
+            </div>
             {!credentials ? (
                 <section className="mt-6 grid max-w-2xl gap-6 rounded-3xl bg-white p-6">
                     <button type="button" className={button} disabled={busy} onClick={() => void admit('')}>
@@ -384,12 +386,17 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                             </button>
                             {presenting && (
                                 <p role="status">
-                                    {snapshotUnavailable ? copy.snapshotUnavailable : connected ? copy.connected : copy.disconnected}
+                                    {snapshotUnavailable
+                                        ? copy.snapshotUnavailable
+                                        : connected
+                                          ? copy.connected
+                                          : copy.disconnected}
                                 </p>
                             )}
                         </div>
                     )}
                     {presenting && error !== null && <p role="alert">{errorMessage}</p>}
+                    {presenting && room.pending.length > 0 && <p role="status">{copy.presentationPending}</p>}
                     <div className="rounded-2xl bg-[#196f62] p-6 text-white">
                         <p>{copy.code}</p>
                         <p data-testid="party-code" className="text-5xl font-black tracking-widest">
