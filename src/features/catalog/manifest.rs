@@ -1,4 +1,5 @@
-use serde::{Deserialize, Serialize};
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
 #[derive(Deserialize, Serialize)]
@@ -6,6 +7,7 @@ use std::{collections::BTreeMap, path::Path};
 pub struct Manifest {
     pub id: String,
     version: String,
+    #[serde(deserialize_with = "unique_modes")]
     modes: BTreeMap<Mode, Capability>,
     translations: BTreeMap<String, Translation>,
 }
@@ -108,6 +110,30 @@ struct Translation {
     title: String,
     description: String,
     category: String,
+}
+
+fn unique_modes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<Mode, Capability>, D::Error> {
+    struct ModesVisitor;
+
+    impl<'de> Visitor<'de> for ModesVisitor {
+        type Value = BTreeMap<Mode, Capability>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a map of unique gameplay modes")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut modes = BTreeMap::new();
+            while let Some((mode, capability)) = entries.next_entry()? {
+                if modes.insert(mode, capability).is_some() {
+                    return Err(de::Error::custom("duplicate gameplay mode"));
+                }
+            }
+            Ok(modes)
+        }
+    }
+
+    deserializer.deserialize_map(ModesVisitor)
 }
 
 fn unique<T: PartialEq>(values: &[T]) -> bool {

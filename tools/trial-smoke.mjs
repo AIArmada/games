@@ -7,7 +7,7 @@ import { verifySkipToContent } from './keyboard-accessibility.mjs';
 const id = process.argv[2];
 if (!id) throw new Error('Usage: node tools/trial-smoke.mjs <slug>');
 const [{ directory, manifest }] = cartridges(id);
-if (!manifest.modes.includes('solo')) throw new Error('Portable trials require solo mode');
+if (!manifest.modes.solo) throw new Error('Portable trials require solo mode');
 const { default: verify } = await import(pathToFileURL(resolve(directory, 'trial.test.mjs')).href);
 const output = 'trial-artifacts';
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -38,7 +38,7 @@ try {
     const notices = await page.locator('#third-party-notices pre').textContent();
     assert.ok(notices);
     const packages = ['react', 'react-dom', 'scheduler', 'tailwindcss'];
-    if (manifest.renderer === 'three') packages.push('three');
+    if (manifest.modes.solo.renderer === 'three') packages.push('three');
     for (const name of packages) {
         assert.ok(notices.includes(name + '@'), 'Missing notice for ' + name);
     }

@@ -26,7 +26,29 @@ function exact(value, keys) {
 
 export function validateModes(game) {
     if (!exact(game, ['id', 'version', 'modes', 'translations'])) {
-        throw new Error('Manifest must contain only canonical fields: ' + game.id);
+        throw new Error('Manifest must contain only canonical fields: ' + game?.id);
+    }
+    if (typeof game.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(game.id)) {
+        throw new Error('Invalid game ID');
+    }
+    if (
+        typeof game.version !== 'string' ||
+        !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(game.version) ||
+        game.version.split('.').some((part) => Number(part) > 0xffffffff)
+    ) {
+        throw new Error('Version must be major.minor.patch');
+    }
+    if (!object(game.translations) || !game.translations.en || !game.translations.ms) {
+        throw new Error('English and Malay translations are required');
+    }
+    for (const [locale, translation] of Object.entries(game.translations)) {
+        if (
+            !locale.trim() ||
+            !exact(translation, ['title', 'description', 'category']) ||
+            Object.values(translation).some((value) => typeof value !== 'string' || !value.trim())
+        ) {
+            throw new Error('Invalid translation: ' + locale);
+        }
     }
     if (!object(game.modes) || !modeIds(game).length) throw new Error('At least one gameplay capability is required');
     for (const [mode, cap] of Object.entries(game.modes)) {

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCartridge } from './create-game.mjs';
 import { inspectCartridge } from './cartridges.mjs';
+import { validateModes } from './mode-contract.mjs';
 
 const original = 'games/number-trail';
 
@@ -151,4 +152,30 @@ await test('local-only sources publish WASM and local entrypoints without a solo
     assert.deepEqual(result.generated, ['game.json', 'wasm.ts']);
     assert.deepEqual(Object.keys(inspectCartridge(result.directory, options.id).manifest.modes), ['local-turns']);
     assert.ok(!existsSync(join(result.directory, 'Game.tsx')));
+});
+
+await test('strict capability validation rejects obsolete and inconsistent declarations', () => {
+    const manifest = JSON.parse(readFileSync('games/fast-tap/game.json', 'utf8'));
+    assert.doesNotThrow(() => validateModes(manifest));
+    for (const [field, value] of [
+        ['minPlayers', 1],
+        ['runtime', 'rust-server'],
+        ['authority', 'server'],
+        ['topology', 'server-room'],
+        ['display', 'personal'],
+        ['timing', 'turn-based'],
+        ['resultEligibility', 'private-session'],
+        ['inputs', ['keyboard', 'keyboard']],
+        ['obsolete', true],
+    ]) {
+        const invalid = structuredClone(manifest);
+        invalid.modes['local-duel'][field] = value;
+        assert.throws(() => validateModes(invalid), /Invalid per-mode gameplay capability/);
+    }
+    const obsolete = { ...manifest, runtime: 'rust-wasm' };
+    assert.throws(() => validateModes(obsolete), /canonical fields/);
+    const missing = structuredClone(manifest);
+    delete missing.modes.party.renderer;
+    assert.throws(() => validateModes(missing), /Invalid per-mode gameplay capability/);
+    assert.throws(() => validateModes({ ...manifest, modes: ['solo'] }));
 });
