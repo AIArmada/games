@@ -128,20 +128,21 @@ export default function PartyStage({
                         </p>
                     )}
                     <div className="grid gap-2">
-                        {playlist.relationship === 'competitive' && playlist.scores.map((score) => (
-                            <div
-                                key={score.id}
-                                className="flex items-center justify-between gap-2 rounded-xl bg-white p-3 font-bold"
-                            >
-                                <span>
-                                    {copy.playerLabel} {score.number}
-                                    {room.own_id === score.id ? ' · ' + copy.you : ''}
-                                </span>
-                                <span data-testid={'playlist-score-' + score.number}>
-                                    {score.points} {copy.playlistPoints}
-                                </span>
-                            </div>
-                        ))}
+                        {playlist.relationship === 'competitive' &&
+                            playlist.scores.map((score) => (
+                                <div
+                                    key={score.id}
+                                    className="flex items-center justify-between gap-2 rounded-xl bg-white p-3 font-bold"
+                                >
+                                    <span>
+                                        {copy.playerLabel} {score.number}
+                                        {room.own_id === score.id ? ' · ' + copy.you : ''}
+                                    </span>
+                                    <span data-testid={'playlist-score-' + score.number}>
+                                        {score.points} {copy.playlistPoints}
+                                    </span>
+                                </div>
+                            ))}
                         {playlist.relationship === 'cooperative' && (
                             <p className="rounded-xl bg-white p-3 font-bold" data-testid="playlist-goals">
                                 {copy.playlistGoals}: {playlist.goals_completed}/{playlist.completed}

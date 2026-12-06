@@ -1088,3 +1088,58 @@ async fn cooperative_room_inputs_require_the_current_admitted_player(app: Applic
         .assert_json_path("playlist.goals_completed", 0);
     app.delete(&path).party(&host).await.assert_ok();
 }
+
+#[laravel::test]
+async fn team_playlist_keeps_frozen_membership_and_counts_only_completed_rounds(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+    let mut players = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..4 {
+        let joined = app.post(format!("{path}/members")).await;
+        joined.assert_ok();
+        let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+        players.push(AdmissionAuth::from(&joined));
+        app.post(format!("{path}/members/{id}/approval"))
+            .party(&host)
+            .await
+            .assert_ok();
+        ids.push(id);
+    }
+    let started = app.post(format!("{path}/playlist/3/5/signal-sprint")).party(&host).await;
+    started
+        .assert_ok()
+        .assert_json_path("playlist.relationship", "team")
+        .assert_json_path("playlist.teams.0.wins", 0)
+        .assert_json_path("playlist.draws", 0);
+    let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
+    let target = started.json()["round"]["data"]["teams"][0]["target"].as_u64().unwrap();
+    app.post(format!("{path}/members")).await.assert_status(409);
+    app.travel(4.seconds());
+    let input = format!("{path}/rounds/{round}/inputs/1/{target}");
+    app.post(&input).party(&players[0]).await.assert_ok();
+    app.post(&input).party(&players[0]).await.assert_status(409);
+    app.delete(format!("{path}/members/{}", ids[2]))
+        .party(&host)
+        .await
+        .assert_ok();
+    app.get(&path).party(&players[2]).await.assert_status(404);
+    app.get(&path)
+        .party(&host)
+        .await
+        .assert_ok()
+        .assert_json_path("playlist.teams.0.players.1.number", 3)
+        .assert_json_path("playlist.teams.0.wins", 0);
+    app.travel(30.seconds());
+    let stopped = app.delete(format!("{path}/playlist")).party(&host).await;
+    stopped
+        .assert_ok()
+        .assert_json_path("playlist.completed", 1)
+        .assert_json_path("playlist.teams.0.wins", 1)
+        .assert_json_path("playlist.teams.1.wins", 0)
+        .assert_json_path("playlist.cancelled", true);
+    app.delete(&path).party(&host).await.assert_ok();
+}
