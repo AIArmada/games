@@ -19,6 +19,7 @@ enum Mode {
     Party,
     LocalDuel,
     LocalTurns,
+    LocalSplit,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -50,6 +51,7 @@ enum Display {
     Personal,
     Shared,
     SharedAndPersonal,
+    Split,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -201,7 +203,9 @@ impl Manifest {
     }
 
     pub fn supports_local(&self) -> bool {
-        self.modes.contains_key(&Mode::LocalDuel) || self.modes.contains_key(&Mode::LocalTurns)
+        self.modes.contains_key(&Mode::LocalDuel)
+            || self.modes.contains_key(&Mode::LocalTurns)
+            || self.modes.contains_key(&Mode::LocalSplit)
     }
 
     pub fn supports_browser(&self) -> bool {
@@ -252,7 +256,7 @@ impl Capability {
     fn validate(&self, mode: Mode) -> Result<(), String> {
         let range = match mode {
             Mode::Solo => self.min_players == 1 && self.max_players == 1,
-            Mode::LocalDuel | Mode::LocalTurns => self.min_players == 2 && self.max_players == 2,
+            Mode::LocalDuel | Mode::LocalTurns | Mode::LocalSplit => self.min_players == 2 && self.max_players == 2,
             Mode::Party => {
                 (1..=8).contains(&self.min_players)
                     && (2..=8).contains(&self.max_players)
@@ -261,7 +265,7 @@ impl Capability {
         };
         let browser = mode != Mode::Party;
         let timing = match mode {
-            Mode::LocalDuel => self.timing == Timing::Realtime,
+            Mode::LocalDuel | Mode::LocalSplit => self.timing == Timing::Realtime,
             Mode::LocalTurns => self.timing == Timing::TurnBased,
             Mode::Solo | Mode::Party => true,
         };
@@ -269,6 +273,7 @@ impl Capability {
             Mode::Solo => Display::Personal,
             Mode::LocalDuel | Mode::LocalTurns => Display::Shared,
             Mode::Party => Display::SharedAndPersonal,
+            Mode::LocalSplit => Display::Split,
         };
         if !range
             || !timing

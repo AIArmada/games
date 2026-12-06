@@ -17,6 +17,7 @@ export async function loadRules() {
         position: exported('position'),
         finished: exported('finished'),
         completed: exported('completed'),
+        splitWinner: exported('split_winner'),
         length: exported('length'),
         duration: exported('duration'),
         gateCount: exported('gate_count'),

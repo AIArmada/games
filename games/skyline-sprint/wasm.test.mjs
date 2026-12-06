@@ -35,4 +35,21 @@ assert.ok(race.lateral() <= 5.11);
 race.reset();
 assert.equal(race.gates(), 0);
 assert.equal(race.hits(), 0);
+const rival = (await WebAssembly.instantiate(bytes)).instance.exports;
+rival.reset();
+for (let i = 0; i < 120; i++) {
+    race.advance(-1, 0, 1, 1 / 60);
+    rival.advance(1, 1, 0, 1 / 60);
+}
+assert.ok(race.lateral() < -2 && rival.lateral() > 2);
+assert.ok(race.distance() > rival.distance());
+for (let i = 0; i < 3600; i++) {
+    race.advance(0, 0, 1, 1 / 60);
+    rival.advance(0, 0, 0, 1 / 60);
+}
+assert.equal(race.completed(), 1);
+assert.equal(rival.completed(), 1);
+assert.equal(race.split_winner(race.distance(), race.elapsed(), rival.distance(), rival.elapsed()), 1);
+assert.equal(race.split_winner(620, 20, 620, 20), 0);
+assert.equal(race.split_winner(500, 55, 550, 55), 2);
 console.log('Skyline Sprint WASM contract passed (' + bytes.length + ' bytes)');
