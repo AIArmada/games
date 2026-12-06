@@ -110,7 +110,10 @@ mod tests {
         assert!(serde_json::from_value::<PartyRound>(obsolete).is_err());
 
         let mut missing = canonical;
-        missing["players"][0]["round"].as_object_mut().unwrap().remove("last_tap");
+        missing["players"][0]["round"]
+            .as_object_mut()
+            .unwrap()
+            .remove("last_tap");
         assert!(serde_json::from_value::<PartyRound>(missing).is_err());
     }
 
