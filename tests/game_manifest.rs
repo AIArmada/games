@@ -12,8 +12,8 @@ fn capability(mode: &str) -> Value {
         "renderer": "dom",
         "inputs": ["keyboard", "touch"],
         "topology": if browser { "device" } else { "server-room" },
-        "display": if solo { "personal" } else if browser { "shared" } else { "shared-and-personal" },
-        "timing": if mode == "local-duel" { "realtime" } else { "turn-based" },
+        "display": if solo { "personal" } else if mode == "local-split" { "split" } else if browser { "shared" } else { "shared-and-personal" },
+        "timing": if matches!(mode, "local-duel" | "local-split") { "realtime" } else { "turn-based" },
         "relationship": if solo { "solo" } else { "competitive" },
         "authority": if browser { "local" } else { "server" },
         "resultEligibility": if browser { "practice-only" } else { "private-session" }
@@ -106,7 +106,7 @@ fn per_mode_player_ranges_are_independent() {
 
 #[test]
 fn local_only_and_party_only_contracts_do_not_require_solo() {
-    for mode in ["local-duel", "local-turns", "party"] {
+    for mode in ["local-duel", "local-turns", "local-split", "party"] {
         let mut manifest = valid();
         manifest["modes"] = json!({(mode): capability(mode)});
         let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();

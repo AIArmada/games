@@ -113,14 +113,25 @@ try {
     for (const { directory, manifest } of selected) {
         for (const mode of Object.keys(manifest.modes).filter((mode) => mode.startsWith('local-'))) {
             await page.locator('a[href="/play/' + manifest.id + '"]').click();
-            const label = mode === 'local-duel' ? 'Two players on this device' : 'Pass and play';
+            const labels = {
+                'local-duel': 'Two players on this device',
+                'local-turns': 'Pass and play',
+                'local-split': 'Split-screen',
+            };
+            const label = labels[mode];
+            assert.ok(label, 'Missing browser journey label for ' + mode);
             if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
                 await page.getByRole('button', { name: label, exact: true }).click();
             }
             const { default: verify } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
             await verify({ page, context, output, mode });
+            const before = await lifecycleSnapshot(page);
             await page.getByRole('link', { name: /All games/ }).click();
             await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+            await page.waitForFunction(() => window.__cartridgeLifecycle().active === 0);
+            const after = await lifecycleSnapshot(page);
+            assert.equal(after.documentId, before.documentId);
+            assert.equal(after.detached, 0);
             console.log('Browser ' + mode + ' passed: ' + manifest.id);
         }
     }
