@@ -41,7 +41,11 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                     {' · ' +
                                         game.modes
                                             .map((mode) =>
-                                                mode === 'solo' ? copy.solo : mode === 'local-duel' ? copy.localDuel : copy.party,
+                                                mode === 'solo'
+                                                    ? copy.solo
+                                                    : mode === 'local-duel'
+                                                      ? copy.localDuel
+                                                      : copy.party,
                                             )
                                             .join(' · ')}
                                 </p>

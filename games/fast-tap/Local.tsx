@@ -105,11 +105,15 @@ export default function Local({ locale }: GameProps) {
         <section className="grid gap-5 rounded-[2rem] bg-[#174b45] p-5 text-center text-white sm:p-10">
             <h2 className="text-3xl font-black">{text.title}</h2>
             <p>{text.instructions}</p>
-            <p className="text-2xl font-black tabular-nums">{text.time}: {(remaining / 1000).toFixed(1)}</p>
+            <p className="text-2xl font-black tabular-nums">
+                {text.time}: {(remaining / 1000).toFixed(1)}
+            </p>
             <div className="grid grid-cols-2 gap-3">
                 {([0, 1] as const).map((player) => (
                     <div key={player} className="grid gap-3 rounded-2xl bg-white/10 p-3">
-                        <p className="font-bold">{text.player} {player + 1}</p>
+                        <p className="font-bold">
+                            {text.player} {player + 1}
+                        </p>
                         <p data-testid={'local-score-' + player} className="text-4xl font-black tabular-nums">
                             {scores[player]}
                         </p>
@@ -118,7 +122,8 @@ export default function Local({ locale }: GameProps) {
                             disabled={phase !== 'playing'}
                             onClick={() => tap(player)}
                             onKeyDown={(event) => {
-                                if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+                                if (event.repeat && (event.key === ' ' || event.key === 'Enter'))
+                                    event.preventDefault();
                             }}
                             className="min-h-28 touch-manipulation rounded-2xl bg-[#ffcf67] p-3 text-2xl font-black text-[#174b45] disabled:opacity-50"
                             aria-label={text.player + ' ' + (player + 1)}
