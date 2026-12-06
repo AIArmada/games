@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameProps } from '../../resources/js/features/games/contracts';
-import { useLocalInput } from '../../resources/js/features/games/local-input';
+import { useLocalGamepads, useLocalInput } from '../../resources/js/features/games/local-input';
 import type { LocalPlayer } from '../../resources/js/features/games/local-input';
 import { loadRules } from './wasm';
 import type { Rules } from './wasm';
@@ -12,6 +12,10 @@ const copy = {
         replay: 'Play duel again',
         instructions: 'Player 1 presses A, player 2 presses L, or tap your own button. Ten seconds to win!',
         player: 'Player',
+        controller: 'Controller',
+        noController: 'Keyboard / touch',
+        controllerHint:
+            'Connect a standard gamepad, press a button to wake it, then assign it to a player. Press the bottom face button to tap.',
         time: 'Time left',
         loading: 'Getting ready…',
         failed: 'Unable to load the duel.',
@@ -25,6 +29,10 @@ const copy = {
         replay: 'Main duel lagi',
         instructions: 'Pemain 1 tekan A, pemain 2 tekan L, atau sentuh butang sendiri. Sepuluh saat untuk menang!',
         player: 'Pemain',
+        controller: 'Alat kawalan',
+        noController: 'Papan kekunci / sentuhan',
+        controllerHint:
+            'Sambungkan alat kawalan standard, tekan butang untuk mengaktifkannya, kemudian pilih pemain. Tekan butang muka bawah untuk menepuk.',
         time: 'Baki masa',
         loading: 'Sedang bersedia…',
         failed: 'Duel gagal dimuatkan.',
@@ -71,6 +79,7 @@ export default function Local({ locale }: GameProps) {
         setScores((previous) => (player === 0 ? [score, previous[1]] : [previous[0], score]));
     }, []);
     useLocalInput(phase === 'playing', tap);
+    const gamepads = useLocalGamepads(phase === 'playing', tap);
 
     useEffect(() => {
         if (phase !== 'playing') return;
@@ -105,6 +114,7 @@ export default function Local({ locale }: GameProps) {
         <section className="grid gap-5 rounded-[2rem] bg-[#174b45] p-5 text-center text-white sm:p-10">
             <h2 className="text-3xl font-black">{text.title}</h2>
             <p>{text.instructions}</p>
+            <p className="text-sm">{text.controllerHint}</p>
             <p className="text-2xl font-black tabular-nums">
                 {text.time}: {(remaining / 1000).toFixed(1)}
             </p>
@@ -114,6 +124,31 @@ export default function Local({ locale }: GameProps) {
                         <p className="font-bold">
                             {text.player} {player + 1}
                         </p>
+                        <label className="grid gap-1 text-sm">
+                            {text.controller} {player + 1}
+                            <select
+                                className="min-w-0 rounded-lg bg-white p-2 text-[#174b45]"
+                                aria-label={text.controller + ' ' + (player + 1)}
+                                value={gamepads.assigned[player] ?? ''}
+                                onChange={(event) =>
+                                    gamepads.assign(
+                                        player,
+                                        event.target.value === '' ? null : Number(event.target.value),
+                                    )
+                                }
+                            >
+                                <option value="">{text.noController}</option>
+                                {gamepads.available.map((index) => (
+                                    <option
+                                        key={index}
+                                        value={index}
+                                        disabled={gamepads.assigned[1 - player] === index}
+                                    >
+                                        {text.controller} {index + 1}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
                         <p data-testid={'local-score-' + player} className="text-4xl font-black tabular-nums">
                             {scores[player]}
                         </p>
