@@ -110,14 +110,17 @@ try {
         console.log('Browser solo journey passed: ' + manifest.id);
     }
 
-    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.includes('local-duel'))) {
-        await page.locator('a[href="/play/' + manifest.id + '"]').click();
-        await page.getByRole('button', { name: 'Two players on this device' }).click();
-        const { default: verify } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
-        await verify({ page, context, output });
-        await page.getByRole('link', { name: /All games/ }).click();
-        await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
-        console.log('Browser local duel passed: ' + manifest.id);
+    for (const { directory, manifest } of selected) {
+        for (const mode of manifest.modes.filter((mode) => mode.startsWith('local-'))) {
+            await page.locator('a[href="/play/' + manifest.id + '"]').click();
+            const label = mode === 'local-duel' ? 'Two players on this device' : 'Pass and play';
+            await page.getByRole('button', { name: label, exact: true }).click();
+            const { default: verify } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
+            await verify({ page, context, output, mode });
+            await page.getByRole('link', { name: /All games/ }).click();
+            await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+            console.log('Browser ' + mode + ' passed: ' + manifest.id);
+        }
     }
 
     if (!process.argv[2]) {

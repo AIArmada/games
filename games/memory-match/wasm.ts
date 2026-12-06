@@ -5,6 +5,8 @@ export async function loadRules() {
     const exported = await loadWasm(url);
     return {
         reset: exported('reset'),
+        turn: exported('turn'),
+        score: exported('score'),
         cardCount: exported('card_count'),
         pairCount: exported('pair_count'),
         reveal: exported('reveal'),
