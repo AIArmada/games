@@ -2,15 +2,31 @@ mod rules;
 
 use std::cell::RefCell;
 
-use rules::{CARD_COUNT, PAIR_COUNT, Round};
+use rules::{CARD_COUNT, PAIR_COUNT, Mode, Round};
 
 thread_local! {
-    static ROUND: RefCell<Round> = RefCell::new(Round::new(0));
+    static ROUND: RefCell<Round> = RefCell::new(Round::new(0, Mode::Solo));
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn reset(seed: u32) {
-    ROUND.with(|round| *round.borrow_mut() = Round::new(seed));
+pub extern "C" fn reset(seed: u32, players: u32) -> u32 {
+    let mode = match players {
+        1 => Mode::Solo,
+        2 => Mode::LocalTurns,
+        _ => return 0,
+    };
+    ROUND.with(|round| *round.borrow_mut() = Round::new(seed, mode));
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn turn() -> u32 {
+    ROUND.with(|round| round.borrow().turn() as u32)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn score(player: u32) -> u32 {
+    ROUND.with(|round| round.borrow().score(player as usize))
 }
 
 #[unsafe(no_mangle)]

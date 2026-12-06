@@ -1,7 +1,7 @@
 {
     "id": "memory-match",
-    "version": "0.1.0",
-    "modes": ["solo"],
+    "version": "0.2.0",
+    "modes": ["solo", "local-turns"],
     "minPlayers": 1,
     "maxPlayers": 1,
     "runtime": "rust-wasm",

@@ -11,7 +11,7 @@ export function inspectCartridge(directory, id) {
     if (
         !Array.isArray(manifest.modes) ||
         !manifest.modes.length ||
-        manifest.modes.some((mode) => !['solo', 'party', 'local-duel'].includes(mode)) ||
+        manifest.modes.some((mode) => !['solo', 'party', 'local-duel', 'local-turns'].includes(mode)) ||
         new Set(manifest.modes).size !== manifest.modes.length
     ) {
         throw new Error('Game modes must be nonempty and unique: ' + id);
@@ -28,11 +28,11 @@ export function inspectCartridge(directory, id) {
             throw new Error('Solo entrypoint does not match manifest: ' + name + ': ' + id);
         }
     }
-    const local = manifest.modes.includes('local-duel');
-    if (local && !solo) throw new Error('Local duel requires browser rules and solo entrypoint: ' + id);
+    const local = manifest.modes.some((mode) => mode === 'local-duel' || mode === 'local-turns');
+    if (local && !solo) throw new Error('Local play requires browser rules and solo entrypoint: ' + id);
     for (const name of ['Local.tsx', 'local.test.mjs']) {
         if (isFile(join(directory, name)) !== local) {
-            throw new Error('Local duel entrypoint does not match manifest: ' + name + ': ' + id);
+            throw new Error('Local play entrypoint does not match manifest: ' + name + ': ' + id);
         }
     }
     for (const name of ['Party.tsx', 'party.rs', 'party.test.mjs']) {

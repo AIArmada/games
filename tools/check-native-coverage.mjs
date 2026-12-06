@@ -16,9 +16,9 @@ export function verifyNativeCoverage(output, games) {
             const prefix =
                 mode === 'party'
                     ? 'features::rooms::rounds::' + module
-                    : mode === 'local-duel'
-                      ? module + 'tests::local_duel_'
-                      : module;
+                    : mode === 'solo'
+                      ? module
+                      : module + 'tests::' + mode.replaceAll('-', '_') + '_';
             if (!passed.some((name) => name.startsWith(prefix))) {
                 throw new Error('No passing native tests for ' + game.id + ' (' + mode + ')');
             }
