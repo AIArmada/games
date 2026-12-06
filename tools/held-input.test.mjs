@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHeldInput } from '../resources/js/features/games/held-input.ts';
+import { createHeldInput, createSplitInput } from '../resources/js/features/games/held-input.ts';
 
 export function verifyHeldInput() {
     const input = createHeldInput({ KeyA: 'left', ArrowLeft: 'left', KeyD: 'right' });
@@ -39,5 +39,23 @@ export function verifyHeldInput() {
     input.keyDown(key('KeyD'), true);
     input.clear();
     assert.deepEqual([...input.active()], []);
+    const split = createSplitInput([
+        { KeyA: 'left', KeyD: 'right' },
+        { ArrowLeft: 'left', ArrowRight: 'right' },
+    ]);
+    split.keyDown(key('KeyA'), true);
+    split.keyDown(key('ArrowRight'), true);
+    assert.deepEqual([...split.players[0].active()], ['left']);
+    assert.deepEqual([...split.players[1].active()], ['right']);
+    split.keyUp(key('KeyA'));
+    assert.deepEqual([...split.players[0].active()], []);
+    assert.deepEqual([...split.players[1].active()], ['right']);
+    split.players[0].press(pointer(1), 'right', true);
+    split.players[1].press(pointer(2), 'left', true);
+    split.players[0].release(pointer(1));
+    assert.deepEqual([...split.players[0].active()], []);
+    assert.deepEqual([...split.players[1].active()], ['right', 'left']);
+    split.clear();
+    assert.deepEqual([...split.players[1].active()], []);
     console.log('Shared held keyboard and multi-pointer input contract passed');
 }
