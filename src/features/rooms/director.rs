@@ -188,8 +188,7 @@ impl Playlist {
             if !eligible.contains(&game)
                 || PartyRound::relationship(game) != relationship
                 || scheduled.ends_at.checked_sub(scheduled.starts_at) != PartyRound::duration(game)
-                || (index > 0
-                    && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at) != intermission)
+                || (index > 0 && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at) != intermission)
             {
                 return false;
             }
