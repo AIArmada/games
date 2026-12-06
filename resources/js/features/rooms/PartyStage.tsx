@@ -62,8 +62,10 @@ export default function PartyStage({
             capability && room.players.length >= capability.minPlayers && room.players.length <= capability.maxPlayers,
         );
     });
+    const playlistGames = games.filter((game) => game.modes.party?.relationship === 'competitive');
+    const playlistEligible = eligible.filter((game) => game.modes.party?.relationship === 'competitive');
     const selected = playlistSelection(
-        eligible.map((game) => game.id),
+        playlistEligible.map((game) => game.id),
         preference,
         playlistLimits,
     );
@@ -169,8 +171,8 @@ export default function PartyStage({
                 <section className="grid gap-3 rounded-2xl bg-[#f2f6f3] p-4">
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
-                    {!eligible.length && <p>{copy.playlistEligibility}</p>}
-                    {eligible.length > 0 && selected.length === 0 && <p role="status">{copy.playlistSelectGame}</p>}
+                    {!playlistEligible.length && <p>{copy.playlistEligibility}</p>}
+                    {playlistEligible.length > 0 && selected.length === 0 && <p role="status">{copy.playlistSelectGame}</p>}
                     <p className="text-sm" data-testid="playlist-selection-limit">
                         {copy.playlistSelection
                             .replace('{count}', String(selected.length))
@@ -178,7 +180,7 @@ export default function PartyStage({
                     </p>
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
-                        {games.map((game) => (
+                        {playlistGames.map((game) => (
                             <label key={game.id} className="flex min-h-12 items-center gap-3 rounded-xl bg-white p-3">
                                 <input
                                     type="checkbox"
@@ -186,7 +188,7 @@ export default function PartyStage({
                                     checked={selected.includes(game.id)}
                                     disabled={
                                         busy ||
-                                        !eligible.includes(game) ||
+                                        !playlistEligible.includes(game) ||
                                         (!selected.includes(game.id) && !canInclude(selected, game.id, playlistLimits))
                                     }
                                     onChange={(event) => {

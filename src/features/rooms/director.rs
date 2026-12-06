@@ -118,7 +118,7 @@ impl Playlist {
         roster: Vec<(String, u32)>,
         seed: u32,
     ) -> Option<Self> {
-        let eligible = PartyRound::eligible(roster.len());
+        let eligible = PartyRound::playlist_eligible(roster.len());
         let games = options.selected(&eligible)?;
         let deadline = (now + i64::from(options.minutes) * 60_000).min(room_expires - 1);
         Self::build(
@@ -271,6 +271,18 @@ mod tests {
 
     fn roster() -> Vec<(String, u32)> {
         vec![("a".into(), 1), ("b".into(), 2)]
+    }
+
+    #[test]
+    fn cooperative_rounds_cannot_enter_individual_ranked_playlists() {
+        assert!(PartyRound::eligible(2).contains(&"circuit-relay"));
+        assert!(!PartyRound::playlist_eligible(2).contains(&"circuit-relay"));
+        let options = PlaylistOptions {
+            minutes: 3,
+            break_seconds: 5,
+            games: "circuit-relay,fast-tap".into(),
+        };
+        assert!(Playlist::new(&options, "p".into(), 0, 180_000, roster(), 1).is_none());
     }
 
     #[test]

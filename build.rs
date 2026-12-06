@@ -10,6 +10,7 @@ struct PartyCartridge {
     version: String,
     path: PathBuf,
     player_range: (u8, u8),
+    individual_playlist: bool,
 }
 
 fn main() {
@@ -51,6 +52,7 @@ fn main() {
                 version: game.version().to_owned(),
                 path: path.join("party.rs").canonicalize().expect("party source"),
                 player_range: game.party_player_range(),
+                individual_playlist: game.allows_individual_playlist(),
             });
         }
         games.push(game);
@@ -90,6 +92,15 @@ fn party_source(party: &[PartyCartridge]) -> String {
     source.push_str("}\nimpl PartyRound {\n");
     source.push_str("pub fn eligible(players: usize) -> Vec<&'static str> { [\n");
     for cartridge in party {
+        let id = &cartridge.id;
+        let (min, max) = cartridge.player_range;
+        writeln!(source, "({id:?}, {min}usize, {max}usize),").unwrap();
+    }
+    source.push_str(
+        "].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n",
+    );
+    source.push_str("pub fn playlist_eligible(players: usize) -> Vec<&'static str> { [\n");
+    for cartridge in party.iter().filter(|cartridge| cartridge.individual_playlist) {
         let id = &cartridge.id;
         let (min, max) = cartridge.player_range;
         writeln!(source, "({id:?}, {min}usize, {max}usize),").unwrap();

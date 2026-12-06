@@ -79,7 +79,10 @@ export function validateModes(game) {
             !['turn-based', 'realtime', 'timed-round'].includes(cap.timing) ||
             (['local-duel', 'local-split'].includes(mode) && cap.timing !== 'realtime') ||
             (mode === 'local-turns' && cap.timing !== 'turn-based') ||
-            cap.relationship !== (solo ? 'solo' : 'competitive') ||
+            !(solo
+                ? cap.relationship === 'solo'
+                : cap.relationship === 'competitive' ||
+                  (mode === 'party' && cap.relationship === 'cooperative' && cap.minPlayers >= 2 && cap.timing === 'turn-based')) ||
             cap.authority !== (browser ? 'local' : 'server') ||
             cap.resultEligibility !== (browser ? 'practice-only' : 'private-session') ||
             !Array.isArray(cap.inputs) ||
