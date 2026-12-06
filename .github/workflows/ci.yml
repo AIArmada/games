@@ -137,7 +137,7 @@ jobs:
                   echo "::add-mask::$REVERB_APP_SECRET"
                   npm run games:boundaries
                   npm run types:check
-                  npm run build
+                  env -u BROWSER_REVERB_APP_KEY -u BROWSER_REVERB_HOST -u BROWSER_REVERB_PORT -u BROWSER_REVERB_SCHEME npm run build
                   node tools/asset-budget.mjs
                   node tools/verify-party-assets.mjs
                   cp .env.example .env
@@ -149,7 +149,7 @@ jobs:
                   reverb=$!
                   target/debug/games > "$RUNNER_TEMP/games-server.log" 2>&1 &
                   server=$!
-                  SERVER_PORT=8001 target/debug/games > "$RUNNER_TEMP/games-peer.log" 2>&1 &
+                  SERVER_PORT=8001 BROWSER_REVERB_HOST=localhost target/debug/games > "$RUNNER_TEMP/games-peer.log" 2>&1 &
                   peer=$!
                   trap 'kill "$server" "$peer" "$reverb" 2>/dev/null || true' EXIT
                   for attempt in $(seq 1 30); do
@@ -174,6 +174,7 @@ jobs:
                   done
                   node --test tools/release-preflight.test.mjs
                   node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
+                  node tools/runtime-realtime-smoke.mjs
                   node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
                   kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
