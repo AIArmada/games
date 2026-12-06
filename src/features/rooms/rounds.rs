@@ -131,6 +131,12 @@ mod contract_tests {
                 let mut unversioned = encoded.clone();
                 unversioned["game"] = serde_json::json!(id);
                 assert!(serde_json::from_value::<PartyRound>(unversioned).is_err());
+                let mut obsolete = encoded.clone();
+                obsolete["obsolete"] = serde_json::json!(true);
+                assert!(serde_json::from_value::<PartyRound>(obsolete).is_err());
+                let mut obsolete_state = encoded.clone();
+                obsolete_state["state"]["obsolete"] = serde_json::json!(true);
+                assert!(serde_json::from_value::<PartyRound>(obsolete_state).is_err(), "{id}");
                 let restored: PartyRound = serde_json::from_value(encoded.clone()).unwrap();
                 assert_eq!(serde_json::to_value(&restored).unwrap(), encoded);
                 for at in [now, start.starts_at, start.ends_at] {

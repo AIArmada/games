@@ -46,3 +46,7 @@ Asset provenance file(s) and translation review:
 Human playtest, physical devices, limitations, unrun checks and blockers:
 
 Reviewer verdict / next action:
+
+## Development cutover acceptance
+
+- [ ] No backward compatibility, legacy paths, leftovers or backfill. Update canonical contracts, consumers, base migrations, fixtures and documentation together; remove obsolete code/assets and reject incompatible state. Retain actual supported functionality and negative regression tests. Report any unresolved violations before merge. This owner rule remains in force until explicitly revoked.

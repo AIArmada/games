@@ -77,7 +77,7 @@ fn party_source(party: &[PartyCartridge]) -> String {
         )
         .unwrap();
     }
-    source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\")] pub enum PartyRound {\n");
+    source.push_str("#[derive(serde::Serialize, serde::Deserialize)] #[serde(tag = \"game\", content = \"state\", deny_unknown_fields)] pub enum PartyRound {\n");
     for (index, PartyCartridge { id, version, .. }) in party.iter().enumerate() {
         let module = id.replace('-', "_");
         let tag = format!("{id}@{version}");
