@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { verifyNativeCoverage } from './check-native-coverage.mjs';
 
 const games = [
-    { id: 'sample-game', modes: ['solo', 'party'] },
-    { id: 'party-only', modes: ['party'] },
+    { id: 'sample-game', modes: { solo: {}, party: {} } },
+    { id: 'party-only', modes: { party: {} } },
 ];
 const log = [
     'test game_sample_game::tests::rules ... ok',
@@ -24,7 +24,7 @@ await test('requires actual passing native tests for every declared mode', () =>
 });
 
 await test('local duel requires a passing mode-specific native test', () => {
-    const local = [{ id: 'sample-game', modes: ['solo', 'local-duel'] }];
+    const local = [{ id: 'sample-game', modes: { solo: {}, 'local-duel': {} } }];
     assert.throws(() => verifyNativeCoverage(log, local), /local-duel/);
     assert.doesNotThrow(() =>
         verifyNativeCoverage(log + '\n' + 'test game_sample_game::tests::local_duel_isolation ... ok', local),
@@ -32,7 +32,7 @@ await test('local duel requires a passing mode-specific native test', () => {
 });
 
 await test('pass-and-play requires its own native tests rather than local duel or solo coverage', () => {
-    const local = [{ id: 'sample-game', modes: ['solo', 'local-turns'] }];
+    const local = [{ id: 'sample-game', modes: { solo: {}, 'local-turns': {} } }];
     assert.throws(
         () => verifyNativeCoverage(log + '\n' + 'test game_sample_game::tests::local_duel_isolation ... ok', local),
         /local-turns/,
