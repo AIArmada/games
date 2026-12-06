@@ -276,8 +276,8 @@ export default function Local({ locale }: LocalGameProps) {
             tabIndex={-1}
             className="grid gap-4 rounded-[2rem] bg-[#e5f1f5] p-3 text-[#17394e] sm:p-6"
             onKeyDown={(event) => input.keyDown(event, status === 'playing')}
-            onKeyUp={input.keyUp}
-            onBlur={input.blur}
+            onKeyUp={(event) => input.keyUp(event)}
+            onBlur={(event) => input.blur(event)}
         >
             <h2 className="text-2xl font-black">{text.title}</h2>
             <p>{text.instructions}</p>

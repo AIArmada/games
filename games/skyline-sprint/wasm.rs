@@ -106,7 +106,12 @@ pub extern "C" fn completed() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn split_winner(first_distance: f32, first_elapsed: f32, second_distance: f32, second_elapsed: f32) -> u32 {
+pub extern "C" fn split_winner(
+    first_distance: f32,
+    first_elapsed: f32,
+    second_distance: f32,
+    second_elapsed: f32,
+) -> u32 {
     rules::split_winner(first_distance, first_elapsed, second_distance, second_elapsed)
 }
 
