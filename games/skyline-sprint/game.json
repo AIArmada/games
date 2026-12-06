@@ -1,6 +1,6 @@
 {
     "id": "skyline-sprint",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "modes": {
         "solo": {
             "minPlayers": 1,
@@ -12,6 +12,19 @@
             "display": "personal",
             "timing": "realtime",
             "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        },
+        "local-split": {
+            "minPlayers": 2,
+            "maxPlayers": 2,
+            "runtime": "rust-wasm",
+            "renderer": "three",
+            "inputs": ["keyboard", "touch", "pointer"],
+            "topology": "device",
+            "display": "split",
+            "timing": "realtime",
+            "relationship": "competitive",
             "authority": "local",
             "resultEligibility": "practice-only"
         }
