@@ -1,0 +1,31 @@
+{
+    "id": "signal-sprint",
+    "version": "0.1.0",
+    "modes": {
+        "party": {
+            "minPlayers": 4,
+            "maxPlayers": 4,
+            "runtime": "rust-server",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "server-room",
+            "display": "shared-and-personal",
+            "timing": "turn-based",
+            "relationship": "team",
+            "authority": "server",
+            "resultEligibility": "private-session"
+        }
+    },
+    "translations": {
+        "en": {
+            "title": "Signal Sprint",
+            "description": "Two teams race to match signals, alternating turns within each team.",
+            "category": "Team competition"
+        },
+        "ms": {
+            "title": "Pecut Isyarat",
+            "description": "Dua pasukan berlumba memadankan isyarat secara bergilir dalam pasukan.",
+            "category": "Persaingan pasukan"
+        }
+    }
+}

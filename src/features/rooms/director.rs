@@ -277,6 +277,8 @@ mod tests {
     fn cooperative_rounds_cannot_enter_individual_ranked_playlists() {
         assert!(PartyRound::eligible(2).contains(&"circuit-relay"));
         assert!(!PartyRound::playlist_eligible(2).contains(&"circuit-relay"));
+        assert!(PartyRound::eligible(4).contains(&"signal-sprint"));
+        assert!(!PartyRound::playlist_eligible(4).contains(&"signal-sprint"));
         let options = PlaylistOptions {
             minutes: 3,
             break_seconds: 5,
