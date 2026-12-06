@@ -138,7 +138,8 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
                         <div className="grid grid-cols-2 gap-2">
                             {round.scores.map((score, index) => (
                                 <p key={index} className="rounded-xl bg-white/10 p-3 font-bold">
-                                    {copy.player} {index + 1}: <span data-testid={'memory-score-' + index}>{score}</span>
+                                    {copy.player} {index + 1}:{' '}
+                                    <span data-testid={'memory-score-' + index}>{score}</span>
                                 </p>
                             ))}
                         </div>

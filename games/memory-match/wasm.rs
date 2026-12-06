@@ -2,7 +2,7 @@ mod rules;
 
 use std::cell::RefCell;
 
-use rules::{CARD_COUNT, PAIR_COUNT, Mode, Round};
+use rules::{CARD_COUNT, Mode, PAIR_COUNT, Round};
 
 thread_local! {
     static ROUND: RefCell<Round> = RefCell::new(Round::new(0, Mode::Solo));

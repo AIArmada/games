@@ -56,7 +56,8 @@ export default async function verify({ page, context, output, mode }) {
         }
         assert.equal(pairs, 6);
         assert.ok(mismatches > 0);
-        const result = expected[0] === expected[1] ? 'Draw!' : 'Player ' + (expected[0] > expected[1] ? 1 : 2) + ' wins!';
+        const result =
+            expected[0] === expected[1] ? 'Draw!' : 'Player ' + (expected[0] > expected[1] ? 1 : 2) + ' wins!';
         await page.getByRole('status').filter({ hasText: result }).waitFor();
         await page.screenshot({ path: output + '/memory-pass-and-play.png' });
         await page.getByRole('button', { name: 'New game' }).click();
