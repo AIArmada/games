@@ -56,12 +56,12 @@ export default function PartyStage({
     const round = room.round;
     const playlist = room.playlist;
     const playlistActive = Boolean(playlist && !playlist.finished);
-    const eligible = games.filter(
-        (game) => {
-            const capability = game.modes.party;
-            return Boolean(capability && room.players.length >= capability.minPlayers && room.players.length <= capability.maxPlayers);
-        },
-    );
+    const eligible = games.filter((game) => {
+        const capability = game.modes.party;
+        return Boolean(
+            capability && room.players.length >= capability.minPlayers && room.players.length <= capability.maxPlayers,
+        );
+    });
     const selected = playlistSelection(
         eligible.map((game) => game.id),
         preference,

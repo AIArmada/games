@@ -71,10 +71,7 @@ fn rejects_invalid_manifest_fields() {
         assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "{field}");
     }
     let text = valid().to_string();
-    let duplicate = text.replace(
-        "\"modes\":{",
-        &format!("\"modes\":{{\"solo\":{},", capability("solo")),
-    );
+    let duplicate = text.replace("\"modes\":{", &format!("\"modes\":{{\"solo\":{},", capability("solo")));
     assert!(Manifest::parse("test-game", &duplicate).is_err());
     let mut manifest = valid();
     manifest["modes"]["solo"].as_object_mut().unwrap().remove("timing");
