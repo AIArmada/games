@@ -5,7 +5,7 @@ import type { GameManifest, Locale } from '../games/contracts';
 import { messages } from '../games/localization';
 import { findPartyCartridge } from './cartridges';
 import type { PartyProps } from './cartridges';
-import type { Snapshot } from './client';
+import type { Playlist, Snapshot } from './client';
 import { partyCopy } from './copy';
 import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
@@ -35,6 +35,7 @@ export default function PartyStage({
 }: Props) {
     const copy = partyCopy[locale];
     const [now, setNow] = useState(room.server_now_ms);
+    const [relationship, setRelationship] = useState<Playlist['relationship']>('competitive');
     const [preference, setPreference] = useState<string[] | null>(null);
     const [breakSeconds, setBreakSeconds] = useState(5);
     const clock = useRef({ server: room.server_now_ms, local: performance.now() });
@@ -62,8 +63,8 @@ export default function PartyStage({
             capability && room.players.length >= capability.minPlayers && room.players.length <= capability.maxPlayers,
         );
     });
-    const playlistGames = games.filter((game) => game.modes.party?.relationship === 'competitive');
-    const playlistEligible = eligible.filter((game) => game.modes.party?.relationship === 'competitive');
+    const playlistGames = games.filter((game) => game.modes.party?.relationship === relationship);
+    const playlistEligible = eligible.filter((game) => game.modes.party?.relationship === relationship);
     const selected = playlistSelection(
         playlistEligible.map((game) => game.id),
         preference,
@@ -127,7 +128,7 @@ export default function PartyStage({
                         </p>
                     )}
                     <div className="grid gap-2">
-                        {playlist.scores.map((score) => (
+                        {playlist.relationship === 'competitive' && playlist.scores.map((score) => (
                             <div
                                 key={score.id}
                                 className="flex items-center justify-between gap-2 rounded-xl bg-white p-3 font-bold"
@@ -141,6 +142,26 @@ export default function PartyStage({
                                 </span>
                             </div>
                         ))}
+                        {playlist.relationship === 'cooperative' && (
+                            <p className="rounded-xl bg-white p-3 font-bold" data-testid="playlist-goals">
+                                {copy.playlistGoals}: {playlist.goals_completed}/{playlist.completed}
+                            </p>
+                        )}
+                        {playlist.relationship === 'team' && (
+                            <>
+                                {playlist.teams.map((team) => (
+                                    <div key={team.number} className="rounded-xl bg-white p-3 font-bold">
+                                        <p data-testid={'playlist-team-' + team.number}>
+                                            {copy.playlistTeam} {team.number}: {team.wins} {copy.playlistWins}
+                                        </p>
+                                        <p className="text-sm">
+                                            {team.players.map((player) => copy.playerLabel + ' ' + player.number).join(', ')}
+                                        </p>
+                                    </div>
+                                ))}
+                                <p data-testid="playlist-draws">{copy.playlistDraws}: {playlist.draws}</p>
+                            </>
+                        )}
                     </div>
                     {room.role === 'host' && playlistActive && (
                         <button
@@ -171,6 +192,22 @@ export default function PartyStage({
                 <section className="grid gap-3 rounded-2xl bg-[#f2f6f3] p-4">
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
+                    <label className="grid gap-2 font-bold">
+                        {copy.playlistRelationship}
+                        <select
+                            className="min-h-12 rounded-xl border border-[#a5b3ad] bg-white p-3"
+                            value={relationship}
+                            disabled={busy}
+                            onChange={(event) => {
+                                setRelationship(event.target.value as Playlist['relationship']);
+                                setPreference(null);
+                            }}
+                        >
+                            <option value="competitive">{copy.playlistCompetitive}</option>
+                            <option value="cooperative">{copy.playlistCooperative}</option>
+                            <option value="team">{copy.playlistTeam}</option>
+                        </select>
+                    </label>
                     {!playlistEligible.length && <p>{copy.playlistEligibility}</p>}
                     {playlistEligible.length > 0 && selected.length === 0 && (
                         <p role="status">{copy.playlistSelectGame}</p>

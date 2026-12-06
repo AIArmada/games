@@ -1076,9 +1076,15 @@ async fn cooperative_room_inputs_require_the_current_admitted_player(app: Applic
         .await
         .assert_ok()
         .assert_json_path("round.data.progress", 2);
-    app.post(format!("{path}/playlist/3/5/circuit-relay"))
+    app.post(format!("{path}/playlist/3/5/circuit-relay,fast-tap"))
         .party(&host)
         .await
         .assert_status(409);
+    app.post(format!("{path}/playlist/3/5/circuit-relay"))
+        .party(&host)
+        .await
+        .assert_ok()
+        .assert_json_path("playlist.relationship", "cooperative")
+        .assert_json_path("playlist.goals_completed", 0);
     app.delete(&path).party(&host).await.assert_ok();
 }

@@ -3,14 +3,14 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 #[path = "src/features/catalog/manifest.rs"]
 mod game_manifest;
 
-use game_manifest::Manifest;
+use game_manifest::{Manifest, Relationship};
 
 struct PartyCartridge {
     id: String,
     version: String,
     path: PathBuf,
     player_range: (u8, u8),
-    individual_playlist: bool,
+    relationship: Relationship,
 }
 
 fn main() {
@@ -52,7 +52,7 @@ fn main() {
                 version: game.version().to_owned(),
                 path: path.join("party.rs").canonicalize().expect("party source"),
                 player_range: game.party_player_range(),
-                individual_playlist: game.allows_individual_playlist(),
+                relationship: game.party_relationship().expect("party relationship"),
             });
         }
         games.push(game);
@@ -99,15 +99,6 @@ fn party_source(party: &[PartyCartridge]) -> String {
     source.push_str(
         "].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n",
     );
-    source.push_str("pub fn playlist_eligible(players: usize) -> Vec<&'static str> { [\n");
-    for cartridge in party.iter().filter(|cartridge| cartridge.individual_playlist) {
-        let id = &cartridge.id;
-        let (min, max) = cartridge.player_range;
-        writeln!(source, "({id:?}, {min}usize, {max}usize),").unwrap();
-    }
-    source.push_str(
-        "].into_iter().filter_map(|(id, min, max)| (min..=max).contains(&players).then_some(id)).collect() }\n",
-    );
     source.push_str("pub fn game(&self) -> &'static str { match self {\n");
     for (index, PartyCartridge { id, .. }) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(_) => {id:?},").unwrap();
@@ -116,7 +107,7 @@ fn party_source(party: &[PartyCartridge]) -> String {
 
     source.push_str("fn completed_outcome(&self, scores: Vec<Score>) -> CompletedOutcome { match self {\n");
     for (index, cartridge) in party.iter().enumerate() {
-        if cartridge.individual_playlist {
+        if cartridge.relationship == Relationship::Competitive {
             writeln!(source, "Self::Game{index}(_) => CompletedOutcome::Competitive {{ scores: scores.into_iter().map(|score| CompletedScore {{ id: score.id, number: score.number, score: score.score }}).collect() }},").unwrap();
         } else {
             writeln!(source, "Self::Game{index}(round) => round.completed_outcome(),").unwrap();

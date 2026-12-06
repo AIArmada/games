@@ -166,8 +166,14 @@ mod tests {
         assert_eq!(winner, Some(1));
         assert_eq!(teams[0].score, 2);
         assert_eq!(teams[1].score, 1);
-        assert_eq!(teams[0].players.iter().map(|player| player.number).collect::<Vec<_>>(), [1, 3]);
-        assert_eq!(teams[1].players.iter().map(|player| player.number).collect::<Vec<_>>(), [2, 4]);
+        assert_eq!(
+            teams[0].players.iter().map(|player| player.number).collect::<Vec<_>>(),
+            [1, 3]
+        );
+        assert_eq!(
+            teams[1].players.iter().map(|player| player.number).collect::<Vec<_>>(),
+            [2, 4]
+        );
         assert_eq!(host.data["own_team"], serde_json::Value::Null);
         assert_eq!(host.data["can_act"], false);
         let stored = serde_json::to_value(&race).unwrap();

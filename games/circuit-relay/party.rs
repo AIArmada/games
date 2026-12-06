@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{CompletedOutcome, RoundView};
 use super::turns::TurnOrder;
+use super::{CompletedOutcome, RoundView};
 
 const COUNTDOWN_MS: i64 = 3_000;
 const GOAL: u32 = 6;
@@ -144,10 +144,7 @@ mod tests {
             panic!("expected cooperative outcome");
         };
         assert_eq!(progress, goal);
-        assert_eq!(
-            players.iter().map(|player| player.number).collect::<Vec<_>>(),
-            [1, 2]
-        );
+        assert_eq!(players.iter().map(|player| player.number).collect::<Vec<_>>(), [1, 2]);
         assert!(!round.input("round", "b", 8, round.target(), 4_000));
         assert!(!round.input("round", "b", 8, round.target(), TOTAL_DURATION_MS));
         assert!(

@@ -1,6 +1,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::features::catalog::{self, Relationship};
+
 #[derive(Serialize)]
 pub struct RoundView {
     pub game: &'static str,
@@ -80,7 +82,16 @@ pub(super) struct CompletedScore {
     pub score: u32,
 }
 
+pub(super) fn team_participants(roster: &[(String, u32)]) -> [Vec<CompletedParticipant>; 2] {
+    let teams = teams::TeamRoster::new(roster.to_vec());
+    std::array::from_fn(|index| teams.order(index).scores(0).into_iter().map(Into::into).collect())
+}
+
 impl PartyRound {
+    pub(super) fn relationship(game: &str) -> Option<Relationship> {
+        catalog::find(game)?.party_relationship()
+    }
+
     pub(super) fn completed_result(&self, cutoff: i64) -> Option<CompletedRound> {
         if self.active(cutoff) {
             return None;
@@ -113,7 +124,6 @@ fn valid_roster(players: &[(String, u32)]) -> bool {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
-    use crate::features::catalog;
 
     fn roster(count: usize) -> Vec<(String, u32)> {
         (1..=count)
@@ -139,11 +149,7 @@ mod contract_tests {
                 let players = roster(count);
                 let expected = (min..=max).contains(&count);
                 assert_eq!(PartyRound::eligible(count).contains(&id), expected, "{id}/{count}");
-                assert_eq!(
-                    PartyRound::playlist_eligible(count).contains(&id),
-                    expected && game.allows_individual_playlist(),
-                    "{id}/{count} playlist eligibility"
-                );
+                assert_eq!(PartyRound::relationship(id), game.party_relationship());
                 let round = PartyRound::new(id, "round".into(), now, players.clone(), 42);
                 assert_eq!(round.is_some(), expected, "{id}/{count}");
                 let Some(mut round) = round else {
@@ -206,8 +212,8 @@ mod contract_tests {
                 assert!(outcome.get("sequence").is_none());
                 assert!(result_json.get("scores").is_none());
                 assert_eq!(
-                    outcome["relationship"] == "competitive",
-                    game.allows_individual_playlist()
+                    outcome["relationship"],
+                    serde_json::to_value(game.party_relationship().unwrap()).unwrap()
                 );
                 assert_eq!(
                     serde_json::to_value(restored.completed_result(start.ends_at + 1000).unwrap()).unwrap(),
