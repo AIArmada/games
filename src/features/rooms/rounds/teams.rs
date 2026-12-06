@@ -94,7 +94,7 @@ mod tests {
         invalid["orders"][1]["players"][0]["number"] = serde_json::json!(7);
         assert!(serde_json::from_value::<TeamRoster>(invalid).is_err());
         let mut invalid = stored;
-        invalid["orders"][1]["players"].as_array_mut().unwrap().pop();
+        assert!(invalid["orders"][1]["players"].as_array_mut().unwrap().pop().is_some());
         assert!(serde_json::from_value::<TeamRoster>(invalid).is_err());
     }
 }
