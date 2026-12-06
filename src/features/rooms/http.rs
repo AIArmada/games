@@ -4,6 +4,8 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::config::browser::BrowserRealtime;
+
 use super::credential::{self, Budget, Credential};
 use super::limits::AdmissionAction;
 use super::state::AdmissionKind;
@@ -75,7 +77,10 @@ pub async fn page() -> Page {
         "maxRounds": super::director::MAX_ROUNDS,
         "durationsMs": durations,
     });
-    inertia::render("Party/Index", props! { games, playlistLimits => playlist_limits })
+    let config = laravel::config();
+    let allow_insecure = matches!(config.app.env.as_str(), "local" | "testing");
+    let realtime = config.section::<BrowserRealtime>().endpoint(allow_insecure);
+    inertia::render("Party/Index", props! { games, playlistLimits => playlist_limits, realtime })
 }
 
 fn admission_response(admission: Admission, secure: bool) -> Response {

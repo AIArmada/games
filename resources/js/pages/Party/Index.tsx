@@ -17,11 +17,20 @@ import type { Admission, Credentials, Snapshot } from '../../features/rooms/clie
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
+import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
 
-export default function Index({ games, playlistLimits }: { games: GameManifest[]; playlistLimits: PlaylistLimits }) {
+export default function Index({
+    games,
+    playlistLimits,
+    realtime,
+}: {
+    games: GameManifest[];
+    playlistLimits: PlaylistLimits;
+    realtime: RealtimeEndpoint | null;
+}) {
     const [locale, setLocale] = useLocale();
     const copy = partyCopy[locale];
     const [credentials, setCredentials] = useState<Credentials | null>(restore);
@@ -175,7 +184,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
         document.addEventListener('visibilitychange', visible);
         window.addEventListener('online', invalidate);
         invalidateRef.current = invalidate;
-        const unsubscribe = subscribe(credentials, invalidate, (value) => {
+        const unsubscribe = subscribe(credentials, realtime, (value) => {
             if (active()) setConnected(value);
         });
         void refresh();
@@ -188,7 +197,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
             window.clearTimeout(timer);
             setConnected(false);
         };
-    }, [credentials, connectionAttempt]);
+    }, [credentials, connectionAttempt, realtime]);
 
     useEffect(() => {
         if (!room) return;

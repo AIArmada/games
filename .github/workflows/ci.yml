@@ -125,10 +125,10 @@ jobs:
                   REVERB_SERVER_HOST: 127.0.0.1
                   REVERB_APP_ALLOWED_ORIGINS: 127.0.0.1
                   REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: none
-                  VITE_REVERB_APP_KEY: ci-party-key
-                  VITE_REVERB_HOST: 127.0.0.1
-                  VITE_REVERB_PORT: 8080
-                  VITE_REVERB_SCHEME: http
+                  BROWSER_REVERB_APP_KEY: ci-party-key
+                  BROWSER_REVERB_HOST: 127.0.0.1
+                  BROWSER_REVERB_PORT: 8080
+                  BROWSER_REVERB_SCHEME: http
                   QUEUE_CONNECTION: sync
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
                   CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

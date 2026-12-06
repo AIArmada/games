@@ -20,13 +20,13 @@ npm run dev runs server, queue and Vite with nodemon. /up health, / catalog, /pl
 
 ## Local realtime development
 
-Set BROADCAST_CONNECTION=reverb in your local .env, choose unique REVERB_APP_ID and REVERB_APP_KEY values, and generate a local REVERB_APP_SECRET with openssl rand -hex 32. Never commit the secret. Keep the existing VITE_REVERB_* variables pointing to the public address and key, not the secret. For loopback development use REVERB_HOST=localhost and REVERB_PORT=8080; for physical phones configure a reachable hostname and TLS. Set REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM=none; configure REVERB_APP_ALLOWED_ORIGINS for the actual permitted browser hostnames. The framework's native reverb feature is enabled. In a separate terminal from npm run dev (or laravel dev), start:
+Set BROADCAST_CONNECTION=reverb in your local .env, choose unique REVERB_APP_ID and REVERB_APP_KEY values, and generate a local REVERB_APP_SECRET with openssl rand -hex 32. Never commit the secret. Set BROWSER_REVERB_* to the public address and key, not the secret. For loopback development use REVERB_HOST=localhost and REVERB_PORT=8080; for physical phones configure a reachable hostname and TLS. Set REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM=none; configure REVERB_APP_ALLOWED_ORIGINS for the actual permitted browser hostnames. The framework's native reverb feature is enabled. In a separate terminal from npm run dev (or laravel dev), start:
 
 ```sh
 laravel reverb:start
 ```
 
-The Cargo alternative is cargo run --locked -- reverb:start. Restart Vite after changing its environment variables. Compiled portal CSP reads the same public VITE_REVERB_HOST, VITE_REVERB_PORT and VITE_REVERB_SCHEME at runtime; supply matching build and runtime values, including the actual public endpoint when backend publishing uses a separate internal address. Do not copy the Vite hot marker to staging/production. Local hot mode is the only CSP exception. Party UI reports connection status and has explicit reconnect; it does not silently poll if Reverb is absent. For production use managed Reverb per the locked framework guide, with actual TLS, origin, client-event, connection limits and failure recovery verification. See [realtime](realtime.md).
+The Cargo alternative is cargo run --locked -- reverb:start. Restart application processes after changing runtime BROWSER_REVERB_APP_KEY, BROWSER_REVERB_HOST, BROWSER_REVERB_PORT or BROWSER_REVERB_SCHEME. The server supplies the validated public endpoint in Party/Index Inertia props and uses the same validation for the CSP. No asset rebuild is needed to change the public endpoint. Configure the actual client-reachable endpoint separately from backend publishing when necessary. Do not copy the Vite hot marker to staging/production. Local hot mode is the only CSP exception. Party UI reports connection status and has explicit reconnect; it does not silently poll if Reverb is absent. For production use managed Reverb per the locked framework guide, with actual TLS, origin, client-event, connection limits and failure recovery verification. See [realtime](realtime.md).
 
 ## CI and deployment
 
