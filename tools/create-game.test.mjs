@@ -141,10 +141,37 @@ await test('party-only sources publish without generated WASM or solo entrypoint
 await test('local-only sources publish WASM and local entrypoints without a solo wrapper', (t) => {
     const options = fixture(t);
     const original = JSON.parse(readFileSync('games/memory-match/game.json', 'utf8'));
-    options.spec.manifest = { version: original.version, modes: { 'local-turns': original.modes['local-turns'] }, translations: original.translations };
-    options.spec.wasmExports = ['reset', 'turn', 'score', 'card_count', 'pair_count', 'reveal', 'clear_mismatch', 'visible', 'matched', 'attempts', 'pairs', 'has_mismatch', 'finished'];
-    for (const name of readdirSync(options.source)) rmSync(join(options.source, name), { recursive: true, force: true });
-    for (const name of ['Board.tsx', 'Local.tsx', 'local.test.mjs', 'rules.rs', 'wasm.rs', 'wasm.test.mjs', 'thumbnail.svg']) {
+    options.spec.manifest = {
+        version: original.version,
+        modes: { 'local-turns': original.modes['local-turns'] },
+        translations: original.translations,
+    };
+    options.spec.wasmExports = [
+        'reset',
+        'turn',
+        'score',
+        'card_count',
+        'pair_count',
+        'reveal',
+        'clear_mismatch',
+        'visible',
+        'matched',
+        'attempts',
+        'pairs',
+        'has_mismatch',
+        'finished',
+    ];
+    for (const name of readdirSync(options.source))
+        rmSync(join(options.source, name), { recursive: true, force: true });
+    for (const name of [
+        'Board.tsx',
+        'Local.tsx',
+        'local.test.mjs',
+        'rules.rs',
+        'wasm.rs',
+        'wasm.test.mjs',
+        'thumbnail.svg',
+    ]) {
         cpSync(join('games/memory-match', name), join(options.source, name));
     }
     writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));

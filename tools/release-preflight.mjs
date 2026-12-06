@@ -128,7 +128,11 @@ export function verifyFixtureIsolation(games, manifest, integration = false) {
     const game = games.find((entry) => entry.id === fixture);
     const entries = Object.keys(manifest).filter((key) => key.startsWith('games/' + fixture + '/'));
     if (integration) {
-        assert.deepEqual(Object.keys(game?.modes ?? {}), ['party'], 'Integration build must contain the party-only fixture');
+        assert.deepEqual(
+            Object.keys(game?.modes ?? {}),
+            ['party'],
+            'Integration build must contain the party-only fixture',
+        );
         assert.ok(entries.includes('games/' + fixture + '/Party.tsx'));
     } else {
         assert.equal(game, undefined, 'Temporary verification game cannot enter a release');

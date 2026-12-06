@@ -96,18 +96,14 @@ export function createCartridge({ root, id, source, dryRun = false }) {
     if (!lstatSync(specPath).isFile()) throw new Error('cartridge.json must be a regular file');
     const spec = JSON.parse(readFileSync(specPath, 'utf8'));
     const metadata = spec.manifest;
-    if (
-        !metadata ||
-        typeof metadata !== 'object' ||
-        Array.isArray(metadata) ||
-        Object.hasOwn(metadata, 'id')
-    ) {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || Object.hasOwn(metadata, 'id')) {
         throw new Error('Specify canonical manifest metadata without the generated id');
     }
     const manifest = { id, ...metadata };
     validateModes(manifest);
     const browser = hasBrowser(manifest);
-    if (!browser && Object.hasOwn(spec, 'wasmExports')) throw new Error('Party-only games must not declare WASM exports');
+    if (!browser && Object.hasOwn(spec, 'wasmExports'))
+        throw new Error('Party-only games must not declare WASM exports');
     const adapter = browser ? wasmAdapter(spec.wasmExports) : null;
     const stage = mkdtempSync(join(root, '.cartridge-'));
     try {

@@ -39,7 +39,10 @@ export function verifyHeldInput() {
     input.keyDown(key('KeyD'), true);
     input.clear();
     assert.deepEqual([...input.active()], []);
-    const split = createSplitInput([{ KeyA: 'left', KeyD: 'right' }, { ArrowLeft: 'left', ArrowRight: 'right' }]);
+    const split = createSplitInput([
+        { KeyA: 'left', KeyD: 'right' },
+        { ArrowLeft: 'left', ArrowRight: 'right' },
+    ]);
     split.keyDown(key('KeyA'), true);
     split.keyDown(key('ArrowRight'), true);
     assert.deepEqual([...split.players[0].active()], ['left']);

@@ -381,7 +381,9 @@ try {
         }
 
         async function startRound(manifest) {
-            assert.ok(guests.length >= manifest.modes.party.minPlayers && guests.length <= manifest.modes.party.maxPlayers);
+            assert.ok(
+                guests.length >= manifest.modes.party.minPlayers && guests.length <= manifest.modes.party.maxPlayers,
+            );
             const observers = [...guests, display];
             const observations = observers.map((player) =>
                 player.waitForResponse(async (response) => {

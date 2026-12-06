@@ -74,7 +74,8 @@ export function validateModes(game) {
             cap.runtime !== (browser ? 'rust-wasm' : 'rust-server') ||
             !['dom', 'three'].includes(cap.renderer) ||
             cap.topology !== (browser ? 'device' : 'server-room') ||
-            cap.display !== (solo ? 'personal' : mode === 'local-split' ? 'split' : browser ? 'shared' : 'shared-and-personal') ||
+            cap.display !==
+                (solo ? 'personal' : mode === 'local-split' ? 'split' : browser ? 'shared' : 'shared-and-personal') ||
             !['turn-based', 'realtime', 'timed-round'].includes(cap.timing) ||
             (['local-duel', 'local-split'].includes(mode) && cap.timing !== 'realtime') ||
             (mode === 'local-turns' && cap.timing !== 'turn-based') ||

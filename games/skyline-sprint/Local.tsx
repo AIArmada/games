@@ -10,7 +10,8 @@ import type { Rules } from './wasm';
 const copy = {
     en: {
         title: 'Skyline split-screen race',
-        instructions: 'Race the same course side by side. Player 1 uses A/D, S and W; player 2 uses the arrow keys. Hold your own touch controls to steer, brake or boost.',
+        instructions:
+            'Race the same course side by side. Player 1 uses A/D, S and W; player 2 uses the arrow keys. Hold your own touch controls to steer, brake or boost.',
         player: 'Player',
         start: 'Start split-screen race',
         pause: 'Pause both',
@@ -32,7 +33,8 @@ const copy = {
     },
     ms: {
         title: 'Perlumbaan Skyline skrin berbelah',
-        instructions: 'Berlumba di litar sama. Pemain 1 menggunakan A/D, S dan W; pemain 2 menggunakan kekunci anak panah. Tahan kawalan sentuh sendiri untuk belok, brek atau pecut.',
+        instructions:
+            'Berlumba di litar sama. Pemain 1 menggunakan A/D, S dan W; pemain 2 menggunakan kekunci anak panah. Tahan kawalan sentuh sendiri untuk belok, brek atau pecut.',
         player: 'Pemain',
         start: 'Mula perlumbaan skrin berbelah',
         pause: 'Jeda kedua-dua',
