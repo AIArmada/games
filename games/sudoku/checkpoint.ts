@@ -17,16 +17,17 @@ export type Checkpoint = {
     cells: [number, number][];
 };
 
-type StoredV2 = Checkpoint;
-type StoredV1 = Omit<Checkpoint, 'version' | 'finished'> & { version: 1 };
-type Stored = StoredV1 | StoredV2;
-
 function integer(value: unknown, max: number): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
 }
 
-function common(data: Partial<Stored>) {
+function valid(value: unknown): value is Checkpoint {
+    if (typeof value !== 'object' || value === null) return false;
+    const data = value as Partial<Checkpoint>;
     return (
+        Object.keys(data).length === 9 &&
+        data.version === VERSION &&
+        typeof data.finished === 'boolean' &&
         integer(data.seed, 0xffffffff) &&
         integer(data.difficulty, 2) &&
         integer(data.hints, 3) &&
@@ -46,13 +47,6 @@ function common(data: Partial<Stored>) {
     );
 }
 
-function valid(value: unknown): value is Stored {
-    if (typeof value !== 'object' || value === null) return false;
-    const data = value as Partial<Stored>;
-    if (data.version === 1) return common(data);
-    return data.version === VERSION && typeof (data as Partial<StoredV2>).finished === 'boolean' && common(data);
-}
-
 export function restore(rules: Rules): Checkpoint | null {
     try {
         const raw = localStorage.getItem(KEY);
@@ -63,9 +57,7 @@ export function restore(rules: Rules): Checkpoint | null {
         for (const [value, notes] of data.cells) {
             if (!rules.restoreCell(value, notes)) return null;
         }
-        return rules.restoreCommit()
-            ? { ...data, version: VERSION, finished: data.version === 2 ? data.finished : false }
-            : null;
+        return rules.restoreCommit() ? data : null;
     } catch {
         return null;
     }

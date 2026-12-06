@@ -145,6 +145,24 @@ export default async function verify({ page, browser, base, output, errors }) {
     await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
     assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
+    for (const obsoleteVersion of [true, false]) {
+        await page.evaluate((oldVersion) => {
+            const key = 'playroom.sudoku.checkpoint';
+            const data = JSON.parse(localStorage.getItem(key));
+            data.hints = 1;
+            if (oldVersion) {
+                data.version = 1;
+                delete data.finished;
+            } else {
+                data.obsolete = true;
+            }
+            localStorage.setItem(key, JSON.stringify(data));
+        }, obsoleteVersion);
+        await page.reload();
+        await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
+        assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
+        assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
+    }
     const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,

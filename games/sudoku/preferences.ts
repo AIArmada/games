@@ -20,6 +20,7 @@ function valid(value: unknown): value is Preferences {
     if (typeof value !== 'object' || value === null) return false;
     const data = value as Partial<Preferences>;
     return (
+        Object.keys(data).length === 5 &&
         data.version === VERSION &&
         (data.quality === 'standard' || data.quality === 'low') &&
         (data.timer === 'off' || data.timer === 'end' || data.timer === 'always') &&
@@ -41,7 +42,8 @@ export function loadPreferences(): Preferences {
 
 export function savePreferences(data: Preferences) {
     try {
-        localStorage.setItem(KEY, JSON.stringify({ ...data, version: VERSION }));
+        if (!valid(data)) return false;
+        localStorage.setItem(KEY, JSON.stringify(data));
         return true;
     } catch {
         return false;
