@@ -1,6 +1,7 @@
 export type Locale = 'en' | 'ms';
 
-export type GameMode = 'solo' | 'party' | 'local-duel';
+export type LocalMode = 'local-duel' | 'local-turns';
+export type GameMode = 'solo' | 'party' | LocalMode;
 
 export interface GameManifest {
     id: string;
@@ -16,4 +17,8 @@ export interface GameManifest {
 
 export interface GameProps {
     locale: Locale;
+}
+
+export interface LocalGameProps extends GameProps {
+    mode: LocalMode;
 }

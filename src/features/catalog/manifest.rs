@@ -21,6 +21,7 @@ enum Mode {
     Solo,
     Party,
     LocalDuel,
+    LocalTurns,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -91,8 +92,8 @@ impl Manifest {
         if manifest.supports_solo() != matches!(manifest.runtime, Runtime::RustWasm) {
             return Err("runtime must match declared solo support".into());
         }
-        if manifest.supports_local_duel() && !manifest.supports_solo() {
-            return Err("local duel requires browser rules and solo entrypoint".into());
+        if manifest.supports_local() && !manifest.supports_solo() {
+            return Err("local play requires browser rules and solo entrypoint".into());
         }
         let valid_player_range = if manifest.supports_party() {
             (1..=8).contains(&manifest.min_players)
@@ -133,8 +134,8 @@ impl Manifest {
         self.modes.contains(&Mode::Solo)
     }
 
-    pub fn supports_local_duel(&self) -> bool {
-        self.modes.contains(&Mode::LocalDuel)
+    pub fn supports_local(&self) -> bool {
+        self.modes.contains(&Mode::LocalDuel) || self.modes.contains(&Mode::LocalTurns)
     }
 
     pub fn supports_party(&self) -> bool {
@@ -158,8 +159,8 @@ impl Manifest {
             }
         }
         for name in ["Local.tsx", "local.test.mjs"] {
-            if directory.join(name).is_file() != self.supports_local_duel() {
-                return Err(format!("local duel entrypoint does not match manifest: {name}"));
+            if directory.join(name).is_file() != self.supports_local() {
+                return Err(format!("local play entrypoint does not match manifest: {name}"));
             }
         }
         for name in ["party.rs", "Party.tsx", "party.test.mjs"] {

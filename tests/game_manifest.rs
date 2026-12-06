@@ -90,10 +90,16 @@ fn local_duel_requires_browser_rules_and_owned_entrypoints() {
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     manifest["modes"] = json!(["solo", "local-duel"]);
     let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
-    assert!(parsed.supports_local_duel());
+    assert!(parsed.supports_local());
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
-    assert!(parsed.verify_files(&directory.join("memory-match")).is_err());
-    assert!(catalog::find("fast-tap").unwrap().supports_local_duel());
+    assert!(parsed.verify_files(&directory.join("number-trail")).is_err());
+    assert!(catalog::find("fast-tap").unwrap().supports_local());
+    assert!(catalog::find("memory-match").unwrap().supports_local());
+    manifest["modes"] = json!(["local-turns"]);
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+    manifest["modes"] = json!(["solo", "local-turns"]);
+    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+    assert!(parsed.verify_files(&directory.join("memory-match")).is_ok());
 }
 
 #[test]

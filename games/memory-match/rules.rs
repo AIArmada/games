@@ -1,7 +1,16 @@
 pub const CARD_COUNT: usize = 12;
 pub const PAIR_COUNT: u32 = 6;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Solo,
+    LocalTurns,
+}
+
 pub struct Round {
+    mode: Mode,
+    turn: usize,
+    scores: [u32; 2],
     cards: [u32; CARD_COUNT],
     matched: u16,
     first: Option<usize>,
@@ -11,7 +20,7 @@ pub struct Round {
 }
 
 impl Round {
-    pub fn new(seed: u32) -> Self {
+    pub fn new(seed: u32, mode: Mode) -> Self {
         let mut cards = [0; CARD_COUNT];
         for (index, card) in cards.iter_mut().enumerate() {
             *card = (index / 2) as u32 + 1;
@@ -24,6 +33,9 @@ impl Round {
         }
 
         Self {
+            mode,
+            turn: 0,
+            scores: [0; 2],
             cards,
             matched: 0,
             first: None,
@@ -43,6 +55,7 @@ impl Round {
             if self.cards[first] == self.cards[index] {
                 self.matched |= (1 << first) | (1 << index);
                 self.pairs += 1;
+                self.scores[self.turn] += 1;
                 self.first = None;
             } else {
                 self.second = Some(index);
@@ -57,7 +70,18 @@ impl Round {
     pub fn clear_mismatch(&mut self) {
         if self.second.take().is_some() {
             self.first = None;
+            if self.mode == Mode::LocalTurns {
+                self.turn = 1 - self.turn;
+            }
         }
+    }
+
+    pub fn turn(&self) -> usize {
+        self.turn
+    }
+
+    pub fn score(&self, player: usize) -> u32 {
+        self.scores.get(player).copied().unwrap_or(0)
     }
 
     pub fn visible(&self, index: usize) -> u32 {
@@ -94,20 +118,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_turns_match_retains_turn_mismatch_passes_and_scores_are_isolated() {
+        let mut round = Round::new(42, Mode::LocalTurns);
+        let pair: Vec<_> = (0..CARD_COUNT).filter(|index| round.cards[*index] == 1).collect();
+        round.reveal(pair[0]);
+        round.reveal(pair[1]);
+        assert_eq!(round.score(0), 1);
+        assert_eq!(round.score(1), 0);
+        assert_eq!(round.turn(), 0);
+        let a = (0..CARD_COUNT).find(|index| round.cards[*index] == 2).unwrap();
+        let b = (0..CARD_COUNT).find(|index| round.cards[*index] == 3).unwrap();
+        round.reveal(a);
+        round.reveal(b);
+        assert_eq!(round.turn(), 0);
+        assert_eq!(round.reveal(pair[0]), 0);
+        round.clear_mismatch();
+        assert_eq!(round.turn(), 1);
+        round.clear_mismatch();
+        assert_eq!(round.turn(), 1);
+        for value in 2..=PAIR_COUNT {
+            let pair: Vec<_> = (0..CARD_COUNT).filter(|index| round.cards[*index] == value).collect();
+            round.reveal(pair[0]);
+            round.reveal(pair[1]);
+        }
+        assert!(round.is_finished());
+        assert_eq!(round.score(0), 1);
+        assert_eq!(round.score(1), 5);
+        assert_eq!(round.score(0) + round.score(1), PAIR_COUNT);
+    }
+
+    #[test]
     fn seeded_board_contains_exactly_two_of_every_card() {
         for seed in 0..100 {
-            let round = Round::new(seed);
+            let round = Round::new(seed, Mode::Solo);
             for value in 1..=PAIR_COUNT {
                 assert_eq!(round.cards.iter().filter(|card| **card == value).count(), 2);
             }
-            assert_eq!(round.cards, Round::new(seed).cards);
+            assert_eq!(round.cards, Round::new(seed, Mode::Solo).cards);
         }
-        assert_ne!(Round::new(1).cards, Round::new(2).cards);
+        assert_ne!(Round::new(1, Mode::Solo).cards, Round::new(2, Mode::Solo).cards);
     }
 
     #[test]
     fn mismatch_blocks_further_reveals_until_cleared() {
-        let mut round = Round::new(42);
+        let mut round = Round::new(42, Mode::Solo);
         let other = (1..CARD_COUNT)
             .find(|index| round.cards[*index] != round.cards[0])
             .unwrap();
@@ -129,7 +183,7 @@ mod tests {
 
     #[test]
     fn matching_all_pairs_finishes_without_double_scoring() {
-        let mut round = Round::new(42);
+        let mut round = Round::new(42, Mode::Solo);
         for value in 1..=PAIR_COUNT {
             let positions: Vec<_> = (0..CARD_COUNT).filter(|index| round.cards[*index] == value).collect();
             round.reveal(positions[0]);

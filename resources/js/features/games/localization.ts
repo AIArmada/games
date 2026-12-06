@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Locale } from './contracts';
+import type { GameMode, Locale } from './contracts';
 
 export const messages = {
     en: {
@@ -13,6 +13,7 @@ export const messages = {
         library: 'Pick a game',
         solo: 'Solo',
         localDuel: 'Two players on this device',
+        localTurns: 'Pass and play',
         playMode: 'Play mode',
         play: 'Play now',
         loading: 'Loading game…',
@@ -37,6 +38,7 @@ export const messages = {
         library: 'Pilih permainan',
         solo: 'Solo',
         localDuel: 'Dua pemain pada peranti ini',
+        localTurns: 'Main bergilir',
         playMode: 'Mod permainan',
         play: 'Main sekarang',
         loading: 'Memuatkan permainan…',
@@ -83,4 +85,15 @@ export function useLocale() {
     }, [locale]);
 
     return [locale, setLocale] as const;
+}
+
+export function modeLabel(mode: GameMode, locale: Locale): string {
+    const copy = messages[locale];
+    const labels: Record<GameMode, string> = {
+        solo: copy.solo,
+        party: copy.party,
+        'local-duel': copy.localDuel,
+        'local-turns': copy.localTurns,
+    };
+    return labels[mode];
 }
