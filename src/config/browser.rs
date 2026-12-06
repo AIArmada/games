@@ -70,7 +70,8 @@ impl BrowserRealtime {
     }
 
     pub fn websocket_origin(&self, allow_insecure: bool) -> Option<String> {
-        self.endpoint(allow_insecure).map(|endpoint| endpoint.websocket_origin())
+        self.endpoint(allow_insecure)
+            .map(|endpoint| endpoint.websocket_origin())
     }
 }
 

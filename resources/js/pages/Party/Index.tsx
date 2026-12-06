@@ -184,7 +184,7 @@ export default function Index({
         document.addEventListener('visibilitychange', visible);
         window.addEventListener('online', invalidate);
         invalidateRef.current = invalidate;
-        const unsubscribe = subscribe(credentials, realtime, (value) => {
+        const unsubscribe = subscribe(credentials, realtime, invalidate, (value) => {
             if (active()) setConnected(value);
         });
         void refresh();

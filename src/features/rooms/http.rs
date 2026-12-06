@@ -80,7 +80,10 @@ pub async fn page() -> Page {
     let config = laravel::config();
     let allow_insecure = matches!(config.app.env.as_str(), "local" | "testing");
     let realtime = config.section::<BrowserRealtime>().endpoint(allow_insecure);
-    inertia::render("Party/Index", props! { games, playlistLimits => playlist_limits, realtime })
+    inertia::render(
+        "Party/Index",
+        props! { games, playlistLimits => playlist_limits, realtime },
+    )
 }
 
 fn admission_response(admission: Admission, secure: bool) -> Response {
