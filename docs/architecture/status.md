@@ -59,4 +59,4 @@ See [current handover](../HANDOVER.md) for exact evidence through #57; the older
 
 - Completed party round projections include the manifest game version; private round serialization rejects different or missing versions. Verified #65, with the version progression gate verified #66. No durable result storage or ranking activation.
 
-- Atomic Redis room creation pause and read-only drain gate verified #67. Native Inertia HTML/JSON representation preflight implemented, CI pending. No new adapter, durable storage or analytics activation.
+- Atomic Redis room creation pause and read-only drain gate verified #67. Native Inertia HTML/JSON and stale asset-version reload preflight verified #68. No new adapter, durable storage or analytics activation.
