@@ -273,6 +273,33 @@ try {
             headers: { 'X-Party-Admission': guestChannel, Accept: 'application/json' },
         });
         assert.equal(unauthorized.status(), 404);
+        const displayContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+        const display = await displayContext.newPage();
+        display.on('pageerror', (error) => errors.push(error.message));
+        await display.goto(invite);
+        await display.getByRole('button', { name: 'Request to join as display' }).click();
+        await display.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
+        const displayPair = await display.getByTestId('pairing-code').textContent();
+        await page.getByText(displayPair, { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Approve' }).click();
+        await display.getByRole('heading', { name: 'Shared display' }).waitFor();
+        await display.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+        await page.getByText('Display 1', { exact: true }).waitFor();
+        assert.equal(await display.getByRole('button', { name: 'Close room' }).count(), 0);
+        assert.equal(await display.getByRole('button', { name: 'Start Fast Tap', exact: true }).count(), 0);
+        const displayChannel = await display.evaluate(
+            () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+        );
+        const denied = await display.request.delete(base + '/api/rooms/' + roomCode, {
+            headers: { 'X-Party-Admission': displayChannel, Accept: 'application/json' },
+        });
+        assert.equal(denied.status(), 404);
+        await display.reload();
+        await display.getByRole('heading', { name: 'Shared display' }).waitFor();
+        await display.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+        await display.getByRole('button', { name: 'Present on big screen' }).click();
+        await display.getByRole('button', { name: 'Exit presentation' }).waitFor();
+
         const partyGames = selected
             .filter(({ manifest }) => manifest.modes.includes('party'))
             .sort((a, b) => a.manifest.minPlayers - b.manifest.minPlayers);
@@ -328,7 +355,8 @@ try {
 
         async function startRound(manifest) {
             assert.ok(guests.length >= manifest.minPlayers && guests.length <= manifest.maxPlayers);
-            const observations = guests.map((player) =>
+            const observers = [...guests, display];
+            const observations = observers.map((player) =>
                 player.waitForResponse(async (response) => {
                     if (
                         response.request().method() !== 'GET' ||
@@ -362,6 +390,12 @@ try {
                 assert.equal(playerSnapshot.round.id, snapshot.round.id);
                 assert.deepEqual(playerSnapshot.round.scores, snapshot.round.scores);
             }
+            const displaySnapshot = await observed[guests.length].json();
+            assert.equal(displaySnapshot.role, 'display');
+            assert.equal(displaySnapshot.own_id, null);
+            assert.equal(displaySnapshot.round.id, snapshot.round.id);
+            assert.deepEqual(displaySnapshot.round.scores, snapshot.round.scores);
+            assert.deepEqual(displaySnapshot.round.data, snapshot.round.data);
             previousRound = snapshot.round.id;
             return {
                 hostRound: snapshot.round,
@@ -445,7 +479,7 @@ try {
             assert.ok(initialPlaylist.games.length >= 2);
             assert.ok(initialPlaylist.games.every((game) => game === 'fast-tap'));
             const total = initialPlaylist.games.length;
-            for (const participant of [page, guest]) {
+            for (const participant of [page, guest, display]) {
                 await participant
                     .getByTestId('playlist-progress')
                     .filter({ hasText: '1/' + total })
@@ -456,13 +490,13 @@ try {
                 .getByTestId('playlist-progress')
                 .filter({ hasText: '1/' + total })
                 .waitFor();
-            for (const participant of [page, guest]) {
+            for (const participant of [page, guest, display]) {
                 await participant
                     .getByTestId('playlist-progress')
                     .filter({ hasText: '2/' + total })
                     .waitFor({ timeout: 45000 });
             }
-            for (const participant of [page, guest]) {
+            for (const participant of [page, guest, display]) {
                 await participant
                     .getByRole('status')
                     .filter({ hasText: `Round 2/${total}: Fast Tap` })
@@ -482,6 +516,12 @@ try {
             assert.equal(new Set(hostRound.scores.map((score) => score.id)).size, 2);
             await verifyPartyCartridgeRecovery({ page, guest, roomCode, hostRound, base });
         }
+        await display.screenshot({ path: output + '/party-independent-display.png' });
+        await display.getByRole('button', { name: 'Exit presentation' }).click();
+        await display.getByRole('button', { name: 'Leave room' }).click();
+        await display.getByRole('button', { name: 'Create a room' }).waitFor();
+        await page.getByText('Display 1', { exact: true }).waitFor({ state: 'hidden' });
+        await displayContext.close();
         await page.getByRole('button', { name: 'Close room' }).click();
         for (const player of guests) {
             await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
