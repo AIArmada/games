@@ -1,9 +1,11 @@
 export type Locale = 'en' | 'ms';
 
+export type GameMode = 'solo' | 'party' | 'local-duel';
+
 export interface GameManifest {
     id: string;
     version: string;
-    modes: ('solo' | 'party')[];
+    modes: GameMode[];
     minPlayers: number;
     maxPlayers: number;
     runtime: 'rust-wasm' | 'rust-server';

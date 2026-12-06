@@ -84,6 +84,19 @@ fn party_declaration_requires_supported_player_range() {
 }
 
 #[test]
+fn local_duel_requires_browser_rules_and_owned_entrypoints() {
+    let mut manifest = valid();
+    manifest["modes"] = json!(["local-duel"]);
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+    manifest["modes"] = json!(["solo", "local-duel"]);
+    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+    assert!(parsed.supports_local_duel());
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
+    assert!(parsed.verify_files(&directory.join("memory-match")).is_err());
+    assert!(catalog::find("fast-tap").unwrap().supports_local_duel());
+}
+
+#[test]
 fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
     let mut count = 0;

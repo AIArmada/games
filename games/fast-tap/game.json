@@ -1,7 +1,7 @@
 {
     "id": "fast-tap",
-    "version": "0.1.1",
-    "modes": ["solo", "party"],
+    "version": "0.2.0",
+    "modes": ["solo", "local-duel", "party"],
     "minPlayers": 1,
     "maxPlayers": 8,
     "runtime": "rust-wasm",

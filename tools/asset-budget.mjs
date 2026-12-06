@@ -53,11 +53,12 @@ export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BY
     const modes = [];
     for (const game of games) {
         for (const mode of game.modes) {
-            const source = 'games/' + game.id + '/' + (mode === 'solo' ? 'Game.tsx' : 'Party.tsx');
+            const entrypoint = mode === 'solo' ? 'Game.tsx' : mode === 'local-duel' ? 'Local.tsx' : 'Party.tsx';
+            const source = 'games/' + game.id + '/' + entrypoint;
             const key = entry(source);
             if (shell.has(manifest[key].file)) throw new Error('Catalog eagerly loads cartridge: ' + source);
             const keys = [key];
-            if (mode === 'solo') {
+            if (mode !== 'party') {
                 const wasm = 'games/' + game.id + '/rules.wasm';
                 const wasmKey = Object.keys(manifest).find(
                     (candidate) => candidate === wasm || manifest[candidate].src === wasm,

@@ -7,11 +7,13 @@ const shared = new Set([
     'resources/js/features/games/contracts',
     'resources/js/features/games/loadWasm',
     'resources/js/features/games/held-input',
+    'resources/js/features/games/local-input',
     'resources/js/features/rooms/cartridges',
 ]);
 
 const discovery = new Map([
     ['resources/js/features/games/cartridges.ts', 'games/*/Game.tsx'],
+    ['resources/js/features/games/local-cartridges.ts', 'games/*/Local.tsx'],
     ['resources/js/features/games/thumbnails.ts', 'games/*/thumbnail.svg'],
     ['resources/js/features/rooms/cartridges.ts', 'games/*/Party.tsx'],
 ]);
