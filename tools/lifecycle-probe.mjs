@@ -46,8 +46,8 @@ export async function lifecycleSnapshot(page) {
     return page.evaluate(() => window.__cartridgeLifecycle());
 }
 
-export async function verifyLifecycleProbe(browser) {
-    const context = await browser.newContext();
+export async function verifyLifecycleProbe(newContext) {
+    const context = await newContext();
     try {
         await installLifecycleProbe(context);
         const page = await context.newPage();

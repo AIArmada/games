@@ -51,3 +51,39 @@ export async function guardLanContext(context, origins, violations) {
         },
     );
 }
+
+export async function verifyLanGuard(browser, origins) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const violations = [];
+    try {
+        await guardLanContext(context, origins, violations);
+        const page = await context.newPage();
+        const result = await page.evaluate(async () => {
+            const httpBlocked = await fetch('https://outside.invalid/probe').then(
+                () => false,
+                () => true,
+            );
+            const socketBlocked = await new Promise((resolve) => {
+                const socket = new WebSocket('wss://outside.invalid/probe');
+                const timer = setTimeout(() => resolve(false), 5000);
+                socket.addEventListener('open', () => {
+                    clearTimeout(timer);
+                    resolve(false);
+                });
+                socket.addEventListener('close', (event) => {
+                    clearTimeout(timer);
+                    resolve(event.code === 1008);
+                });
+            });
+            return { httpBlocked, socketBlocked };
+        });
+        assert.deepEqual(result, { httpBlocked: true, socketBlocked: true });
+        assert.deepEqual(violations, [
+            'HTTP request to https://outside.invalid',
+            'WebSocket request to wss://outside.invalid',
+        ]);
+    } finally {
+        await context.close();
+    }
+    console.log('Actual browser LAN guard blocked external HTTP and WebSocket requests');
+}

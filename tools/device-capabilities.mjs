@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-export async function verifyDeviceCapabilities(chromium, browser, base) {
+export async function verifyDeviceCapabilities(chromium, newContext, base) {
     const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
     const entry = (id) => {
         const file = manifest['games/' + id + '/Game.tsx']?.file;
@@ -21,7 +21,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
 
     const withoutGraphics = await chromium.launch({ args: ['--disable-webgl'] });
     try {
-        const context = await withoutGraphics.newContext({ locale: 'en-US' });
+        const context = await newContext({ locale: 'en-US' }, withoutGraphics);
         const page = await verifyBlocked(context, 'skyline-sprint', 'This 3D game requires WebGL 2');
         assert.equal(await page.evaluate(() => document.createElement('canvas').getContext('webgl2') === null), true);
         await page.getByRole('link', { name: /All games/ }).click();
@@ -31,7 +31,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
         await withoutGraphics.close();
     }
 
-    const withoutWasm = await browser.newContext({ locale: 'ms-MY' });
+    const withoutWasm = await newContext({ locale: 'ms-MY' });
     try {
         await withoutWasm.addInitScript(() => {
             Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true });

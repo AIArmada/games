@@ -20,7 +20,7 @@ function solve(lights) {
     throw new Error('Unsolvable board');
 }
 
-export default async function verify({ page, browser, base, output }) {
+export default async function verify({ page, newContext, base, output }) {
     await page.getByRole('button', { name: 'Start puzzle' }).click();
     const tiles = page.getByRole('button', { name: /^Lantern \d+$/ });
     assert.equal(await tiles.count(), 16);
@@ -48,7 +48,7 @@ export default async function verify({ page, browser, base, output }) {
     await page.getByRole('heading', { name: 'Logik Tanglung' }).waitFor();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
 
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {
         const touch = await context.newPage();
         await touch.goto(base + '/play/lantern-logic');

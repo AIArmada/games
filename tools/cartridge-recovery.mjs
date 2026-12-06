@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-export async function verifyCartridgeRecovery(browser, base) {
+export async function verifyCartridgeRecovery(newContext, base) {
     const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
     const entry = manifest['games/fast-tap/Game.tsx'];
     assert.ok(entry?.file, 'Actual built Fast Tap entry is required for recovery verification');
-    const context = await browser.newContext({ locale: 'en-US' });
+    const context = await newContext({ locale: 'en-US' });
     try {
         const page = await context.newPage();
         const pattern = '**/build/' + entry.file;

@@ -11,7 +11,7 @@ import { verifyGamepads } from './gamepad-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
-import { guardLanContext, lanOrigins } from './lan-network.mjs';
+import { guardLanContext, lanOrigins, verifyLanGuard } from './lan-network.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -40,8 +40,8 @@ const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const violations = [];
-async function newContext(options) {
-    const context = await browser.newContext(lan ? { ...options, serviceWorkers: 'block' } : options);
+async function newContext(options, owner = browser) {
+    const context = await owner.newContext(lan ? { ...options, serviceWorkers: 'block' } : options);
     if (lan) await guardLanContext(context, lan, violations);
     return context;
 }
@@ -68,7 +68,8 @@ try {
     verifyHeldInput();
     verifyGamepads();
     verifyPlaylistSelection();
-    await verifyLifecycleProbe(browser);
+    await verifyLifecycleProbe(newContext);
+    if (lan) await verifyLanGuard(browser, lan);
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
     assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
@@ -106,7 +107,7 @@ try {
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
         const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
-        await verify({ page, browser, base, output, errors });
+        await verify({ page, newContext, base, output, errors });
         const before = await lifecycleSnapshot(page);
         await page.getByRole('link', { name: /All games/ }).click();
         await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
@@ -151,8 +152,8 @@ try {
     }
 
     if (!process.argv[2]) {
-        await verifyCartridgeRecovery(browser, base);
-        await verifyDeviceCapabilities(chromium, browser, base);
+        await verifyCartridgeRecovery(newContext, base);
+        await verifyDeviceCapabilities(chromium, newContext, base);
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
