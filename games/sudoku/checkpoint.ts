@@ -1,18 +1,19 @@
 import type { Rules } from './wasm';
 
 const KEY = 'playroom.sudoku.checkpoint';
-const VERSION = 1;
+const VERSION = 2;
 const MAX_BYTES = 4096;
 const MAX_SECONDS = 31_536_000;
 
 export type Checkpoint = {
-    version: 1;
+    version: 2;
     seed: number;
     difficulty: number;
     hints: number;
     seconds: number;
     selected: number;
     pencil: boolean;
+    finished: boolean;
     cells: [number, number][];
 };
 
@@ -24,7 +25,9 @@ function valid(value: unknown): value is Checkpoint {
     if (typeof value !== 'object' || value === null) return false;
     const data = value as Partial<Checkpoint>;
     return (
+        Object.keys(data).length === 9 &&
         data.version === VERSION &&
+        typeof data.finished === 'boolean' &&
         integer(data.seed, 0xffffffff) &&
         integer(data.difficulty, 2) &&
         integer(data.hints, 3) &&
