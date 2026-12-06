@@ -22,7 +22,7 @@ export default async function verify({ page, context, output }) {
     const controller = (player) => page.getByRole('combobox', { name: 'Controller ' + player, exact: true });
     await controller(1).locator('option[value="0"]').waitFor({ state: 'attached' });
     await controller(1).selectOption('0');
-    assert.equal(await controller(2).locator('option[value="0"]').isDisabled(), true);
+    await controller(2).locator('option[value="0"]:disabled').waitFor({ state: 'attached' });
     await controller(2).selectOption('1');
     await context.setOffline(true);
     try {
@@ -33,6 +33,7 @@ export default async function verify({ page, context, output }) {
         await page.getByRole('button', { name: 'Player 1', exact: true }).click();
         assert.equal(await score(0), '2');
         assert.equal(await score(1), '1');
+        await page.waitForTimeout(50);
         await page.evaluate(() => {
             window.__localTestPads[0].buttons[0].pressed = true;
             window.__localTestPads[1].buttons[0].pressed = true;
