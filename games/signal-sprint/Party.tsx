@@ -103,7 +103,11 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                                 <p data-testid={'signal-turn-' + team.number}>
                                     {text.player} {team.turn}
                                 </p>
-                                <p data-testid={'signal-target-' + team.number} data-value={team.target} className="text-2xl">
+                                <p
+                                    data-testid={'signal-target-' + team.number}
+                                    data-value={team.target}
+                                    className="text-2xl"
+                                >
                                     {symbols[team.target]} {text.names[team.target]}
                                 </p>
                             </>
@@ -111,9 +115,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                     </section>
                 ))}
             </div>
-            {!ready && !finished && own && (
-                <p role="status">{acting ? text.turn : text.wait}</p>
-            )}
+            {!ready && !finished && own && <p role="status">{acting ? text.turn : text.wait}</p>}
             {acting && (
                 <div className="grid grid-cols-2 gap-3">
                     {symbols.map((symbol, value) => (

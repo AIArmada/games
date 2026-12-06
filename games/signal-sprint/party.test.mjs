@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 
 export async function verifyStart({ page, guests, hostRound, guestRounds }) {
     assert.equal(guests.length, 4);
-    assert.deepEqual(hostRound.data.teams.map((team) => team.progress), [0, 0]);
+    assert.deepEqual(
+        hostRound.data.teams.map((team) => team.progress),
+        [0, 0],
+    );
     assert.equal(hostRound.data.own_team, null);
-    assert.deepEqual(guestRounds.map((round) => round.data.own_team), [1, 2, 1, 2]);
+    assert.deepEqual(
+        guestRounds.map((round) => round.data.own_team),
+        [1, 2, 1, 2],
+    );
     await page.getByTestId('signal-score-1').filter({ hasText: '0/6' }).waitFor();
 }
 
@@ -17,7 +23,10 @@ export default async function verify({ page, guests, output }) {
         await player.getByRole('status').filter({ hasText: 'Your turn' }).waitFor();
         assert.equal(await page.getByTestId('signal-answer-' + target).count(), 0);
         await player.getByTestId('signal-answer-' + target).click();
-        await page.getByTestId('signal-score-' + team).filter({ hasText: step + '/6' }).waitFor();
+        await page
+            .getByTestId('signal-score-' + team)
+            .filter({ hasText: step + '/6' })
+            .waitFor();
     }
     for (let step = 1; step <= 6; step++) {
         await advance(1, step);

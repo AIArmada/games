@@ -52,12 +52,7 @@ mod tests {
 
     #[test]
     fn balanced_teams_have_independent_turns_and_sequences() {
-        let mut teams = TeamRoster::new(vec![
-            ("d".into(), 8),
-            ("a".into(), 2),
-            ("c".into(), 6),
-            ("b".into(), 3),
-        ]);
+        let mut teams = TeamRoster::new(vec![("d".into(), 8), ("a".into(), 2), ("c".into(), 6), ("b".into(), 3)]);
         assert_eq!(teams.team("a"), Some(0));
         assert_eq!(teams.team("b"), Some(1));
         assert_eq!(teams.team("c"), Some(0));

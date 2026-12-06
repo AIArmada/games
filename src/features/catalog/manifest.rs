@@ -290,7 +290,9 @@ impl Capability {
             || (self.relationship == Relationship::Cooperative
                 && (mode != Mode::Party || self.min_players < 2 || self.timing != Timing::TurnBased))
             || (self.relationship == Relationship::Team
-                && (mode != Mode::Party || self.min_players != 4 || self.max_players != 4
+                && (mode != Mode::Party
+                    || self.min_players != 4
+                    || self.max_players != 4
                     || self.timing != Timing::TurnBased))
             || (self.runtime == Runtime::RustWasm) != browser
             || (self.authority == Authority::Local) != browser
