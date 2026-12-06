@@ -10,6 +10,7 @@ pub const TOTAL_DURATION_MS: i64 = COUNTDOWN_MS + rules::DURATION_MS as i64;
 const MAX_SEQUENCE: u32 = 1_000;
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PartyRound {
     id: String,
     starts_at: i64,
@@ -18,6 +19,7 @@ pub struct PartyRound {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Participant {
     id: String,
     number: u32,
@@ -95,6 +97,25 @@ impl PartyRound {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_round_rejects_obsolete_and_missing_nested_fields() {
+        let round = PartyRound::new("round".into(), 1_000, vec![("a".into(), 1)], 0);
+        let canonical = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(canonical.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), canonical);
+
+        let mut obsolete = canonical.clone();
+        obsolete["players"][0]["round"]["obsolete"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<PartyRound>(obsolete).is_err());
+
+        let mut missing = canonical;
+        missing["players"][0]["round"]
+            .as_object_mut()
+            .unwrap()
+            .remove("last_tap");
+        assert!(serde_json::from_value::<PartyRound>(missing).is_err());
+    }
 
     #[test]
     fn server_time_and_round_identity_control_scores() {

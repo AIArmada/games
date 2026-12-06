@@ -10,6 +10,7 @@ const MAX_PENDING: usize = 8;
 const PENDING_LIFETIME_MS: i64 = 300_000;
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Room {
     code: String,
     instance: String,
@@ -18,10 +19,12 @@ pub struct Room {
     locked: bool,
     revision: u64,
     pub expires_at: i64,
+    #[serde(deserialize_with = "Option::deserialize")]
     session: Option<Session>,
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Player {
     id: String,
     credential: [u8; 32],
@@ -29,6 +32,7 @@ struct Player {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 enum AdmissionState {
     Pending { pair: String, expires_at_ms: i64 },
     Approved { number: u32 },
@@ -435,6 +439,31 @@ mod tests {
 
     fn token(character: char) -> String {
         character.to_string().repeat(48)
+    }
+
+    #[test]
+    fn stored_room_requires_canonical_fields_and_rejects_obsolete_state() {
+        let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 10_000);
+        room.join("one".into(), "PAIR01".into(), &token('g'), 0).unwrap();
+        let canonical = serde_json::to_value(&room).unwrap();
+        let restored: Room = serde_json::from_value(canonical.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), canonical);
+
+        let mut extra = canonical.clone();
+        extra["legacy"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Room>(extra).is_err());
+
+        let mut missing = canonical.clone();
+        missing.as_object_mut().unwrap().remove("session");
+        assert!(serde_json::from_value::<Room>(missing).is_err());
+
+        let mut member = canonical.clone();
+        member["players"][0]["obsolete"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Room>(member).is_err());
+
+        let mut pending = canonical;
+        pending["players"][0]["admission"]["Pending"]["obsolete"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Room>(pending).is_err());
     }
 
     #[test]

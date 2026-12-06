@@ -9,15 +9,17 @@ const QUESTIONS: usize = 3;
 pub const TOTAL_DURATION_MS: i64 = COUNTDOWN_MS + QUESTION_MS * QUESTIONS as i64;
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PackIdentity {
     id: String,
     version: u32,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ContentPack {
-    #[serde(flatten)]
-    identity: PackIdentity,
+    id: String,
+    version: u32,
     questions: Vec<Question>,
 }
 
@@ -30,6 +32,7 @@ enum Region {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Question {
     id: String,
     region: Region,
@@ -39,6 +42,7 @@ struct Question {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Text {
     question: String,
     options: [String; 4],
@@ -58,8 +62,8 @@ fn valid_id(value: &str) -> bool {
 impl ContentPack {
     fn valid(&self) -> bool {
         let mut ids = std::collections::HashSet::new();
-        valid_id(&self.identity.id)
-            && self.identity.version > 0
+        valid_id(&self.id)
+            && self.version > 0
             && (QUESTIONS..=256).contains(&self.questions.len())
             && self.questions.iter().all(|question| {
                 valid_id(&question.id)
@@ -96,6 +100,7 @@ fn shuffle<T>(items: &mut [T], seed: &mut u32) {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PartyRound {
     id: String,
     starts_at: i64,
@@ -107,6 +112,7 @@ pub struct PartyRound {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Participant {
     id: String,
     number: u32,
@@ -131,7 +137,10 @@ impl PartyRound {
             id,
             starts_at: now + COUNTDOWN_MS,
             ends_at: now + TOTAL_DURATION_MS,
-            pack: pack.identity.clone(),
+            pack: PackIdentity {
+                id: pack.id.clone(),
+                version: pack.version,
+            },
             questions: Box::new(std::array::from_fn(|index| pack.questions[questions[index]].clone())),
             options,
             players: players
@@ -232,6 +241,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stored_round_and_content_pack_reject_obsolete_fields() {
+        let round = PartyRound::new("quiz".into(), 0, vec![("a".into(), 1)], 42);
+        let canonical = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(canonical.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), canonical);
+
+        for path in ["/pack", "/players/0", "/questions/0", "/questions/0/en"] {
+            let mut obsolete = canonical.clone();
+            obsolete.pointer_mut(path).unwrap()["obsolete"] = serde_json::json!(true);
+            assert!(serde_json::from_value::<PartyRound>(obsolete).is_err(), "{path}");
+        }
+
+        let mut pack: serde_json::Value = serde_json::from_str(include_str!("party-questions.json")).unwrap();
+        pack["obsolete"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<ContentPack>(pack).is_err());
+    }
+
+    #[test]
     fn active_round_pins_question_content_and_answers_across_pack_revision_changes() {
         let mut pack: ContentPack = serde_json::from_str(include_str!("party-questions.json")).unwrap();
         let round = PartyRound::from_pack("pinned".into(), 0, vec![("a".into(), 1)], 42, &pack);
@@ -241,7 +268,7 @@ mod tests {
             .position(|option| *option == round.questions[0].correct)
             .unwrap() as u32;
         let serialized = serde_json::to_string(&round).unwrap();
-        pack.identity.version += 1;
+        pack.version += 1;
         pack.questions.reverse();
         for question in &mut pack.questions {
             question.correct = (question.correct + 1) % 4;
@@ -265,9 +292,9 @@ mod tests {
     #[test]
     fn invalid_pack_identifiers_translations_and_answers_are_rejected() {
         let mut pack: ContentPack = serde_json::from_str(include_str!("party-questions.json")).unwrap();
-        pack.identity.version = 0;
+        pack.version = 0;
         assert!(!pack.valid());
-        pack.identity.version = 1;
+        pack.version = 1;
         pack.questions[0].id = pack.questions[1].id.clone();
         assert!(!pack.valid());
         pack.questions[0].id = "spider-legs".into();

@@ -6,6 +6,8 @@ Use Laravel Rust and PostgreSQL. JSON documents use JSONB, durable timestamps UT
 
 Use the smallest suitable runtime for each game/device. Compare startup, bundle size, rendering, memory, compatibility and maintenance before adopting dependencies. Shared Rust and WASM are preferred for reusable rules; JS/TS and established renderers are permitted. Isolate unavoidable FFI. Keep dependency locks committed.
 
+The owner requires no backward compatibility, no legacy, no leftovers and no backfill throughout development until explicitly revoked. Replace contracts atomically across all affected consumers. Reject obsolete stored formats, consolidate greenfield schema changes into their owning creation migrations, and remove superseded implementation, tests and documentation. Do not introduce parallel readers, writers, aliases or migration paths. A safe failure, current platform support or a negative rejection test is not legacy. Never reset shared or live data without explicit authorization.
+
 Use conventional directory names. No speculative frameworks, duplicate paths or compatibility shims. When a recurring defect is found, strengthen architecture first, types and lints second, behavior tests third, prose last. Add a failing regression and demonstrate a valid path.
 
 Internationalization: locale is independent of country and content. Use BCP 47 tags, Unicode, pluralization and RTL-capable layouts. Start with English and Malay, extend without architectural changes. Cultural assets and translations require review. Record actual supported locales, not aspirational ones.

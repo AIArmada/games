@@ -3,8 +3,13 @@ const MIN_INTERVAL_MS: u32 = 35;
 
 #[derive(Default)]
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(target_arch = "wasm32"), serde(deny_unknown_fields))]
 pub struct Round {
     score: u32,
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        serde(deserialize_with = "serde::Deserialize::deserialize")
+    )]
     last_tap: Option<u32>,
 }
 
