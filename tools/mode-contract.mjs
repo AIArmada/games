@@ -1,0 +1,71 @@
+export const modeIds = (game) => Object.keys(game.modes);
+export const hasBrowser = (game) => modeIds(game).some((mode) => mode !== 'party');
+
+const kinds = ['solo', 'party', 'local-duel', 'local-turns'];
+const fields = [
+    'minPlayers',
+    'maxPlayers',
+    'runtime',
+    'renderer',
+    'inputs',
+    'topology',
+    'display',
+    'timing',
+    'relationship',
+    'authority',
+    'resultEligibility',
+];
+
+function object(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function exact(value, keys) {
+    return object(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+export function validateModes(game) {
+    if (!exact(game, ['id', 'version', 'modes', 'translations'])) {
+        throw new Error('Manifest must contain only canonical fields: ' + game.id);
+    }
+    if (!object(game.modes) || !modeIds(game).length) throw new Error('At least one gameplay capability is required');
+    for (const [mode, cap] of Object.entries(game.modes)) {
+        const fail = () => {
+            throw new Error('Invalid per-mode gameplay capability: ' + game.id + ' (' + mode + ')');
+        };
+        if (!kinds.includes(mode) || !exact(cap, fields)) fail();
+        const browser = mode !== 'party';
+        const solo = mode === 'solo';
+        const range =
+            Number.isInteger(cap.minPlayers) &&
+            Number.isInteger(cap.maxPlayers) &&
+            (solo
+                ? cap.minPlayers === 1 && cap.maxPlayers === 1
+                : browser
+                  ? cap.minPlayers === 2 && cap.maxPlayers === 2
+                  : cap.minPlayers >= 1 &&
+                    cap.maxPlayers >= 2 &&
+                    cap.maxPlayers <= 8 &&
+                    cap.minPlayers <= cap.maxPlayers);
+        if (
+            !range ||
+            cap.runtime !== (browser ? 'rust-wasm' : 'rust-server') ||
+            !['dom', 'three'].includes(cap.renderer) ||
+            cap.topology !== (browser ? 'device' : 'server-room') ||
+            cap.display !== (solo ? 'personal' : browser ? 'shared' : 'shared-and-personal') ||
+            !['turn-based', 'realtime', 'timed-round'].includes(cap.timing) ||
+            (mode === 'local-duel' && cap.timing !== 'realtime') ||
+            (mode === 'local-turns' && cap.timing !== 'turn-based') ||
+            cap.relationship !== (solo ? 'solo' : 'competitive') ||
+            cap.authority !== (browser ? 'local' : 'server') ||
+            cap.resultEligibility !== (browser ? 'practice-only' : 'private-session') ||
+            !Array.isArray(cap.inputs) ||
+            !cap.inputs.length ||
+            new Set(cap.inputs).size !== cap.inputs.length ||
+            cap.inputs.some((input) => !['pointer', 'keyboard', 'touch', 'gamepad'].includes(input)) ||
+            (cap.inputs.includes('gamepad') && mode !== 'local-duel')
+        ) {
+            fail();
+        }
+    }
+}

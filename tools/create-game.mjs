@@ -15,6 +15,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inspectCartridge } from './cartridges.mjs';
+import { hasBrowser, validateModes } from './mode-contract.mjs';
 
 function inside(parent, child) {
     const path = relative(parent, child);
@@ -23,16 +24,9 @@ function inside(parent, child) {
 
 function formatManifest(manifest) {
     return (
-        '{\n' +
-        Object.entries(manifest)
-            .map(([key, value]) => {
-                const rendered = Array.isArray(value)
-                    ? '[' + value.map((item) => JSON.stringify(item)).join(', ') + ']'
-                    : JSON.stringify(value, null, 4).replaceAll('\n', '\n    ');
-                return '    ' + JSON.stringify(key) + ': ' + rendered;
-            })
-            .join(',\n') +
-        '\n}\n'
+        JSON.stringify(manifest, null, 4).replace(/\[\n\s+"[^"\n]+"(?:,\n\s+"[^"\n]+")*\n\s+\]/g, (array) =>
+            JSON.stringify(JSON.parse(array)).replaceAll(',', ', '),
+        ) + '\n'
     );
 }
 
@@ -106,15 +100,15 @@ export function createCartridge({ root, id, source, dryRun = false }) {
         !metadata ||
         typeof metadata !== 'object' ||
         Array.isArray(metadata) ||
-        Object.hasOwn(metadata, 'id') ||
-        Object.hasOwn(metadata, 'runtime')
+        Object.hasOwn(metadata, 'id')
     ) {
-        throw new Error('Specify manifest metadata without the generated id or runtime');
+        throw new Error('Specify canonical manifest metadata without the generated id');
     }
-    const solo = Array.isArray(metadata.modes) && metadata.modes.includes('solo');
-    const manifest = { id, ...metadata, runtime: solo ? 'rust-wasm' : 'rust-server' };
-    if (!solo && Object.hasOwn(spec, 'wasmExports')) throw new Error('Party-only games must not declare WASM exports');
-    const adapter = solo ? wasmAdapter(spec.wasmExports) : null;
+    const manifest = { id, ...metadata };
+    validateModes(manifest);
+    const browser = hasBrowser(manifest);
+    if (!browser && Object.hasOwn(spec, 'wasmExports')) throw new Error('Party-only games must not declare WASM exports');
+    const adapter = browser ? wasmAdapter(spec.wasmExports) : null;
     const stage = mkdtempSync(join(root, '.cartridge-'));
     try {
         copySources(source, stage);
@@ -133,7 +127,7 @@ export function createCartridge({ root, id, source, dryRun = false }) {
         return {
             id,
             directory: destination,
-            generated: solo ? ['game.json', 'wasm.ts'] : ['game.json'],
+            generated: browser ? ['game.json', 'wasm.ts'] : ['game.json'],
             created: !dryRun,
         };
     } finally {

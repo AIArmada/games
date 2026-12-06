@@ -57,7 +57,10 @@ export default function PartyStage({
     const playlist = room.playlist;
     const playlistActive = Boolean(playlist && !playlist.finished);
     const eligible = games.filter(
-        (game) => room.players.length >= game.minPlayers && room.players.length <= game.maxPlayers,
+        (game) => {
+            const capability = game.modes.party;
+            return Boolean(capability && room.players.length >= capability.minPlayers && room.players.length <= capability.maxPlayers);
+        },
     );
     const selected = playlistSelection(
         eligible.map((game) => game.id),

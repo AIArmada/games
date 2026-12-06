@@ -52,7 +52,7 @@ export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BY
     if ([...shell].some((file) => file.endsWith('.wasm'))) throw new Error('Catalog eagerly loads WASM');
     const modes = [];
     for (const game of games) {
-        for (const mode of game.modes) {
+        for (const mode of Object.keys(game.modes)) {
             const entrypoint = mode === 'solo' ? 'Game.tsx' : mode === 'party' ? 'Party.tsx' : 'Local.tsx';
             const source = 'games/' + game.id + '/' + entrypoint;
             const key = entry(source);
