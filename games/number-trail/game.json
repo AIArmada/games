@@ -1,11 +1,21 @@
 {
     "id": "number-trail",
-    "version": "0.1.0",
-    "modes": ["solo"],
-    "minPlayers": 1,
-    "maxPlayers": 1,
-    "renderer": "dom",
-    "inputs": ["pointer", "keyboard", "touch"],
+    "version": "0.2.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "timed-round",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
     "translations": {
         "en": {
             "title": "Number Trail",
@@ -17,6 +27,5 @@
             "description": "Cari nombor yang diacak mengikut turutan dan cuba perbaiki masa anda.",
             "category": "Teka-teki"
         }
-    },
-    "runtime": "rust-wasm"
+    }
 }

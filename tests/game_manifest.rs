@@ -2,16 +2,29 @@ use app::features::catalog::{self, Manifest};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+fn capability(mode: &str) -> Value {
+    let solo = mode == "solo";
+    let browser = mode != "party";
+    json!({
+        "minPlayers": if solo || !browser { 1 } else { 2 },
+        "maxPlayers": if solo { 1 } else if browser { 2 } else { 4 },
+        "runtime": if browser { "rust-wasm" } else { "rust-server" },
+        "renderer": "dom",
+        "inputs": ["keyboard", "touch"],
+        "topology": if browser { "device" } else { "server-room" },
+        "display": if solo { "personal" } else if browser { "shared" } else { "shared-and-personal" },
+        "timing": if mode == "local-duel" { "realtime" } else { "turn-based" },
+        "relationship": if solo { "solo" } else { "competitive" },
+        "authority": if browser { "local" } else { "server" },
+        "resultEligibility": if browser { "practice-only" } else { "private-session" }
+    })
+}
+
 fn valid() -> Value {
     json!({
         "id": "test-game",
         "version": "0.1.0",
-        "modes": ["solo"],
-        "minPlayers": 1,
-        "maxPlayers": 1,
-        "runtime": "rust-wasm",
-        "renderer": "dom",
-        "inputs": ["keyboard", "touch"],
+        "modes": { "solo": capability("solo") },
         "translations": {
             "en": { "title": "Game", "description": "Play", "category": "Puzzle" },
             "ms": { "title": "Permainan", "description": "Main", "category": "Teka-teki" }
@@ -24,82 +37,81 @@ fn rejects_invalid_manifest_fields() {
     for (field, invalid) in [
         ("id", json!("other")),
         ("version", json!("1.02.0")),
-        ("modes", json!([])),
-        ("modes", json!(["solo", "solo"])),
-        ("modes", json!(["solo", "unknown"])),
-        ("modes", json!(["party"])),
-        ("minPlayers", json!(0)),
-        ("maxPlayers", json!(9)),
-        ("runtime", json!("unknown")),
-        ("renderer", json!("unknown")),
-        ("inputs", json!([])),
-        ("inputs", json!(["touch", "touch"])),
-        ("inputs", json!(["unknown"])),
+        ("modes", json!({})),
+        ("modes", json!(["solo"])),
+        ("modes", json!({"unknown": capability("solo")})),
         ("translations", json!({})),
+        ("minPlayers", json!(1)),
+        ("runtime", json!("rust-wasm")),
+        ("legacy", json!(true)),
     ] {
         let mut manifest = valid();
         manifest[field] = invalid;
         assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "{field}");
     }
+    for (field, invalid) in [
+        ("minPlayers", json!(0)),
+        ("maxPlayers", json!(9)),
+        ("runtime", json!("rust-server")),
+        ("renderer", json!("unknown")),
+        ("inputs", json!([])),
+        ("inputs", json!(["touch", "touch"])),
+        ("inputs", json!(["unknown"])),
+        ("inputs", json!(["gamepad"])),
+        ("topology", json!("server-room")),
+        ("authority", json!("server")),
+        ("display", json!("shared")),
+        ("relationship", json!("competitive")),
+        ("resultEligibility", json!("private-session")),
+        ("timing", json!("unknown")),
+        ("obsolete", json!(true)),
+    ] {
+        let mut manifest = valid();
+        manifest["modes"]["solo"][field] = invalid;
+        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "{field}");
+    }
+    let mut manifest = valid();
+    manifest["modes"]["solo"].as_object_mut().unwrap().remove("timing");
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     let mut manifest = valid();
     manifest["translations"]["ms"]["title"] = json!(" ");
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
-    let mut manifest = valid();
-    manifest["legacy"] = json!(true);
-    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
 }
 
 #[test]
-fn party_declaration_requires_supported_player_range() {
-    let mut party = valid();
-    party["modes"] = json!(["solo", "party"]);
-    party["maxPlayers"] = json!(4);
-    assert_eq!(
-        Manifest::parse("test-game", &party.to_string())
-            .unwrap()
-            .party_player_range(),
-        (1, 4)
-    );
-    party["minPlayers"] = json!(2);
-    assert_eq!(
-        Manifest::parse("test-game", &party.to_string())
-            .unwrap()
-            .party_player_range(),
-        (2, 4)
-    );
+fn per_mode_player_ranges_are_independent() {
+    let mut manifest = valid();
+    manifest["modes"]["party"] = capability("party");
+    manifest["modes"]["local-duel"] = capability("local-duel");
+    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+    assert_eq!(parsed.party_player_range(), (1, 4));
+    assert!(parsed.supports_solo());
+    assert!(parsed.supports_local());
+    assert!(parsed.supports_party());
+    assert_eq!(serde_json::to_value(parsed).unwrap(), manifest);
+
     for (min, max) in [(0, 4), (5, 4), (9, 9), (1, 1)] {
-        party["minPlayers"] = json!(min);
-        party["maxPlayers"] = json!(max);
-        assert!(Manifest::parse("test-game", &party.to_string()).is_err());
+        manifest["modes"]["party"]["minPlayers"] = json!(min);
+        manifest["modes"]["party"]["maxPlayers"] = json!(max);
+        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     }
     let mut manifest = valid();
-    manifest["modes"] = json!(["solo", "party"]);
+    manifest["modes"]["local-duel"] = capability("local-duel");
+    manifest["modes"]["local-duel"]["maxPlayers"] = json!(8);
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
-    manifest["maxPlayers"] = json!(8);
-    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
-    assert!(parsed.supports_party());
-    assert_eq!(parsed.id, "test-game");
-    let serialized = serde_json::to_value(parsed).unwrap();
-    assert_eq!(serialized, manifest);
 }
 
 #[test]
-fn local_duel_requires_browser_rules_and_owned_entrypoints() {
-    let mut manifest = valid();
-    manifest["modes"] = json!(["local-duel"]);
-    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
-    manifest["modes"] = json!(["solo", "local-duel"]);
-    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
-    assert!(parsed.supports_local());
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
-    assert!(parsed.verify_files(&directory.join("number-trail")).is_err());
-    assert!(catalog::find("fast-tap").unwrap().supports_local());
-    assert!(catalog::find("memory-match").unwrap().supports_local());
-    manifest["modes"] = json!(["local-turns"]);
-    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
-    manifest["modes"] = json!(["solo", "local-turns"]);
-    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
-    assert!(parsed.verify_files(&directory.join("memory-match")).is_ok());
+fn local_only_and_party_only_contracts_do_not_require_solo() {
+    for mode in ["local-duel", "local-turns", "party"] {
+        let mut manifest = valid();
+        manifest["modes"] = json!({(mode): capability(mode)});
+        let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+        assert!(!parsed.supports_solo());
+        assert_eq!(parsed.supports_browser(), mode != "party");
+        assert_eq!(parsed.supports_local(), mode != "party");
+        assert_eq!(parsed.supports_party(), mode == "party");
+    }
 }
 
 #[test]
@@ -129,25 +141,11 @@ fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
     manifest["id"] = json!("memory-match");
     let solo = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
     assert!(solo.verify_files(&directory.join("missing")).is_err());
-    assert!(solo.verify_files(&directory.join("fast-tap")).is_err());
-    manifest["modes"] = json!(["solo", "party"]);
-    manifest["maxPlayers"] = json!(8);
+    assert!(solo.verify_files(&directory.join("memory-match")).is_err());
+    manifest["modes"]["local-turns"] = capability("local-turns");
+    let local = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
+    assert!(local.verify_files(&directory.join("memory-match")).is_ok());
+    manifest["modes"]["party"] = capability("party");
     let party = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
     assert!(party.verify_files(&directory.join("memory-match")).is_err());
-}
-
-#[test]
-fn party_only_manifest_uses_server_runtime_without_solo_entrypoints() {
-    let mut party = valid();
-    party["modes"] = json!(["party"]);
-    party["minPlayers"] = json!(2);
-    party["maxPlayers"] = json!(4);
-    assert!(Manifest::parse("test-game", &party.to_string()).is_err());
-    party["runtime"] = json!("rust-server");
-    let parsed = Manifest::parse("test-game", &party.to_string()).unwrap();
-    assert!(!parsed.supports_solo());
-    assert!(parsed.supports_party());
-    assert_eq!(parsed.party_player_range(), (2, 4));
-    party["modes"] = json!(["solo", "party"]);
-    assert!(Manifest::parse("test-game", &party.to_string()).is_err());
 }

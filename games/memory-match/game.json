@@ -1,12 +1,34 @@
 {
     "id": "memory-match",
-    "version": "0.2.0",
-    "modes": ["solo", "local-turns"],
-    "minPlayers": 1,
-    "maxPlayers": 1,
-    "runtime": "rust-wasm",
-    "renderer": "dom",
-    "inputs": ["pointer", "keyboard", "touch"],
+    "version": "0.3.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "turn-based",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        },
+        "local-turns": {
+            "minPlayers": 2,
+            "maxPlayers": 2,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "shared",
+            "timing": "turn-based",
+            "relationship": "competitive",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
     "translations": {
         "en": {
             "title": "Memory Match",
