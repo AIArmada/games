@@ -11,6 +11,19 @@ export async function verifyStart({ page, guests, hostRound, guestRounds }) {
 export default async function verify({ page, guests, output }) {
     await page.getByTestId('relay-target').waitFor();
     const players = [...guests];
+    const admissions = await Promise.all(players.map((player) => player.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')))));
+    const roomCode = admissions[0].code;
+    const origin = new URL(page.url()).origin;
+    const initial = await page.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')));
+    const snapshot = await page.request.get(origin + '/api/rooms/' + roomCode, {
+        headers: { 'X-Party-Admission': initial.channel, Accept: 'application/json' },
+    });
+    assert.ok(snapshot.ok());
+    const round = (await snapshot.json()).round;
+    const outOfTurn = await players[1].request.post(origin + '/api/rooms/' + roomCode + '/rounds/' + round.id + '/inputs/1/' + round.data.target, {
+        headers: { 'X-Party-Admission': admissions[1].channel, Accept: 'application/json' },
+    });
+    assert.equal(outOfTurn.status(), 409);
     for (let step = 0; step < 6; step++) {
         const number = Number((await page.getByTestId('relay-turn').textContent()).match(/\d+/)[0]);
         const target = Number(await page.getByTestId('relay-target').getAttribute('data-value'));

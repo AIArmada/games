@@ -1022,3 +1022,63 @@ async fn active_room_capacity_blocks_new_rooms_without_blocking_existing_rooms(a
         .await
         .assert_ok();
 }
+
+#[laravel::test]
+async fn cooperative_room_inputs_require_the_current_admitted_player(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let code = created.json()["code"].as_str().unwrap().to_owned();
+    let path = format!("/api/rooms/{code}");
+    let mut players = Vec::new();
+    for _ in 0..2 {
+        let joined = app.post(format!("{path}/members")).await;
+        joined.assert_ok();
+        let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+        players.push(AdmissionAuth::from(&joined));
+        app.post(format!("{path}/members/{id}/approval"))
+            .party(&host)
+            .await
+            .assert_ok();
+    }
+    let started = app.post(format!("{path}/rounds/circuit-relay")).party(&host).await;
+    started.assert_ok();
+    let id = started.json()["round"]["id"].as_str().unwrap().to_owned();
+    app.travel(4.seconds());
+    let before = app.get(&path).party(&host).await;
+    before.assert_ok();
+    let target = before.json()["round"]["data"]["target"].as_u64().unwrap();
+    let input = format!("{path}/rounds/{id}/inputs/1/{target}");
+    app.post(&input).party(&host).await.assert_status(409);
+    app.post(&input).party(&players[1]).await.assert_status(409);
+    app.post(&input)
+        .party(&players[0])
+        .await
+        .assert_ok()
+        .assert_json_path("round.data.progress", 1)
+        .assert_json_path("round.data.turn", 2);
+    app.post(&input).party(&players[0]).await.assert_status(409);
+    let other = app.get(&path).party(&players[1]).await;
+    other.assert_ok().assert_json_path("round.data.can_act", true);
+    let target = other.json()["round"]["data"]["target"].as_u64().unwrap();
+    let next = format!("{path}/rounds/{id}/inputs/2/{target}");
+    app.post(&next)
+        .party(&players[1])
+        .await
+        .assert_ok()
+        .assert_json_path("round.data.progress", 2)
+        .assert_json_path("round.data.turn", 1);
+    app.travel(30.seconds());
+    app.post(&next).party(&players[1]).await.assert_status(409);
+    app.get(&path)
+        .party(&host)
+        .await
+        .assert_ok()
+        .assert_json_path("round.data.progress", 2);
+    app.post(format!("{path}/playlist/3/5/circuit-relay"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.delete(&path).party(&host).await.assert_ok();
+}
