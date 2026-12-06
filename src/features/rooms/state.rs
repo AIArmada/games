@@ -72,7 +72,9 @@ impl Member {
 
     fn pending(&self, now: i64) -> Option<(&str, i64)> {
         match &self.admission {
-            AdmissionState::Pending { pair, expires_at_ms, .. } if now < *expires_at_ms => Some((pair, *expires_at_ms)),
+            AdmissionState::Pending {
+                pair, expires_at_ms, ..
+            } if now < *expires_at_ms => Some((pair, *expires_at_ms)),
             _ => None,
         }
     }
@@ -419,7 +421,9 @@ impl Room {
             Role::Member(index) => {
                 let player = &self.members[index];
                 match &player.admission {
-                    AdmissionState::Pending { pair, expires_at_ms, .. } => (
+                    AdmissionState::Pending {
+                        pair, expires_at_ms, ..
+                    } => (
                         "pending",
                         Some(player.id.clone()),
                         Some(pair.clone()),
@@ -490,9 +494,9 @@ impl Room {
                         now,
                         match role {
                             Role::Host => None,
-                            Role::Member(index) => self.members[index]
-                                .number()
-                                .map(|_| self.members[index].id.as_str()),
+                            Role::Member(index) => {
+                                self.members[index].number().map(|_| self.members[index].id.as_str())
+                            }
                         },
                     )
                 })
@@ -588,7 +592,8 @@ mod tests {
     #[test]
     fn stored_room_requires_canonical_fields_and_rejects_obsolete_state() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 10_000);
-        room.join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 0).unwrap();
+        room.join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 0)
+            .unwrap();
         let canonical = serde_json::to_value(&room).unwrap();
         let restored: Room = serde_json::from_value(canonical.clone()).unwrap();
         assert_eq!(serde_json::to_value(restored).unwrap(), canonical);
@@ -616,7 +621,9 @@ mod tests {
         let guest = token('g');
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &host, 10_000);
         assert_eq!(room.role("PLAY", 0), None);
-        let role = room.join("one".into(), "PAIR01".into(), &guest, AdmissionKind::Player, 0).unwrap();
+        let role = room
+            .join("one".into(), "PAIR01".into(), &guest, AdmissionKind::Player, 0)
+            .unwrap();
         let pending = room.snapshot(role, 0);
         assert_eq!(pending.role, "pending");
         assert!(pending.players.is_empty());
@@ -640,7 +647,9 @@ mod tests {
     fn rounds_require_approved_players_and_reject_stale_or_unauthorized_input() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 100);
         let guest = token('g');
-        let role = room.join("one".into(), "PAIR01".into(), &guest, AdmissionKind::Player, 0).unwrap();
+        let role = room
+            .join("one".into(), "PAIR01".into(), &guest, AdmissionKind::Player, 0)
+            .unwrap();
         assert!(room.start_round("fast-tap", "first".into(), 0, 0).is_err());
         assert!(!room.input(role, "first", 1, 0, 4_000));
         room.approve("one", 0).unwrap();
@@ -650,7 +659,9 @@ mod tests {
         assert!(!room.input(role, "first", 1, 0, 2_999));
         assert!(room.input(role, "first", 1, 0, 3_000));
         assert!(!room.input(role, "first", 1, 0, 3_100));
-        let pending = room.join("two".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 0).unwrap();
+        let pending = room
+            .join("two".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 0)
+            .unwrap();
         assert!(room.snapshot(pending, 4_000).round.is_none());
         room.approve("two", 0).unwrap();
         assert!(!room.input(pending, "first", 1, 0, 4_000));
@@ -667,7 +678,10 @@ mod tests {
     fn locked_rooms_and_capacity_are_enforced() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('H'), 10_000);
         room.set_locked(true);
-        assert!(room.join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 0).is_err());
+        assert!(
+            room.join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 0)
+                .is_err()
+        );
         room.set_locked(false);
         for index in 0..MAX_PENDING {
             room.join(
@@ -679,20 +693,33 @@ mod tests {
             )
             .unwrap();
         }
-        assert!(room.join("extra".into(), "PAIR99".into(), &token('z'), AdmissionKind::Player, 0).is_err());
+        assert!(
+            room.join("extra".into(), "PAIR99".into(), &token('z'), AdmissionKind::Player, 0)
+                .is_err()
+        );
         for index in 0..MAX_PLAYERS {
             room.approve(&index.to_string(), 0).unwrap();
         }
-        assert!(room.join("extra".into(), "PAIR99".into(), &token('z'), AdmissionKind::Player, 0).is_err());
+        assert!(
+            room.join("extra".into(), "PAIR99".into(), &token('z'), AdmissionKind::Player, 0)
+                .is_err()
+        );
         room.remove("0").unwrap();
-        assert!(room.join("extra".into(), "PAIR99".into(), &token('z'), AdmissionKind::Player, 0).is_ok());
+        assert!(
+            room.join("extra".into(), "PAIR99".into(), &token('z'), AdmissionKind::Player, 0)
+                .is_ok()
+        );
     }
 
     #[test]
     fn pending_admissions_expire_without_expiring_approved_players() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 10_000);
-        let pending = room.join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 0).unwrap();
-        let approved = room.join("two".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 0).unwrap();
+        let pending = room
+            .join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 0)
+            .unwrap();
+        let approved = room
+            .join("two".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 0)
+            .unwrap();
         room.approve("two", PENDING_LIFETIME_MS - 1).unwrap();
 
         let before = PENDING_LIFETIME_MS - 1;
@@ -719,7 +746,14 @@ mod tests {
         assert!(room.snapshot(Role::Host, expiry).next_admission_expiry_at.is_none());
         assert!(!room.all_channels(expiry).contains(&channel));
 
-        room.join("three".into(), "PAIR01".into(), &token('k'), AdmissionKind::Player, expiry).unwrap();
+        room.join(
+            "three".into(),
+            "PAIR01".into(),
+            &token('k'),
+            AdmissionKind::Player,
+            expiry,
+        )
+        .unwrap();
         assert_eq!(room.members.len(), 2);
         assert!(room.role(&token('g'), expiry).is_none());
         assert!(room.role(&token('j'), expiry).is_some());
@@ -729,11 +763,28 @@ mod tests {
     #[test]
     fn pending_deadline_never_exceeds_room_lifetime() {
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 20);
-        let role = room.join("one".into(), "PAIR01".into(), &token('g'), AdmissionKind::Player, 19_000).unwrap();
+        let role = room
+            .join(
+                "one".into(),
+                "PAIR01".into(),
+                &token('g'),
+                AdmissionKind::Player,
+                19_000,
+            )
+            .unwrap();
         assert_eq!(room.snapshot(role, 19_000).next_admission_expiry_at, Some(20_000));
         assert!(room.role(&token('g'), 20_000).is_none());
         assert!(room.role(&token('h'), 20_000).is_none());
-        assert!(room.join("two".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 20_000).is_err());
+        assert!(
+            room.join(
+                "two".into(),
+                "PAIR02".into(),
+                &token('j'),
+                AdmissionKind::Player,
+                20_000
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -741,17 +792,40 @@ mod tests {
         let host = token('h');
         let guest = token('g');
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &host, 10_000);
-        let role = room.join("one".into(), "PAIR01".into(), &guest, AdmissionKind::Player, 0).unwrap();
-        assert!(room.join("one".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 0).is_err());
-        assert!(room.join("two".into(), "PAIR01".into(), &token('j'), AdmissionKind::Player, 0).is_err());
-        assert!(room.join("two".into(), "PAIR02".into(), &guest, AdmissionKind::Player, 0).is_err());
-        assert!(room.join("two".into(), "PAIR02".into(), &host, AdmissionKind::Player, 0).is_err());
-        assert!(room.join("two".into(), "PAIR02".into(), "bad", AdmissionKind::Player, 0).is_err());
-        assert!(room.join("two".into(), "bad".into(), &token('j'), AdmissionKind::Player, 0).is_err());
+        let role = room
+            .join("one".into(), "PAIR01".into(), &guest, AdmissionKind::Player, 0)
+            .unwrap();
+        assert!(
+            room.join("one".into(), "PAIR02".into(), &token('j'), AdmissionKind::Player, 0)
+                .is_err()
+        );
+        assert!(
+            room.join("two".into(), "PAIR01".into(), &token('j'), AdmissionKind::Player, 0)
+                .is_err()
+        );
+        assert!(
+            room.join("two".into(), "PAIR02".into(), &guest, AdmissionKind::Player, 0)
+                .is_err()
+        );
+        assert!(
+            room.join("two".into(), "PAIR02".into(), &host, AdmissionKind::Player, 0)
+                .is_err()
+        );
+        assert!(
+            room.join("two".into(), "PAIR02".into(), "bad", AdmissionKind::Player, 0)
+                .is_err()
+        );
+        assert!(
+            room.join("two".into(), "bad".into(), &token('j'), AdmissionKind::Player, 0)
+                .is_err()
+        );
         assert_eq!(room.snapshot(Role::Host, 0).pending.len(), 1);
         room.leave(role).unwrap();
         assert!(room.role(&guest, 0).is_none());
         assert!(room.snapshot(Role::Host, 0).pending.is_empty());
-        assert!(room.join("two".into(), "PAIR01".into(), &token('j'), AdmissionKind::Player, 0).is_ok());
+        assert!(
+            room.join("two".into(), "PAIR01".into(), &token('j'), AdmissionKind::Player, 0)
+                .is_ok()
+        );
     }
 }

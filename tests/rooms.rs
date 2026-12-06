@@ -151,7 +151,10 @@ async fn display_admission_is_read_only_and_independently_revocable(app: Applica
         .party(&host)
         .await
         .assert_status(409);
-    app.post(format!("{path}/lock")).party(&display).await.assert_not_found();
+    app.post(format!("{path}/lock"))
+        .party(&display)
+        .await
+        .assert_not_found();
     app.delete(&path).party(&display).await.assert_not_found();
     let joined = app.post(format!("{path}/members")).await;
     joined.assert_ok();
@@ -174,7 +177,10 @@ async fn display_admission_is_read_only_and_independently_revocable(app: Applica
         .assert_ok()
         .assert_json_path("round.id", round.as_str())
         .assert_json_count_at("round.scores", 1);
-    app.delete(format!("{path}/members/{id}")).party(&host).await.assert_ok();
+    app.delete(format!("{path}/members/{id}"))
+        .party(&host)
+        .await
+        .assert_ok();
     app.get(&path).party(&display).await.assert_not_found();
     app.get(&path).party(&player).await.assert_ok();
     app.delete(&path).party(&host).await.assert_ok();

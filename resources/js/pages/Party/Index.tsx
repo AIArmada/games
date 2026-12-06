@@ -423,7 +423,11 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                     ) : (
                         <>
                             <h2 className="text-2xl font-black">
-                                {room.role === 'host' ? copy.host : room.role === 'display' ? copy.display : copy.player}
+                                {room.role === 'host'
+                                    ? copy.host
+                                    : room.role === 'display'
+                                      ? copy.display
+                                      : copy.player}
                             </h2>
                             {room.role === 'host' ? (
                                 <>
