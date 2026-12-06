@@ -135,11 +135,19 @@ mod tests {
             assert!(round.input("round", player, sequence, round.target(), 4_000));
         }
         assert_eq!(round.progress, GOAL);
-        let CompletedOutcome::Cooperative { players, progress, goal } = round.completed_outcome() else {
+        let CompletedOutcome::Cooperative {
+            players,
+            progress,
+            goal,
+        } = round.completed_outcome()
+        else {
             panic!("expected cooperative outcome");
         };
         assert_eq!(progress, goal);
-        assert_eq!(players.iter().map(|player| player.number).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(
+            players.iter().map(|player| player.number).collect::<Vec<_>>(),
+            [1, 2]
+        );
         assert!(!round.input("round", "b", 8, round.target(), 4_000));
         assert!(!round.input("round", "b", 8, round.target(), TOTAL_DURATION_MS));
         assert!(

@@ -215,19 +215,38 @@ mod contract_tests {
                 );
                 let mut scores: Vec<_> = match final_result.outcome {
                     CompletedOutcome::Competitive { scores } => {
-                        assert!(outcome["scores"].as_array().unwrap().iter().all(|score| score.get("sequence").is_none()));
+                        assert!(
+                            outcome["scores"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .all(|score| score.get("sequence").is_none())
+                        );
                         scores.into_iter().map(|score| (score.id, score.number)).collect()
                     }
-                    CompletedOutcome::Cooperative { players, progress, goal } => {
+                    CompletedOutcome::Cooperative {
+                        players,
+                        progress,
+                        goal,
+                    } => {
                         assert_eq!(progress, 0);
                         assert!(goal > 0);
-                        assert!(outcome["players"].as_array().unwrap().iter().all(|player| player.get("score").is_none()));
+                        assert!(
+                            outcome["players"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .all(|player| player.get("score").is_none())
+                        );
                         players.into_iter().map(|player| (player.id, player.number)).collect()
                     }
                     CompletedOutcome::Team { teams, winner } => {
                         assert_eq!(winner, None);
                         assert!(teams.iter().all(|team| team.score == 0));
-                        teams.into_iter().flat_map(|team| team.players.into_iter().map(|player| (player.id, player.number))).collect()
+                        teams
+                            .into_iter()
+                            .flat_map(|team| team.players.into_iter().map(|player| (player.id, player.number)))
+                            .collect()
                     }
                 };
                 scores.sort_by_key(|(_, number)| *number);
