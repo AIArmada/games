@@ -5,7 +5,25 @@ use super::{Score, turns::TurnOrder};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TeamRoster {
+    #[serde(deserialize_with = "deserialize_teams")]
     orders: [TurnOrder; 2],
+}
+
+fn deserialize_teams<'de, D>(deserializer: D) -> Result<[TurnOrder; 2], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let orders = <[TurnOrder; 2]>::deserialize(deserializer)?;
+    let a = orders[0].scores(0);
+    let b = orders[1].scores(0);
+    if a.len() != 2
+        || b.len() != 2
+        || !(a[0].number < b[0].number && b[0].number < a[1].number && a[1].number < b[1].number)
+        || a.iter().any(|player| orders[1].contains(&player.id))
+    {
+        return Err(serde::de::Error::custom("invalid balanced team roster"));
+    }
+    Ok(orders)
 }
 
 impl TeamRoster {
@@ -64,9 +82,19 @@ mod tests {
         assert!(!teams.advance("d", 1));
         assert!(teams.advance("c", 2));
         assert_eq!(teams.order(1).next_sequence(), 2);
-        let restored: TeamRoster = serde_json::from_value(serde_json::to_value(&teams).unwrap()).unwrap();
+        let stored = serde_json::to_value(&teams).unwrap();
+        let restored: TeamRoster = serde_json::from_value(stored.clone()).unwrap();
         assert_eq!(restored.order(0).current_number(), 2);
         assert_eq!(restored.order(1).current_number(), 8);
         assert!(!teams.advance("outsider", 2));
+        let mut invalid = stored.clone();
+        invalid["orders"][1]["players"][0]["id"] = serde_json::json!("a");
+        assert!(serde_json::from_value::<TeamRoster>(invalid).is_err());
+        let mut invalid = stored.clone();
+        invalid["orders"][1]["players"][0]["number"] = serde_json::json!(7);
+        assert!(serde_json::from_value::<TeamRoster>(invalid).is_err());
+        let mut invalid = stored;
+        invalid["orders"][1]["players"].as_array_mut().unwrap().pop();
+        assert!(serde_json::from_value::<TeamRoster>(invalid).is_err());
     }
 }
