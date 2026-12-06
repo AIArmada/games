@@ -60,3 +60,5 @@ See [current handover](../HANDOVER.md) for exact evidence through #57; the older
 - Completed party round projections include the manifest game version; private round serialization rejects different or missing versions. Verified #65, with the version progression gate verified #66. No durable result storage or ranking activation.
 
 - Atomic Redis room creation pause and read-only drain gate verified #67. Native Inertia HTML/JSON representation preflight implemented, CI pending. No new adapter, durable storage or analytics activation.
+
+GP-01 first increment: host projection mode uses the existing host room and game stage, requests native fullscreen when supported, and falls back to a viewport-filling presentation. Host pairing/administration are not rendered in presentation mode; exit to approve or remove players. Browser CI pending. This is not an independently authorized spectator device, a casting integration, or offline LAN support.
