@@ -25,6 +25,9 @@ pub fn routes(route: &mut Router) {
             .post("/rooms/{code}/members", rooms::join)
             .middleware(Throttle::per_minute(20).bucket("room-join"));
         route
+            .post("/rooms/{code}/displays", rooms::join_display)
+            .middleware(Throttle::per_minute(20).bucket("room-join"));
+        route
             .get("/rooms/{code}", rooms::show)
             .middleware(Throttle::per_second(72).bucket("room-read"));
         route

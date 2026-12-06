@@ -40,7 +40,8 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
     const [connectionAttempt, setConnectionAttempt] = useState(0);
     const [presentationChannel, setPresentationChannel] = useState<string | null>(null);
     const presentationRef = useRef<HTMLElement>(null);
-    const presenting = room?.role === 'host' && presentationChannel === room.channel;
+    const canPresent = room?.role === 'host' || room?.role === 'display';
+    const presenting = canPresent && presentationChannel === room?.channel;
 
     const exitPresentation = useCallback(() => {
         setPresentationChannel(null);
@@ -50,7 +51,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
     }, []);
 
     function enterPresentation() {
-        if (room?.role !== 'host') return;
+        if (!room || !canPresent) return;
         setPresentationChannel(room.channel);
         const screen = presentationRef.current;
         if (screen?.requestFullscreen && document.fullscreenEnabled) {
@@ -263,7 +264,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
     }
 
     async function input(id: string, sequence: number, value: number) {
-        if (!credentials) return;
+        if (!credentials || room?.role !== 'player') return;
         const current = generation.current;
         try {
             const next = await roomRequest<Snapshot>(
@@ -354,6 +355,14 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                         <button type="submit" className={secondary} disabled={busy || !/^[A-Z]{4}$/.test(code)}>
                             {copy.join}
                         </button>
+                        <button
+                            type="button"
+                            className={secondary}
+                            disabled={busy || !/^[A-Z]{4}$/.test(code)}
+                            onClick={() => void admit('/' + code + '/displays')}
+                        >
+                            {copy.joinDisplay}
+                        </button>
                     </form>
                 </section>
             ) : !room ? (
@@ -374,7 +383,7 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                             : 'mt-6 grid gap-5 rounded-3xl bg-white p-6'
                     }
                 >
-                    {room.role === 'host' && (
+                    {canPresent && (
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <button
                                 type="button"
@@ -413,7 +422,13 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                         </div>
                     ) : (
                         <>
-                            <h2 className="text-2xl font-black">{room.role === 'host' ? copy.host : copy.player}</h2>
+                            <h2 className="text-2xl font-black">
+                                {room.role === 'host'
+                                    ? copy.host
+                                    : room.role === 'display'
+                                      ? copy.display
+                                      : copy.player}
+                            </h2>
                             {room.role === 'host' ? (
                                 <>
                                     {(!presenting || (!room.round && !room.playlist)) && (
@@ -470,11 +485,14 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                                                     className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3"
                                                 >
                                                     <span className="mr-auto font-mono font-bold">{guest.pair}</span>
+                                                    {guest.kind === 'display' && <span>{copy.display}</span>}
                                                     <button
                                                         type="button"
                                                         className={button}
                                                         disabled={
-                                                            busy || Boolean(room.playlist && !room.playlist.finished)
+                                                            busy ||
+                                                            (guest.kind === 'player' &&
+                                                                Boolean(room.playlist && !room.playlist.finished))
                                                         }
                                                         onClick={() =>
                                                             void manage('/members/' + guest.id + '/approval', 'POST')
@@ -518,6 +536,25 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                                 <>
                                     <h3 className="text-xl font-black">{copy.roster}</h3>
                                     {!room.players.length && <p>{copy.empty}</p>}
+                                    {room.role === 'host' &&
+                                        room.displays.map((display, index) => (
+                                            <div
+                                                key={display.id}
+                                                className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                            >
+                                                <span className="font-bold">
+                                                    {copy.displayLabel} {index + 1}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className={secondary}
+                                                    disabled={busy}
+                                                    onClick={() => void manage('/members/' + display.id, 'DELETE')}
+                                                >
+                                                    {copy.remove}
+                                                </button>
+                                            </div>
+                                        ))}
                                     {room.players.map((player) => (
                                         <div
                                             key={player.id}
