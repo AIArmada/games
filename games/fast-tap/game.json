@@ -1,6 +1,6 @@
 {
     "id": "fast-tap",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "modes": ["solo", "party"],
     "minPlayers": 1,
     "maxPlayers": 8,

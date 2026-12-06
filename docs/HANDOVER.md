@@ -1,6 +1,6 @@
 # Current handover — December 5, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `2b0edbe6bf3a1ddb972e25c3f76628f81556b6aa`. #65–#67 merged after full PR-head CI. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `3657a3115309a2a3edfb15f04d85373f2e3ce7a8`. #69–#71 and #74 merged after full PR-head CI. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
 
 ## Start here
 
@@ -50,4 +50,12 @@ Version progression gate: [CI 47530678202](https://github.com/AIArmada/games/act
 
 Read-only release preflight verifies native Inertia HTML and JSON representations, Vary, expected component/URL/catalog props, asset version consistency and stale-version reload. Both jobs passed in [CI 47533530031](https://github.com/AIArmada/games/actions/runs/47533530031) at `2d37efe`; merged #68 into `f0341ab7`. No new framework adapter or API.
 
-Developer reload: existing nodemon server/queue processes now watch cartridge Rust/JSON sources and build.rs. CI exercises actual nodemon restarts against temporary source fixtures, not a string-only assertion; browser WASM rebuild remains explicit. Verification pending.
+Developer reload: existing nodemon server/queue processes now watch cartridge Rust/JSON sources and build.rs. CI exercises actual nodemon restarts against temporary source fixtures, not a string-only assertion; browser WASM rebuild remains explicit. Verified in CI 47536132025 at 59ef3749 and merged #69 into 73079086.
+
+Compiled/emitted/served WASM equality verified in CI 47535889685 at 2245bcf4 and merged #70 into 5e3f84ae. Static glob option ownership regression verified in CI 47536605934 at d45abbfe and merged #71 into 26035258.
+
+GP-01 ([issue #75](https://github.com/AIArmada/games/issues/75)): user explicitly approved native gameplay and display capabilities as launch scope. First shared presentation increment adds host-controlled fullscreen/viewport projection using the existing party room, QR, game stage and authoritative connection, with host pairing and admission management hidden. Browser regression covers entry, hidden pairing and management, exit and unchanged room identity. CI pending. Independent read-only display admissions, offline LAN, local multiplayer modes, gamepads, asynchronous and high-frequency transport remain distinct implementation gates; no claim of completion. See product vision and roadmap.
+
+GP-01 host presentation #74 verified both jobs in CI 47670043382 at 45a3b329 and merged into 3657a311. Physical displays and remaining GP-01 modes are tracked in issue #75.
+
+Owner's standing development rule: no backward compatibility, legacy paths, leftovers or backfill until explicitly revoked. PR #76 initial head 5d0205f0 passed CI 47670519735; follow-up extends strict state decoding into Fast Tap and Brain Battle, advances both manifest versions and adds nested rejection tests. All three migrations remain base creation migrations. No live data reset; drain rooms before deploying changed game versions. Final combined CI pending. Full file-level cleanup audit remains open; no claim of exhaustive semantic review.

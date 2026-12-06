@@ -2,7 +2,7 @@ import { Head } from '@inertiajs/react';
 import PartyStage from '../../features/rooms/PartyStage';
 import type { PlaylistLimits } from '../../features/rooms/playlist-selection';
 import type { GameManifest } from '../../features/games/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PortalLayout from '../../features/games/PortalLayout';
 import { useLocale } from '../../features/games/localization';
 import {
@@ -38,9 +38,45 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
     const [connected, setConnected] = useState(false);
     const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
     const [connectionAttempt, setConnectionAttempt] = useState(0);
+    const [presentationChannel, setPresentationChannel] = useState<string | null>(null);
+    const presentationRef = useRef<HTMLElement>(null);
+    const presenting = room?.role === 'host' && presentationChannel === room.channel;
+
+    const exitPresentation = useCallback(() => {
+        setPresentationChannel(null);
+        if (document.fullscreenElement && document.fullscreenElement === presentationRef.current) {
+            void document.exitFullscreen().catch(() => {});
+        }
+    }, []);
+
+    function enterPresentation() {
+        if (room?.role !== 'host') return;
+        setPresentationChannel(room.channel);
+        const screen = presentationRef.current;
+        if (screen?.requestFullscreen && document.fullscreenEnabled) {
+            void screen.requestFullscreen().catch(() => {});
+        }
+    }
+
+    useEffect(() => {
+        if (!presenting) return;
+        function escape(event: KeyboardEvent) {
+            if (event.key === 'Escape') exitPresentation();
+        }
+        function fullscreenChanged() {
+            if (!document.fullscreenElement) setPresentationChannel(null);
+        }
+        document.addEventListener('keydown', escape);
+        document.addEventListener('fullscreenchange', fullscreenChanged);
+        return () => {
+            document.removeEventListener('keydown', escape);
+            document.removeEventListener('fullscreenchange', fullscreenChanged);
+        };
+    }, [presenting, exitPresentation]);
 
     function forget() {
         generation.current++;
+        exitPresentation();
         remember(null);
         setCredentials(null);
         setRoom(null);
@@ -263,33 +299,35 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                     : copy.error;
 
     return (
-        <PortalLayout locale={locale} onLocaleChange={setLocale}>
+        <PortalLayout locale={locale} onLocaleChange={setLocale} presentation={presenting}>
             <Head title={copy.title} />
-            <h1 className="text-4xl font-black">{copy.title}</h1>
-            <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
-            {error !== null && (
-                <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
-                    {errorMessage}
-                </p>
-            )}
-            {credentials && (
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <p data-testid="room-realtime" role="status">
-                        {snapshotUnavailable
-                            ? copy.snapshotUnavailable
-                            : connected
-                              ? copy.connected
-                              : copy.disconnected}
+            <div hidden={presenting}>
+                <h1 className="text-4xl font-black">{copy.title}</h1>
+                <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
+                {error !== null && (
+                    <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
+                        {errorMessage}
                     </p>
-                    <button
-                        type="button"
-                        className={secondary}
-                        onClick={() => setConnectionAttempt((value) => value + 1)}
-                    >
-                        {copy.reconnect}
-                    </button>
-                </div>
-            )}
+                )}
+                {credentials && (
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <p data-testid="room-realtime" role="status">
+                            {snapshotUnavailable
+                                ? copy.snapshotUnavailable
+                                : connected
+                                  ? copy.connected
+                                  : copy.disconnected}
+                        </p>
+                        <button
+                            type="button"
+                            className={secondary}
+                            onClick={() => setConnectionAttempt((value) => value + 1)}
+                        >
+                            {copy.reconnect}
+                        </button>
+                    </div>
+                )}
+            </div>
             {!credentials ? (
                 <section className="mt-6 grid max-w-2xl gap-6 rounded-3xl bg-white p-6">
                     <button type="button" className={button} disabled={busy} onClick={() => void admit('')}>
@@ -326,7 +364,39 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                     </button>
                 </div>
             ) : (
-                <section className="mt-6 grid gap-5 rounded-3xl bg-white p-6">
+                <section
+                    ref={presentationRef}
+                    data-testid="party-presentation"
+                    data-presenting={presenting}
+                    className={
+                        presenting
+                            ? 'fixed inset-0 z-50 grid content-start gap-5 overflow-auto bg-white p-6 sm:p-10'
+                            : 'mt-6 grid gap-5 rounded-3xl bg-white p-6'
+                    }
+                >
+                    {room.role === 'host' && (
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <button
+                                type="button"
+                                className={secondary}
+                                aria-pressed={presenting}
+                                onClick={presenting ? exitPresentation : enterPresentation}
+                            >
+                                {presenting ? copy.exitPresentation : copy.presentation}
+                            </button>
+                            {presenting && (
+                                <p role="status">
+                                    {snapshotUnavailable
+                                        ? copy.snapshotUnavailable
+                                        : connected
+                                          ? copy.connected
+                                          : copy.disconnected}
+                                </p>
+                            )}
+                        </div>
+                    )}
+                    {presenting && error !== null && <p role="alert">{errorMessage}</p>}
+                    {presenting && room.pending.length > 0 && <p role="status">{copy.presentationPending}</p>}
                     <div className="rounded-2xl bg-[#196f62] p-6 text-white">
                         <p>{copy.code}</p>
                         <p data-testid="party-code" className="text-5xl font-black tracking-widest">
@@ -345,76 +415,86 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                         <>
                             <h2 className="text-2xl font-black">{room.role === 'host' ? copy.host : copy.player}</h2>
                             {room.role === 'host' ? (
-                                <div className="grid gap-3">
-                                    <InviteQr url={inviteUrl} label={copy.scan} />
-                                    <p className="text-center font-bold">{copy.scan}</p>
-                                    <label htmlFor="invite-link" className="font-bold">
-                                        {copy.invite}
-                                    </label>
-                                    <input
-                                        id="invite-link"
-                                        readOnly
-                                        className="rounded-xl border border-[#a5b3ad] p-3"
-                                        value={inviteUrl}
-                                        onFocus={(event) => event.currentTarget.select()}
-                                    />
-                                    <button
-                                        type="button"
-                                        className={secondary}
-                                        onClick={() => {
-                                            void navigator.clipboard
-                                                .writeText(inviteUrl)
-                                                .then(() => setCopied(true))
-                                                .catch(() => setError(0));
-                                        }}
-                                    >
-                                        {copied ? copy.copied : copy.copy}
-                                    </button>
-                                    <p>{copy.private}</p>
-                                    <p>
-                                        {room.playlist && !room.playlist.finished
-                                            ? copy.playlistAdmission
-                                            : room.locked
-                                              ? copy.locked
-                                              : copy.available}
-                                    </p>
-                                    <button
-                                        type="button"
-                                        className={secondary}
-                                        disabled={busy}
-                                        onClick={() => void manage('/lock', room.locked ? 'DELETE' : 'POST')}
-                                    >
-                                        {room.locked ? copy.unlock : copy.lock}
-                                    </button>
-                                    <h3 className="text-xl font-black">{copy.requests}</h3>
-                                    {!room.pending.length && <p>{copy.noRequests}</p>}
-                                    {room.pending.map((guest) => (
-                                        <div
-                                            key={guest.id}
-                                            className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3"
-                                        >
-                                            <span className="mr-auto font-mono font-bold">{guest.pair}</span>
+                                <>
+                                    {(!presenting || (!room.round && !room.playlist)) && (
+                                        <div className="grid gap-3">
+                                            <InviteQr url={inviteUrl} label={copy.scan} />
+                                            <p className="text-center font-bold">{copy.scan}</p>
+                                        </div>
+                                    )}
+                                    {!presenting && (
+                                        <div className="grid gap-3">
+                                            <label htmlFor="invite-link" className="font-bold">
+                                                {copy.invite}
+                                            </label>
+                                            <input
+                                                id="invite-link"
+                                                readOnly
+                                                className="rounded-xl border border-[#a5b3ad] p-3"
+                                                value={inviteUrl}
+                                                onFocus={(event) => event.currentTarget.select()}
+                                            />
                                             <button
                                                 type="button"
-                                                className={button}
-                                                disabled={busy || Boolean(room.playlist && !room.playlist.finished)}
-                                                onClick={() =>
-                                                    void manage('/members/' + guest.id + '/approval', 'POST')
-                                                }
+                                                className={secondary}
+                                                onClick={() => {
+                                                    void navigator.clipboard
+                                                        .writeText(inviteUrl)
+                                                        .then(() => setCopied(true))
+                                                        .catch(() => setError(0));
+                                                }}
                                             >
-                                                {copy.approve}
+                                                {copied ? copy.copied : copy.copy}
                                             </button>
+                                            <p>{copy.private}</p>
+                                            <p>
+                                                {room.playlist && !room.playlist.finished
+                                                    ? copy.playlistAdmission
+                                                    : room.locked
+                                                      ? copy.locked
+                                                      : copy.available}
+                                            </p>
                                             <button
                                                 type="button"
                                                 className={secondary}
                                                 disabled={busy}
-                                                onClick={() => void manage('/members/' + guest.id, 'DELETE')}
+                                                onClick={() => void manage('/lock', room.locked ? 'DELETE' : 'POST')}
                                             >
-                                                {copy.remove}
+                                                {room.locked ? copy.unlock : copy.lock}
                                             </button>
+                                            <h3 className="text-xl font-black">{copy.requests}</h3>
+                                            {!room.pending.length && <p>{copy.noRequests}</p>}
+                                            {room.pending.map((guest) => (
+                                                <div
+                                                    key={guest.id}
+                                                    className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                                >
+                                                    <span className="mr-auto font-mono font-bold">{guest.pair}</span>
+                                                    <button
+                                                        type="button"
+                                                        className={button}
+                                                        disabled={
+                                                            busy || Boolean(room.playlist && !room.playlist.finished)
+                                                        }
+                                                        onClick={() =>
+                                                            void manage('/members/' + guest.id + '/approval', 'POST')
+                                                        }
+                                                    >
+                                                        {copy.approve}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className={secondary}
+                                                        disabled={busy}
+                                                        onClick={() => void manage('/members/' + guest.id, 'DELETE')}
+                                                    >
+                                                        {copy.remove}
+                                                    </button>
+                                                </div>
+                                            ))}
                                         </div>
-                                    ))}
-                                </div>
+                                    )}
+                                </>
                             ) : (
                                 <p>{copy.waiting}</p>
                             )}
@@ -434,32 +514,36 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                                 onStop={() => void manage('/playlist', 'DELETE')}
                                 onInput={input}
                             />
-                            <h3 className="text-xl font-black">{copy.roster}</h3>
-                            {!room.players.length && <p>{copy.empty}</p>}
-                            {room.players.map((player) => (
-                                <div
-                                    key={player.id}
-                                    className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
-                                >
-                                    <span className="font-bold">
-                                        {copy.playerLabel} {player.number}
-                                        {room.own_id === player.id ? ' · ' + copy.you : ''}
-                                    </span>
-                                    {room.role === 'host' && (
-                                        <button
-                                            type="button"
-                                            className={secondary}
-                                            disabled={busy}
-                                            onClick={() => void manage('/members/' + player.id, 'DELETE')}
+                            {!presenting && (
+                                <>
+                                    <h3 className="text-xl font-black">{copy.roster}</h3>
+                                    {!room.players.length && <p>{copy.empty}</p>}
+                                    {room.players.map((player) => (
+                                        <div
+                                            key={player.id}
+                                            className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
                                         >
-                                            {copy.remove}
-                                        </button>
-                                    )}
-                                </div>
-                            ))}
+                                            <span className="font-bold">
+                                                {copy.playerLabel} {player.number}
+                                                {room.own_id === player.id ? ' · ' + copy.you : ''}
+                                            </span>
+                                            {room.role === 'host' && (
+                                                <button
+                                                    type="button"
+                                                    className={secondary}
+                                                    disabled={busy}
+                                                    onClick={() => void manage('/members/' + player.id, 'DELETE')}
+                                                >
+                                                    {copy.remove}
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </>
+                            )}
                         </>
                     )}
-                    {room.role === 'host' && (
+                    {!presenting && room.role === 'host' && (
                         <button
                             type="button"
                             className={secondary}
@@ -469,9 +553,11 @@ export default function Index({ games, playlistLimits }: { games: GameManifest[]
                             {copy.close}
                         </button>
                     )}
-                    <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
-                        {copy.leave}
-                    </button>
+                    {!presenting && (
+                        <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
+                            {copy.leave}
+                        </button>
+                    )}
                 </section>
             )}
         </PortalLayout>
