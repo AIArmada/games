@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::rounds::{PartyRound, RoundView};
+use super::rounds::{CompletedOutcome, PartyRound, RoundView};
 
 pub(super) const MIN_ROUNDS: usize = 2;
 pub(super) const MAX_ROUNDS: usize = 16;
@@ -242,12 +242,15 @@ impl Playlist {
             let Some(result) = round.round.completed_result(cutoff) else {
                 continue;
             };
+            let CompletedOutcome::Competitive { scores: round_scores } = result.outcome else {
+                continue;
+            };
             count += 1;
             for score in &mut scores {
-                if let Some(entry) = result.scores.iter().find(|entry| entry.id == score.id)
+                if let Some(entry) = round_scores.iter().find(|entry| entry.id == score.id)
                     && entry.score > 0
                 {
-                    score.points += 1 + result.scores.iter().filter(|other| other.score < entry.score).count() as u32;
+                    score.points += 1 + round_scores.iter().filter(|other| other.score < entry.score).count() as u32;
                 }
             }
         }

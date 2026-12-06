@@ -114,6 +114,16 @@ fn party_source(party: &[PartyCartridge]) -> String {
     }
     source.push_str("}}\n");
 
+    source.push_str("fn completed_outcome(&self, scores: Vec<Score>) -> CompletedOutcome { match self {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.individual_playlist {
+            writeln!(source, "Self::Game{index}(_) => CompletedOutcome::Competitive {{ scores: scores.into_iter().map(|score| CompletedScore {{ id: score.id, number: score.number, score: score.score }}).collect() }},").unwrap();
+        } else {
+            writeln!(source, "Self::Game{index}(round) => round.completed_outcome(),").unwrap();
+        }
+    }
+    source.push_str("}}\n");
+
     source.push_str("pub fn version(&self) -> &'static str { match self {\n");
     for (index, PartyCartridge { version, .. }) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(_) => {version:?},").unwrap();
