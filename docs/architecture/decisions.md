@@ -49,3 +49,5 @@ Open decisions: final brand/domain, UI framework migration only if measured, exa
 | Completion/restart | Pass | Pass |
 
 For this workload, Three.js's estimated compressed payload is 93.56% smaller, and startup is 5.66x faster. This does not prove universal superiority; single software-GPU run, no network shaping, mobile battery/memory or identical graphics fidelity. Prefer Three.js plus shared Rust/WASM for the first browser 3D cartridge candidate; use Bevy only where actual ECS/complexity benefits justify cost and device tests pass. Benchmark dependencies remain isolated; no production renderer added. Physical device and human playtest gates remain mandatory. No need to endlessly optimize Bevy solely to force a Rust renderer.
+
+Owner decision (2026-12-07, #75): internet-first; separate-device gameplay uses hosted private rooms irrespective of location. No separate LAN-only infrastructure or consumer server distribution. Browser-only offline play is independent. #88 closed without merge; retain #84 runtime Reverb configuration solely for hosted deployment portability.

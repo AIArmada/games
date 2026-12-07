@@ -21,6 +21,7 @@
         "vite.config.ts",
         "games/**/*.ts",
         "games/**/*.tsx",
-        "tools/trial-shell.tsx"
+        "tools/trial-shell.tsx",
+        "tools/offline/*.tsx"
     ]
 }

@@ -7,6 +7,7 @@
 
 # Vite build output and dev server hot file
 /public/build
+/public/offline
 /public/hot
 
 # Vite SSR bundle

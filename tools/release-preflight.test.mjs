@@ -9,6 +9,7 @@ import {
     verifyInertiaHeaders,
     verifyInertiaPage,
     verifyPageHeaders,
+    verifyRealtimeEndpoint,
 } from './release-preflight.mjs';
 
 await test('requires an HTTPS origin outside explicit loopback verification', () => {
@@ -130,4 +131,15 @@ await test('release WASM assets must equal the actual compiled rules for every s
     assert.throws(() => verifyBuiltWasm(games, duplicate, readSource, readAsset), /one emitted WASM/);
     assert.throws(() => verifyBuiltWasm(games, manifest, readSource, () => Buffer.from('old')), /Stale emitted WASM/);
     assert.throws(() => verifyBuiltWasm(games, { [source]: { file: 'assets/../bad.wasm' } }, readSource, readAsset));
+});
+
+await test('runtime Reverb endpoint agrees with the exact CSP source and contains no secret', () => {
+    const endpoint = { key: 'public-key', host: 'playroom.local', port: 8443, scheme: 'https' };
+    const headers = new Headers({ 'content-security-policy': "connect-src 'self' wss://playroom.local:8443" });
+    assert.doesNotThrow(() => verifyRealtimeEndpoint(headers, endpoint));
+    assert.throws(() => verifyRealtimeEndpoint(headers, null));
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, host: 'other.local' }), /differs from CSP/);
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, scheme: 'http' }), /differs from CSP/);
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, secret: 'private' }));
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, key: '' }));
 });

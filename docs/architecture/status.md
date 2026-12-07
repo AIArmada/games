@@ -63,6 +63,8 @@ See [current handover](../HANDOVER.md) for exact evidence through #57; the older
 
 - Compiled/emitted/served WASM identity verified #70; native development watcher verified #69; static glob options gate verified #71.
 
-GP-01 first increment: host projection mode uses the existing host room and game stage, requests native fullscreen when supported, and falls back to a viewport-filling presentation. Host pairing/administration are not rendered in presentation mode; exit to approve or remove players. Full CI 47670043382 passed and #74 merged. This is not an independently authorized spectator device, a casting integration, or offline LAN support.
+GP-01 first increment: host projection mode uses the existing host room and game stage, requests native fullscreen when supported, and falls back to a viewport-filling presentation. Host pairing/administration are not rendered in presentation mode; exit to approve or remove players. Full CI 47670043382 passed and #74 merged. This increment alone is not an independently authorized spectator device or a casting integration.
 
 GP-01b: same-device two-player simultaneous duel implemented in Fast Tap with independent WASM rule instances and local input routing, pending CI. No server result submission or new dependencies.
+
+Connectivity scope: same-device browser play and browser-only offline assets are independent of hosted private rooms. All separate-device play uses the hosted room regardless of proximity. No consumer LAN server or discovery feature is planned (owner correction 2026-12-07; #75, #88 closed).

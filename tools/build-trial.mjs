@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
@@ -7,6 +7,7 @@ import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { cartridges } from './cartridges.mjs';
+import { thirdPartyNotices } from './third-party-notices.mjs';
 
 const id = process.argv[2];
 if (!id || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Error('Usage: npm run games:trial -- <slug>');
@@ -68,31 +69,6 @@ function escapeHtml(value) {
     return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-async function thirdPartyNotices(modules) {
-    const packages = new Set([resolve(root, 'node_modules/tailwindcss')]);
-    for (const module of Object.keys(modules)) {
-        const path = module.replaceAll('\\', '/').replace(/^\0/, '').split('?')[0];
-        const boundary = path.lastIndexOf('/node_modules/');
-        if (boundary < 0) continue;
-        const start = boundary + '/node_modules/'.length;
-        const parts = path.slice(start).split('/');
-        const name = parts[0].startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
-        packages.add(path.slice(0, start) + name);
-    }
-
-    const notices = [];
-    for (const directory of [...packages].sort()) {
-        const info = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
-        const names = (await readdir(directory)).filter((name) =>
-            /^(?:licen[cs]e|copying|notice)(?:\..+)?$/i.test(name),
-        );
-        if (!names.length) throw new Error('Missing third-party license notice for ' + info.name);
-        const texts = await Promise.all(names.sort().map((name) => readFile(resolve(directory, name), 'utf8')));
-        notices.push(info.name + '@' + info.version + '\n' + texts.join('\n\n'));
-    }
-    return escapeHtml(notices.join('\n\n' + '='.repeat(48) + '\n\n'));
-}
-
 const script = chunks[0].code.replace(/<\/script/gi, '<\\/script');
 const css = Buffer.from(assets[0].source)
     .toString('utf8')
@@ -109,7 +85,7 @@ const csp = [
     "form-action 'none'",
 ].join('; ');
 const title = escapeHtml(manifest.translations.en.title);
-const notices = await thirdPartyNotices(chunks[0].modules);
+const notices = escapeHtml(await thirdPartyNotices(root, chunks[0].modules));
 const html =
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
