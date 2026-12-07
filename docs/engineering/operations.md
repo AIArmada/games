@@ -95,3 +95,17 @@ node tools/browser-smoke.mjs fast-tap
 ```
 
 Replace the example addresses with the actual private host. The harness rejects public addresses, different application/socket hosts, credentials in URLs, insecure physical LAN origins and unapproved targets. It blocks external HTTP through context routing and external page-created WebSockets through a guarded native constructor in every gameplay and recovery context, including secondary mobile and device-capability contexts. It separately audits observed native WebSocket origins and asserts zero unexpected requests. Permitted WebSockets retain their native close/send behavior; Playwright 1.56.1 routeWebSocket replaces even unmatched sockets with a mock, so it is not used for qualification. The page guard is not a network sandbox for arbitrary worker code; physical WAN isolation and firewall verification remain required. A separate disposable browser context proves the guard actually blocks an external HTTP request and websocket connection before running gameplay. CI uses explicit loopback HTTP/WS with the same guard. Scan the actual room QR on separate physical devices with WAN disconnected; verify approval, input, read-only screen, reload, revocation and round version isolation. Physical network isolation, certificate provisioning, packaged host distribution and discovery beyond QR/address are still open GP-01c gates. No cloud calls or LAN security claims follow from the loopback test alone.
+
+### Native host bundle
+
+The locked Laravel Rust 0.2.0 [deployment guide](https://github.com/laravel/rust-framework/blob/v0.2.0/docs/deployment.md) specifies the binary, public assets, runtime views and storage directories. Build a host-native release on a trusted connected build machine; transfer the resulting directory or archive to the isolated host. For example:
+
+```sh
+npm ci
+npm run build
+cargo build --release --locked
+node tools/lan-bundle.mjs build target/release/games lan-host-artifacts/host
+node tools/lan-bundle.mjs verify lan-host-artifacts/host
+```
+
+Create the parent output directory first. The bundle builder copies only the native binary, known runtime template/view/icon, manifest-listed browser assets and empty runtime storage directories. It rejects the integration fixture, stale WASM, symlinked inputs and a Vite hot marker. The inventory records platform/architecture and SHA-256 hashes; verify before adding runtime configuration, and obtain the package from a trusted build source (hashes are not signatures). Do not distribute .env, database files, logs, Rust cartridge source, node_modules or development artifacts. Configure the host's own local PostgreSQL and Redis, generate its APP_KEY, provision Reverb keys, configure TLS reverse proxy and firewall, and run the binary from the extracted directory; see the earlier LAN requirements. Migrations are embedded in the binary. Do not run destructive commands against existing data. CI creates a Linux debug package (not a production release) and boots both the application and Reverb from that directory with disposable services; scoped Fast Tap browser verification and locked release preflight are required before publishing the CI archive. Production release packaging across operating systems, dependency provisioning, service supervision, trusted certificates and physical isolation remain separate gates. No source checkout or compilation is required at runtime for the packaged application.

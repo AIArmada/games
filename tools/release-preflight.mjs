@@ -155,6 +155,22 @@ export function verifyFixtureIsolation(games, manifest, integration = false) {
     }
 }
 
+export function releaseAssetFiles(manifest) {
+    const files = new Set();
+    for (const entry of Object.values(manifest)) {
+        for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) {
+            assert.match(file, /^assets\/[A-Za-z0-9_./-]+$/);
+            assert.ok(file.split('/').every((part) => part && part !== '.' && part !== '..'));
+            files.add(file);
+        }
+    }
+    assert.ok(
+        [...files].some((file) => file.endsWith('.wasm')),
+        'No emitted WASM assets',
+    );
+    return [...files].sort((a, b) => a.localeCompare(b));
+}
+
 export async function verifyRelease(origin, local, integration = false, expectedSocket = null) {
     assert.ok(!integration || local, 'Fixture verification is restricted to local CI');
     origin = releaseOrigin(origin, local);
@@ -258,19 +274,7 @@ export async function verifyRelease(origin, local, integration = false, expected
     assert.match(denied.headers.get('cache-control') ?? '', /(?:^|,\s*)no-store(?:,|$)/);
     await denied.arrayBuffer();
 
-    const files = new Set();
-    for (const entry of Object.values(manifest)) {
-        for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) {
-            assert.match(file, /^assets\/[A-Za-z0-9_./-]+$/);
-            assert.ok(!file.split('/').includes('..'));
-            files.add(file);
-        }
-    }
-    assert.ok(
-        [...files].some((file) => file.endsWith('.wasm')),
-        'No emitted WASM assets',
-    );
-    for (const file of [...files].sort((a, b) => a.localeCompare(b))) {
+    for (const file of releaseAssetFiles(manifest)) {
         const response = await fetch(origin + '/build/' + file, {
             redirect: 'error',
             signal: AbortSignal.timeout(15000),

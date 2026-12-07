@@ -205,6 +205,39 @@ jobs:
                   curl --fail --silent "$APP_URL/up" >/dev/null
                   node tools/release-preflight.mjs "$APP_URL" --local
                   test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
+                  kill "$release_server"
+                  wait "$release_server" 2>/dev/null || true
+                  trap - EXIT
+
+                  # Boot the clean native package outside the checkout using disposable CI services.
+                  node --test tools/lan-bundle.test.mjs
+                  bundle="$RUNNER_TEMP/lan-host"
+                  node tools/lan-bundle.mjs build target/debug/games "$bundle"
+                  node tools/lan-bundle.mjs verify "$bundle"
+                  tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/lan-host-ci.tar.gz" lan-host
+                  export APP_KEY="$(sed -n 's/^APP_KEY=//p' .env)"
+                  echo "::add-mask::$APP_KEY"
+                  (cd "$bundle" && exec ./games) > "$RUNNER_TEMP/lan-host.log" 2>&1 &
+                  package_server=$!
+                  (cd "$bundle" && exec ./games reverb:start) > "$RUNNER_TEMP/lan-host-reverb.log" 2>&1 &
+                  package_reverb=$!
+                  trap 'kill "$package_server" "$package_reverb" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 60); do
+                      if curl --fail --silent "$APP_URL/up" >/dev/null && curl --silent --output /dev/null http://127.0.0.1:8080; then break; fi
+                      if ! kill -0 "$package_server" "$package_reverb" 2>/dev/null; then break; fi
+                      sleep 2
+                  done
+                  curl --fail --silent "$APP_URL/up" >/dev/null
+                  curl --silent --output /dev/null http://127.0.0.1:8080
+                  node tools/lan-host.mjs verify "$APP_URL" ws://127.0.0.1:8080 --local
+                  BROWSER_LAN_SOCKET_ORIGIN=ws://127.0.0.1:8080 node tools/browser-smoke.mjs fast-tap
+
+            - name: Native LAN host CI package
+              uses: actions/upload-artifact@v4
+              with:
+                  name: lan-host-linux-ci
+                  path: ${{ runner.temp }}/lan-host-ci.tar.gz
+                  if-no-files-found: error
 
             - name: Remove temporary party-only verification cartridge
               if: always()
@@ -244,6 +277,8 @@ jobs:
                       ${{ runner.temp }}/games-peer.log
                       ${{ runner.temp }}/games-reverb.log
                       ${{ runner.temp }}/games-release.log
+                      ${{ runner.temp }}/lan-host.log
+                      ${{ runner.temp }}/lan-host-reverb.log
                   if-no-files-found: ignore
 
     frontend:
