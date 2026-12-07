@@ -281,6 +281,9 @@ jobs:
             - name: Verify offline cache isolation and integrity
               run: node --test tools/offline-worker.test.mjs
 
+            - name: Verify release package boundaries
+              run: node --test tools/release-package.test.mjs
+
             - name: Verify cartridge factory
               run: npm run games:factory:test
 
@@ -317,4 +320,100 @@ jobs:
               with:
                   name: cartridge-asset-budget
                   path: browser-artifacts/asset-budget.json
+                  if-no-files-found: error
+
+    release:
+        name: Release artifact
+        if: github.event_name != 'pull_request'
+        needs: [rust, frontend]
+        runs-on: ubuntu-24.04
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            CARGO_INCREMENTAL: 0
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: release
+            - name: Build locked release
+              run: |
+                  npm ci
+                  npm run build
+                  node tools/asset-budget.mjs
+                  node tools/verify-party-assets.mjs
+                  cargo build --release --locked
+                  npm run release:package -- build target/release/games release-artifacts/stage
+                  npm run release:package -- verify release-artifacts/stage
+            - name: Qualify packaged application
+              env:
+                  APP_ENV: local
+                  APP_DEBUG: 'false'
+                  APP_URL: http://127.0.0.1:8000
+                  DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+                  SESSION_DRIVER: memory
+                  CACHE_STORE: redis
+                  REDIS_URL: redis://127.0.0.1:6379
+                  QUEUE_CONNECTION: sync
+                  BROADCAST_CONNECTION: log
+              run: |
+                  stage="$PWD/release-artifacts/stage"
+                  export APP_BASE_PATH="$stage"
+                  export APP_KEY="$(cd "$stage" && ./games key:generate --show)"
+                  echo "::add-mask::$APP_KEY"
+                  (cd "$stage" && ./games migrate --force)
+                  (cd "$stage" && exec ./games) > "$RUNNER_TEMP/packaged-release.log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 60); do
+                      if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
+                      if ! kill -0 "$server" 2>/dev/null; then break; fi
+                      sleep 2
+                  done
+                  curl --fail --silent "$APP_URL/up" >/dev/null
+                  node tools/release-preflight.mjs "$APP_URL" --local
+                  kill "$server"
+                  wait "$server" || true
+                  trap - EXIT
+                  npm run release:package -- verify "$stage"
+            - name: Archive exact verified release
+              run: |
+                  epoch="$(git show -s --format=%ct HEAD)"
+                  tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C release-artifacts/stage -cf - . | gzip -n > release-artifacts/games-linux-x64.tar.gz
+                  (cd release-artifacts && sha256sum games-linux-x64.tar.gz > games-linux-x64.tar.gz.sha256)
+            - name: Publish verified release archive
+              uses: actions/upload-artifact@v4
+              with:
+                  name: games-linux-x64-${{ github.sha }}
+                  path: |
+                      release-artifacts/games-linux-x64.tar.gz
+                      release-artifacts/games-linux-x64.tar.gz.sha256
                   if-no-files-found: error

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { cartridges } from './cartridges.mjs';
+import { inspectCartridge } from './cartridges.mjs';
 import { hasBrowser } from './mode-contract.mjs';
 import { buildWasm } from './wasm-dependencies.mjs';
 
@@ -29,7 +29,7 @@ export function wasmDev() {
                         pending.delete(id);
                         if (!existsSync(join(server.config.root, 'games', id, 'game.json'))) return;
                         try {
-                            const [{ directory, manifest }] = cartridges(id);
+                            const { directory, manifest } = inspectCartridge(join(server.config.root, 'games', id), id);
                             if (hasBrowser(manifest) && buildWasm(directory)) {
                                 server.config.logger.info('WASM compiled: ' + id);
                                 server.ws.send({ type: 'full-reload' });

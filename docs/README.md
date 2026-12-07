@@ -24,6 +24,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Verification](engineering/verification.md) | Commands, CI, browser harness, evidence and benchmarks |
 | [Building Three.js games](engineering/threejs-games.md) | Renderer choice, scene lifecycle, visual quality, performance and verification; optional cartridge-specific research |
 | [Operations](engineering/operations.md) | Setup, release, configuration, recovery |
+| [Build and release playbook](engineering/build-release.md) | Scoped builds, development reload and immutable release packaging |
 | [Realtime implementation](engineering/realtime.md) | Native Reverb, authorization, revocation and CI |
 | [Room hardening](engineering/room-hardening.md) | Shared Redis and admission security |
 | [Laravel Rust framework references](engineering/laravel-rust.md) | Official guides, version-matched documentation and framework skills |
