@@ -19,6 +19,12 @@ export default function Index({ games }: { games: GameManifest[] }) {
                 </h1>
                 <p className="mt-6 max-w-lg text-lg text-[#e2f5ed]">{copy.intro}</p>
             </section>
+            <a
+                href="/offline/index.html"
+                className="mt-6 inline-block rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white"
+            >
+                {locale === 'ms' ? 'Perpustakaan luar talian' : 'Offline game library'}
+            </a>
             <h2 className="mt-10 mb-5 text-2xl font-black">{copy.library}</h2>
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {games.map((game) => {

@@ -2,15 +2,24 @@ import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 import type { Credentials } from './client';
 
-export function subscribe(credentials: Credentials, onChange: () => void, onStatus: (connected: boolean) => void) {
-    const key = String(import.meta.env.VITE_REVERB_APP_KEY ?? '');
-    const host = String(import.meta.env.VITE_REVERB_HOST ?? '');
-    const scheme = String(import.meta.env.VITE_REVERB_SCHEME ?? '');
-    const port = Number(import.meta.env.VITE_REVERB_PORT);
-    if (!key || !host || !['http', 'https'].includes(scheme) || !Number.isInteger(port) || port < 1 || port > 65535) {
+export interface RealtimeEndpoint {
+    key: string;
+    host: string;
+    port: number;
+    scheme: 'http' | 'https';
+}
+
+export function subscribe(
+    credentials: Credentials,
+    endpoint: RealtimeEndpoint | null,
+    onChange: () => void,
+    onStatus: (connected: boolean) => void,
+) {
+    if (!endpoint) {
         onStatus(false);
         return () => {};
     }
+    const { key, host, port, scheme } = endpoint;
     const echo = new Echo<'reverb'>({
         broadcaster: 'reverb',
         Pusher,
