@@ -11,6 +11,7 @@ import {
     restore,
     RoomError,
     roomRequest,
+    snapshotRefreshDelay,
     snapshotRetryDelay,
 } from '../../features/rooms/client';
 import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
@@ -44,6 +45,10 @@ export default function Index({
     const [copied, setCopied] = useState(false);
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
+    const refreshDelay = useRef(500);
+    useEffect(() => {
+        refreshDelay.current = snapshotRefreshDelay(room, games);
+    }, [room, games]);
     const [connected, setConnected] = useState(false);
     const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
     const [connectionAttempt, setConnectionAttempt] = useState(0);
@@ -122,7 +127,7 @@ export default function Index({
             if (!active()) return;
             pending = true;
             if (running || timer !== undefined) return;
-            schedule(Math.max(500, blockedUntil - performance.now()));
+            schedule(Math.max(refreshDelay.current, blockedUntil - performance.now()));
         }
 
         async function refresh() {

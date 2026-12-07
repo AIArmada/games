@@ -168,6 +168,12 @@ impl PartyRound {
         for player in &mut players {
             player.advance(tick, self.offset);
         }
+        let next_refresh_at = players
+            .iter()
+            .filter(|player| player.target != NEUTRAL && player.lease_until > tick)
+            .map(|player| self.starts_at + i64::from(player.lease_until) * TICK_MS)
+            .chain((now < self.ends_at).then_some(self.ends_at))
+            .min();
         let mut scores: Vec<_> = players
             .iter()
             .map(|player| Score {
@@ -183,7 +189,7 @@ impl PartyRound {
             id: self.id.clone(),
             starts_at: self.starts_at,
             ends_at: self.ends_at,
-            next_refresh_at: (now < self.ends_at).then_some(self.ends_at),
+            next_refresh_at,
             scores,
             data: serde_json::json!({
                 "tick": tick,
@@ -218,6 +224,8 @@ mod tests {
         assert!(round.input("round", "a", 1, 1, 4_000));
         let stored = serde_json::to_value(&round).unwrap();
         assert_eq!(round.view("pulse-dash", 4_150, None).scores[0].score, 3);
+        assert_eq!(round.view("pulse-dash", 4_150, None).next_refresh_at, Some(4_300));
+        assert_eq!(round.view("pulse-dash", 4_300, None).next_refresh_at, Some(16_000));
         assert_eq!(round.view("pulse-dash", 4_300, None).scores[0].score, 6);
         assert_eq!(round.view("pulse-dash", 9_000, None).scores[0].score, 6);
         assert_eq!(serde_json::to_value(&round).unwrap(), stored);

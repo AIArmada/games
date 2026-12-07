@@ -468,7 +468,7 @@ try {
             }
             await expandRoster(game.manifest.modes.party.minPlayers);
             const verify = await startGame(game);
-            await verify({ page, guest, guests: [...guests], output });
+            await verify({ page, guest, guests: [...guests], display, output });
             await page
                 .getByRole('button', { name: 'Start ' + game.manifest.translations.en.title, exact: true })
                 .waitFor();

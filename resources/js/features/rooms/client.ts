@@ -1,3 +1,5 @@
+import type { GameManifest } from '../games/contracts';
+
 export interface Credentials {
     code: string;
     channel: string;
@@ -132,4 +134,11 @@ export function newestSnapshot(previous: Snapshot | null, next: Snapshot): Snaps
     if (!previous || next.revision > previous.revision) return next;
     if (next.revision === previous.revision && next.server_now_ms >= previous.server_now_ms) return next;
     return previous;
+}
+
+export function snapshotRefreshDelay(room: Snapshot | null, games: GameManifest[]): number {
+    const round = room?.round;
+    if (!room || !round || room.role === 'pending' || room.server_now_ms >= round.ends_at) return 500;
+    const timing = games.find((game) => game.id === round.game)?.modes.party?.timing;
+    return timing === 'realtime' ? 250 : 500;
 }
