@@ -56,3 +56,5 @@ npm run games:test
 ```
 
 The scoped verifier expects a freshly built running server, Playwright and Reverb for party. Game manifests, native rules, WASM contracts and browser journeys are discovered from the owning cartridge directory. The factory generates a manifest and WASM adapter from complete sources without editing a central registry.
+
+The development server automatically rebuilds affected browser WASM cartridges. `npm run games:build -- sudoku` remains the scoped manual command; unchanged verified WASM is reused. See [build and release playbook](docs/engineering/build-release.md) for change-specific commands and deployment artifact boundaries.

@@ -13,6 +13,14 @@ struct PartyCartridge {
     relationship: Relationship,
 }
 
+fn write_generated(path: PathBuf, bytes: impl AsRef<[u8]>) {
+    let bytes = bytes.as_ref();
+    if fs::read(&path).is_ok_and(|existing| existing == bytes) {
+        return;
+    }
+    fs::write(path, bytes).expect("write generated cartridge metadata");
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=database/migrations");
     println!("cargo::rerun-if-changed=database/schema");
@@ -59,13 +67,12 @@ fn main() {
     }
 
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
-    fs::write(output.join("party.rs"), party_source(&party)).expect("write party dispatch");
-    fs::write(output.join("cartridge_rules.rs"), native).expect("write native cartridge test modules");
-    fs::write(
+    write_generated(output.join("party.rs"), party_source(&party));
+    write_generated(output.join("cartridge_rules.rs"), native);
+    write_generated(
         output.join("catalog.json"),
         serde_json::to_vec(&games).expect("serialize catalog"),
-    )
-    .expect("write game catalog");
+    );
 }
 
 fn party_source(party: &[PartyCartridge]) -> String {

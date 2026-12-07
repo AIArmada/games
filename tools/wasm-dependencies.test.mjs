@@ -53,3 +53,33 @@ await test('real compiler dependencies permit owned source and reject private an
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+await test('verified WASM cache skips UI edits and invalidates dependency, output and compiler changes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'wasm-cache-'));
+    try {
+        const source = join(root, 'wasm.rs');
+        const data = join(root, 'data.txt');
+        const artifact = join(root, 'rules.wasm');
+        writeFileSync(source, '#[unsafe(no_mangle)] pub extern "C" fn value() -> u8 { include_bytes!("data.txt")[0] }');
+        writeFileSync(data, 'a');
+        assert.equal(buildWasm(root), true);
+        const original = readFileSync(artifact);
+        assert.equal(buildWasm(root), false);
+        writeFileSync(join(root, 'Game.tsx'), 'changed UI');
+        assert.equal(buildWasm(root), false);
+        writeFileSync(data, 'b');
+        assert.equal(buildWasm(root), true);
+        assert.notDeepEqual(readFileSync(artifact), original);
+        assert.equal(buildWasm(root), false);
+        writeFileSync(artifact, 'corrupt');
+        assert.equal(buildWasm(root), true);
+        assert.ok(WebAssembly.validate(readFileSync(artifact)));
+        writeFileSync(join(root, 'new_module.rs'), '');
+        assert.equal(buildWasm(root), true);
+        assert.equal(buildWasm(root, 'different-compiler'), true);
+        assert.equal(buildWasm(root), true);
+        assert.equal(buildWasm(root), false);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

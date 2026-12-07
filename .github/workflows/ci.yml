@@ -290,7 +290,7 @@ jobs:
 
             - name: Build and test game WASM
               run: |
-                  node --test tools/wasm-dependencies.test.mjs
+                  node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs
                   npm run games:test
 
             - name: Typecheck

@@ -18,6 +18,8 @@
 /.cargo/config.local.toml
 
 /games/*/rules.wasm
+/games/*/.wasm-cache.json
+/games/*/.wasm-build-*/
 
 /browser-artifacts/
 

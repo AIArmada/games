@@ -41,7 +41,7 @@ npm run games:list
 npm run dev
 ```
 
-For party play configure real Reverb and matching VITE_REVERB_* as described in operations; run `cargo run --locked -- reverb:start` in a separate terminal. The standard dev server and queue worker watch cartridge Rust/JSON sources and build.rs as well as application sources. Rebuild selected WASM explicitly when changing Rust rules (`npm run games:build -- SLUG`); this does not automatically rebuild browser WASM on every edit. For actual verification stop your own dev processes, remove any stale local Vite hot marker, build locked assets and run the actual server with the intended local environment. See the [CI workflow](../../.github/workflows/ci.yml) for the exact browser environment and Playwright install. Never expose a debug server publicly.
+For party play configure real Reverb and matching BROWSER_REVERB_* as described in operations; run `cargo run --locked -- reverb:start` in a separate terminal. The standard dev server and queue worker watch cartridge Rust/JSON sources and build.rs as well as application sources. The Vite dev plugin automatically checks the changed cartridge and reloads after a verified WASM rebuild. Use `npm run games:build -- SLUG` for a focused build outside development; unchanged verified WASM is reused. For actual verification stop your own dev processes, remove any stale local Vite hot marker, build locked assets and run the actual server with the intended local environment. See the [CI workflow](../../.github/workflows/ci.yml) for the exact browser environment and Playwright install. Never expose a debug server publicly.
 
 ## 5. Create complete sources
 
