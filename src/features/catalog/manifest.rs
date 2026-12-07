@@ -62,9 +62,9 @@ enum Timing {
     TimedRound,
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
-enum Relationship {
+pub enum Relationship {
     Solo,
     Competitive,
     Cooperative,
@@ -218,10 +218,8 @@ impl Manifest {
         self.modes.contains_key(&Mode::Party)
     }
 
-    pub fn allows_individual_playlist(&self) -> bool {
-        self.modes
-            .get(&Mode::Party)
-            .is_some_and(|mode| mode.relationship == Relationship::Competitive)
+    pub fn party_relationship(&self) -> Option<Relationship> {
+        self.modes.get(&Mode::Party).map(|mode| mode.relationship)
     }
 
     pub fn party_player_range(&self) -> (u8, u8) {

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::rounds::{PartyRound, RoundView};
+use super::rounds::{CompletedOutcome, CompletedParticipant, PartyRound, RoundView, team_participants, valid_roster};
+use crate::features::catalog::Relationship;
 
 pub(super) const MIN_ROUNDS: usize = 2;
 pub(super) const MAX_ROUNDS: usize = 16;
@@ -39,13 +40,39 @@ pub enum Session {
     Playlist(Playlist),
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 pub struct Playlist {
     rounds: Vec<ScheduledRound>,
     roster: Vec<(String, u32)>,
-    #[serde(deserialize_with = "Option::deserialize")]
     cancelled_at: Option<i64>,
+}
+
+impl<'de> Deserialize<'de> for Playlist {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Stored {
+            rounds: Vec<ScheduledRound>,
+            roster: Vec<(String, u32)>,
+            #[serde(deserialize_with = "Option::deserialize")]
+            cancelled_at: Option<i64>,
+        }
+
+        let Stored {
+            rounds,
+            roster,
+            cancelled_at,
+        } = Stored::deserialize(deserializer)?;
+        let playlist = Self {
+            rounds,
+            roster,
+            cancelled_at,
+        };
+        if !playlist.valid() {
+            return Err(serde::de::Error::custom("invalid playlist schedule or roster"));
+        }
+        Ok(playlist)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -65,7 +92,23 @@ pub struct PlaylistView {
     pub next_round_at: Option<i64>,
     pub finished: bool,
     pub cancelled: bool,
-    pub scores: Vec<PlaylistScore>,
+    #[serde(flatten)]
+    standings: Standings,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "relationship", rename_all = "kebab-case")]
+enum Standings {
+    Competitive { scores: Vec<PlaylistScore> },
+    Cooperative { goals_completed: u32 },
+    Team { teams: [PlaylistTeam; 2], draws: u32 },
+}
+
+#[derive(Serialize)]
+struct PlaylistTeam {
+    number: u32,
+    players: Vec<CompletedParticipant>,
+    wins: u32,
 }
 
 #[derive(Serialize)]
@@ -110,6 +153,64 @@ impl Session {
 }
 
 impl Playlist {
+    fn valid(&self) -> bool {
+        if !(MIN_ROUNDS..=MAX_ROUNDS).contains(&self.rounds.len())
+            || self.roster.is_empty()
+            || self.roster.len() > 8
+            || !valid_roster(&self.roster)
+        {
+            return false;
+        }
+        let first = &self.rounds[0];
+        let last = &self.rounds[self.rounds.len() - 1];
+        if !last
+            .ends_at
+            .checked_sub(first.starts_at)
+            .is_some_and(|duration| (1..=300_000).contains(&duration))
+            || self
+                .cancelled_at
+                .is_some_and(|at| at < first.starts_at || at >= last.ends_at)
+        {
+            return false;
+        }
+        let relationship = PartyRound::relationship(first.round.game());
+        let eligible = PartyRound::eligible(self.roster.len());
+        let intermission = self.rounds[1].starts_at.checked_sub(first.ends_at);
+        if !matches!(intermission, Some(5_000 | 10_000 | 15_000)) {
+            return false;
+        }
+        let mut roster = self.roster.clone();
+        roster.sort_by_key(|(_, number)| *number);
+        let mut ids = std::collections::HashSet::new();
+        let mut games = std::collections::HashSet::new();
+        for (index, scheduled) in self.rounds.iter().enumerate() {
+            let game = scheduled.round.game();
+            if !eligible.contains(&game)
+                || PartyRound::relationship(game) != relationship
+                || scheduled.ends_at.checked_sub(scheduled.starts_at) != PartyRound::duration(game)
+                || (index > 0 && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at) != intermission)
+            {
+                return false;
+            }
+            games.insert(game);
+            let view = scheduled.round.view(i64::MAX, None);
+            if view.ends_at != scheduled.ends_at
+                || view.starts_at < scheduled.starts_at
+                || view.starts_at >= view.ends_at
+                || view.id.is_empty()
+                || !ids.insert(view.id)
+            {
+                return false;
+            }
+            let mut participants: Vec<_> = view.scores.into_iter().map(|score| (score.id, score.number)).collect();
+            participants.sort_by_key(|(_, number)| *number);
+            if participants != roster {
+                return false;
+            }
+        }
+        games.len() <= MAX_SELECTED_GAMES
+    }
+
     pub fn new(
         options: &PlaylistOptions,
         id: String,
@@ -118,7 +219,7 @@ impl Playlist {
         roster: Vec<(String, u32)>,
         seed: u32,
     ) -> Option<Self> {
-        let eligible = PartyRound::playlist_eligible(roster.len());
+        let eligible = PartyRound::eligible(roster.len());
         let games = options.selected(&eligible)?;
         let deadline = (now + i64::from(options.minutes) * 60_000).min(room_expires - 1);
         Self::build(
@@ -141,7 +242,11 @@ impl Playlist {
         games: &[&str],
         intermission: i64,
     ) -> Option<Self> {
-        if games.is_empty() {
+        let relationship = PartyRound::relationship(games.first()?)?;
+        if games
+            .iter()
+            .any(|game| PartyRound::relationship(game) != Some(relationship))
+        {
             return None;
         }
         let mut cursor = now;
@@ -169,11 +274,12 @@ impl Playlist {
         if rounds.len() < MIN_ROUNDS {
             return None;
         }
-        Some(Self {
+        let playlist = Self {
             rounds,
             roster,
             cancelled_at: None,
-        })
+        };
+        playlist.valid().then_some(playlist)
     }
 
     fn end(&self) -> i64 {
@@ -186,7 +292,7 @@ impl Playlist {
     }
 
     pub fn cancel(&mut self, now: i64) -> bool {
-        if !self.active(now) {
+        if !self.active(now) || now < self.rounds[0].starts_at {
             return false;
         }
         self.cancelled_at = Some(now);
@@ -228,30 +334,74 @@ impl Playlist {
     fn view(&self, now: i64) -> PlaylistView {
         let cutoff = now.min(self.end());
         let completed = self.rounds.iter().take_while(|round| round.ends_at <= cutoff);
-        let mut scores: Vec<_> = self
-            .roster
-            .iter()
-            .map(|(id, number)| PlaylistScore {
-                id: id.clone(),
-                number: *number,
-                points: 0,
-            })
-            .collect();
+        let mut standings = match PartyRound::relationship(self.rounds[0].round.game()).expect("party relationship") {
+            Relationship::Competitive => Standings::Competitive {
+                scores: self
+                    .roster
+                    .iter()
+                    .map(|(id, number)| PlaylistScore {
+                        id: id.clone(),
+                        number: *number,
+                        points: 0,
+                    })
+                    .collect(),
+            },
+            Relationship::Cooperative => Standings::Cooperative { goals_completed: 0 },
+            Relationship::Team => {
+                let [a, b] = team_participants(&self.roster);
+                Standings::Team {
+                    teams: [
+                        PlaylistTeam {
+                            number: 1,
+                            players: a,
+                            wins: 0,
+                        },
+                        PlaylistTeam {
+                            number: 2,
+                            players: b,
+                            wins: 0,
+                        },
+                    ],
+                    draws: 0,
+                }
+            }
+            Relationship::Solo => unreachable!("party relationship"),
+        };
         let mut count = 0;
         for round in completed {
             let Some(result) = round.round.completed_result(cutoff) else {
                 continue;
             };
-            count += 1;
-            for score in &mut scores {
-                if let Some(entry) = result.scores.iter().find(|entry| entry.id == score.id)
-                    && entry.score > 0
-                {
-                    score.points += 1 + result.scores.iter().filter(|other| other.score < entry.score).count() as u32;
+            match (&mut standings, result.outcome) {
+                (Standings::Competitive { scores }, CompletedOutcome::Competitive { scores: round_scores }) => {
+                    for score in scores {
+                        if let Some(entry) = round_scores.iter().find(|entry| entry.id == score.id)
+                            && entry.score > 0
+                        {
+                            score.points +=
+                                1 + round_scores.iter().filter(|other| other.score < entry.score).count() as u32;
+                        }
+                    }
                 }
+                (Standings::Cooperative { goals_completed }, CompletedOutcome::Cooperative { progress, goal, .. }) => {
+                    *goals_completed += u32::from(progress >= goal);
+                }
+                (Standings::Team { teams, draws }, CompletedOutcome::Team { winner, .. }) => {
+                    if let Some(winner) = winner {
+                        if let Some(team) = teams.iter_mut().find(|team| team.number == winner) {
+                            team.wins += 1;
+                        }
+                    } else {
+                        *draws += 1;
+                    }
+                }
+                _ => continue,
             }
+            count += 1;
         }
-        scores.sort_by_key(|score| (std::cmp::Reverse(score.points), score.number));
+        if let Standings::Competitive { scores } = &mut standings {
+            scores.sort_by_key(|score| (std::cmp::Reverse(score.points), score.number));
+        }
         PlaylistView {
             current: self.index(cutoff) + 1,
             completed: count,
@@ -260,7 +410,7 @@ impl Playlist {
             next_round_at: self.next_round(now),
             finished: !self.active(now),
             cancelled: self.cancelled_at.is_some(),
-            scores,
+            standings,
         }
     }
 }
@@ -273,18 +423,67 @@ mod tests {
         vec![("a".into(), 1), ("b".into(), 2)]
     }
 
+    fn scores(view: &PlaylistView) -> &[PlaylistScore] {
+        let Standings::Competitive { scores } = &view.standings else {
+            panic!("expected competitive standings");
+        };
+        scores
+    }
+
     #[test]
-    fn cooperative_rounds_cannot_enter_individual_ranked_playlists() {
-        assert!(PartyRound::eligible(2).contains(&"circuit-relay"));
-        assert!(!PartyRound::playlist_eligible(2).contains(&"circuit-relay"));
-        assert!(PartyRound::eligible(4).contains(&"signal-sprint"));
-        assert!(!PartyRound::playlist_eligible(4).contains(&"signal-sprint"));
-        let options = PlaylistOptions {
+    fn group_playlists_are_homogeneous_and_aggregate_only_completed_rounds() {
+        let mut options = PlaylistOptions {
             minutes: 3,
             break_seconds: 5,
             games: "circuit-relay,fast-tap".into(),
         };
         assert!(Playlist::new(&options, "p".into(), 0, 180_000, roster(), 1).is_none());
+        options.games = "circuit-relay".into();
+        let mut cooperative = Playlist::new(&options, "p".into(), 0, 180_000, roster(), 1).unwrap();
+        for sequence in 1..=6 {
+            let target = cooperative.round_view(3_000, None).unwrap().data["target"]
+                .as_u64()
+                .unwrap() as u32;
+            let player = if sequence % 2 == 1 { "a" } else { "b" };
+            assert!(cooperative.input("p-0", player, sequence, target, 3_000));
+        }
+        let before = serde_json::to_value(cooperative.view(32_999)).unwrap();
+        assert_eq!(before["goals_completed"], 0);
+        let after = serde_json::to_value(cooperative.view(33_000)).unwrap();
+        assert_eq!(after["relationship"], "cooperative");
+        assert_eq!(after["goals_completed"], 1);
+        assert_eq!(after["completed"], 1);
+        assert!(after.get("scores").is_none());
+        assert!(cooperative.cancel(40_000));
+        assert_eq!(
+            serde_json::to_value(cooperative.view(180_000)).unwrap()["goals_completed"],
+            1
+        );
+
+        options.games = "signal-sprint".into();
+        assert!(Playlist::new(&options, "p".into(), 0, 180_000, roster(), 1).is_none());
+        let players = vec![("d".into(), 8), ("a".into(), 2), ("c".into(), 6), ("b".into(), 3)];
+        let mut team = Playlist::new(&options, "t".into(), 0, 180_000, players, 1).unwrap();
+        let target = team.round_view(3_000, None).unwrap().data["teams"][0]["target"]
+            .as_u64()
+            .unwrap() as u32;
+        assert!(team.input("t-0", "a", 1, target, 3_000));
+        let after = serde_json::to_value(team.view(33_000)).unwrap();
+        assert_eq!(after["relationship"], "team");
+        assert_eq!(after["teams"][0]["wins"], 1);
+        assert_eq!(after["teams"][0]["players"][1]["number"], 6);
+        assert_eq!(after["teams"][1]["players"][1]["number"], 8);
+        assert_eq!(after["teams"][1]["wins"], 0);
+        assert_eq!(after["draws"], 0);
+        let draw = serde_json::to_value(team.view(71_000)).unwrap();
+        assert_eq!(draw["draws"], 1);
+        assert_eq!(draw["teams"][0]["wins"], 1);
+        assert!(team.cancel(72_000));
+        let restored: Playlist = serde_json::from_value(serde_json::to_value(&team).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.view(180_000)).unwrap(),
+            serde_json::to_value(team.view(180_000)).unwrap()
+        );
     }
 
     #[test]
@@ -303,9 +502,30 @@ mod tests {
         missing.as_object_mut().unwrap().remove("cancelled_at");
         assert!(serde_json::from_value::<Playlist>(missing).is_err());
 
-        let mut round = canonical;
+        let mut round = canonical.clone();
         round["rounds"][0]["obsolete"] = serde_json::json!(true);
         assert!(serde_json::from_value::<Playlist>(round).is_err());
+
+        for (pointer, value) in [
+            ("/rounds", serde_json::json!([])),
+            ("/roster", serde_json::json!([["a", 1], ["a", 2]])),
+            ("/roster", serde_json::json!([["a", 1], ["other", 2]])),
+            ("/rounds/0/ends_at", serde_json::json!(13_001)),
+            ("/rounds/1/starts_at", serde_json::json!(12_000)),
+            ("/rounds/0/round/state/ends_at", serde_json::json!(13_001)),
+            ("/rounds/1/round/state/id", serde_json::json!("p-0")),
+            ("/cancelled_at", serde_json::json!(-1)),
+            ("/cancelled_at", serde_json::json!(45_000)),
+        ] {
+            let mut invalid = canonical.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(serde_json::from_value::<Playlist>(invalid).is_err(), "{pointer}");
+        }
+
+        let group = Playlist::build("p".into(), 18_000, 100_000, roster(), 1, &["circuit-relay"], 5_000).unwrap();
+        let mut mixed = canonical;
+        mixed["rounds"][1] = serde_json::to_value(&group.rounds[0]).unwrap();
+        assert!(serde_json::from_value::<Playlist>(mixed).is_err());
     }
 
     #[test]
@@ -321,19 +541,19 @@ mod tests {
         assert!(playlist.input("p-0", "a", 1, 0, 3_000));
         assert!(playlist.input("p-0", "a", 2, 0, 3_100));
         assert!(playlist.input("p-0", "b", 1, 0, 3_100));
-        assert_eq!(playlist.view(12_999).scores[0].points, 0);
+        assert_eq!(scores(&playlist.view(12_999))[0].points, 0);
         let between = playlist.view(13_000);
         assert_eq!(between.completed, 1);
-        assert_eq!(between.scores[0].id, "a");
-        assert_eq!(between.scores[0].points, 2);
-        assert_eq!(between.scores[1].points, 1);
+        assert_eq!(scores(&between)[0].id, "a");
+        assert_eq!(scores(&between)[0].points, 2);
+        assert_eq!(scores(&between)[1].points, 1);
         assert_eq!(playlist.round_view(13_000, None).unwrap().next_refresh_at, Some(18_000));
         assert_eq!(playlist.round_view(17_999, None).unwrap().id, "p-0");
         assert_eq!(playlist.round_view(18_000, None).unwrap().id, "p-1");
         assert!(!playlist.input("p-0", "a", 3, 0, 21_000));
         assert!(!playlist.input("p-1", "other", 1, 0, 21_000));
         assert!(playlist.input("p-1", "a", 1, 0, 21_000));
-        assert_eq!(playlist.view(21_000).scores[0].points, 2);
+        assert_eq!(scores(&playlist.view(21_000))[0].points, 2);
         assert!(playlist.view(45_000).finished);
         assert_eq!(playlist.view(45_000).completed, 2);
         assert!(!playlist.input("p-1", "a", 2, 0, 45_000));
@@ -350,7 +570,7 @@ mod tests {
         assert!(result.cancelled && result.finished);
         assert_eq!(result.completed, 1);
         assert_eq!(result.ends_at, 18_500);
-        assert_eq!(result.scores[0].points, 2);
+        assert_eq!(scores(&result)[0].points, 2);
         assert!(playlist.round_view(100_000, None).is_none());
         assert!(!playlist.input("p-1", "a", 1, 0, 21_000));
         assert!(!playlist.cancel(20_000));

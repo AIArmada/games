@@ -1,4 +1,4 @@
-use app::features::catalog::{self, Manifest};
+use app::features::catalog::{self, Manifest, Relationship};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -112,7 +112,7 @@ fn cooperative_capability_requires_a_server_turn_based_group() {
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     manifest["modes"]["party"]["minPlayers"] = json!(2);
     let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
-    assert!(!parsed.allows_individual_playlist());
+    assert_eq!(parsed.party_relationship(), Some(Relationship::Cooperative));
     manifest["modes"]["party"]["timing"] = json!("realtime");
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     let mut manifest = valid();
@@ -129,7 +129,7 @@ fn team_capability_requires_a_fixed_balanced_server_roster() {
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     manifest["modes"]["party"]["minPlayers"] = json!(4);
     let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
-    assert!(!parsed.allows_individual_playlist());
+    assert_eq!(parsed.party_relationship(), Some(Relationship::Team));
     manifest["modes"]["party"]["maxPlayers"] = json!(6);
     assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
     manifest["modes"]["party"]["maxPlayers"] = json!(4);

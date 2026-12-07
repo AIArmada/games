@@ -13,7 +13,7 @@ export interface PartyRound {
     scores: { id: string; number: number; score: number; sequence: number }[];
 }
 
-export interface Playlist {
+interface PlaylistSchedule {
     current: number;
     completed: number;
     games: string[];
@@ -21,8 +21,18 @@ export interface Playlist {
     next_round_at: number | null;
     finished: boolean;
     cancelled: boolean;
-    scores: { id: string; number: number; points: number }[];
 }
+
+export type Playlist = PlaylistSchedule &
+    (
+        | { relationship: 'competitive'; scores: { id: string; number: number; points: number }[] }
+        | { relationship: 'cooperative'; goals_completed: number }
+        | {
+              relationship: 'team';
+              teams: { number: number; players: { id: string; number: number }[]; wins: number }[];
+              draws: number;
+          }
+    );
 
 export interface Snapshot {
     code: string;

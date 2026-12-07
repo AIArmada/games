@@ -1,6 +1,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::features::catalog::{self, Relationship};
+
 #[derive(Serialize)]
 pub struct RoundView {
     pub game: &'static str,
@@ -31,7 +33,46 @@ pub(super) struct CompletedRound {
     pub game_version: &'static str,
     pub id: String,
     pub ends_at: i64,
-    pub scores: Vec<CompletedScore>,
+    pub outcome: CompletedOutcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "relationship", rename_all = "kebab-case")]
+pub(super) enum CompletedOutcome {
+    Competitive {
+        scores: Vec<CompletedScore>,
+    },
+    Cooperative {
+        players: Vec<CompletedParticipant>,
+        progress: u32,
+        goal: u32,
+    },
+    Team {
+        teams: [CompletedTeam; 2],
+        winner: Option<u32>,
+    },
+}
+
+#[derive(Serialize)]
+pub(super) struct CompletedParticipant {
+    pub id: String,
+    pub number: u32,
+}
+
+impl From<Score> for CompletedParticipant {
+    fn from(score: Score) -> Self {
+        Self {
+            id: score.id,
+            number: score.number,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct CompletedTeam {
+    pub number: u32,
+    pub players: Vec<CompletedParticipant>,
+    pub score: u32,
 }
 
 #[derive(Serialize)]
@@ -41,7 +82,16 @@ pub(super) struct CompletedScore {
     pub score: u32,
 }
 
+pub(super) fn team_participants(roster: &[(String, u32)]) -> [Vec<CompletedParticipant>; 2] {
+    let teams = teams::TeamRoster::new(roster.to_vec());
+    std::array::from_fn(|index| teams.order(index).scores(0).into_iter().map(Into::into).collect())
+}
+
 impl PartyRound {
+    pub(super) fn relationship(game: &str) -> Option<Relationship> {
+        catalog::find(game)?.party_relationship()
+    }
+
     pub(super) fn completed_result(&self, cutoff: i64) -> Option<CompletedRound> {
         if self.active(cutoff) {
             return None;
@@ -56,20 +106,12 @@ impl PartyRound {
             game_version: self.version(),
             id: final_view.id,
             ends_at: final_view.ends_at,
-            scores: final_view
-                .scores
-                .into_iter()
-                .map(|score| CompletedScore {
-                    id: score.id,
-                    number: score.number,
-                    score: score.score,
-                })
-                .collect(),
+            outcome: self.completed_outcome(final_view.scores),
         })
     }
 }
 
-fn valid_roster(players: &[(String, u32)]) -> bool {
+pub(super) fn valid_roster(players: &[(String, u32)]) -> bool {
     players.iter().enumerate().all(|(index, (id, number))| {
         !id.is_empty()
             && (1..=8).contains(number)
@@ -82,7 +124,6 @@ fn valid_roster(players: &[(String, u32)]) -> bool {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
-    use crate::features::catalog;
 
     fn roster(count: usize) -> Vec<(String, u32)> {
         (1..=count)
@@ -108,11 +149,7 @@ mod contract_tests {
                 let players = roster(count);
                 let expected = (min..=max).contains(&count);
                 assert_eq!(PartyRound::eligible(count).contains(&id), expected, "{id}/{count}");
-                assert_eq!(
-                    PartyRound::playlist_eligible(count).contains(&id),
-                    expected && game.allows_individual_playlist(),
-                    "{id}/{count} playlist eligibility"
-                );
+                assert_eq!(PartyRound::relationship(id), game.party_relationship());
                 let round = PartyRound::new(id, "round".into(), now, players.clone(), 42);
                 assert_eq!(round.is_some(), expected, "{id}/{count}");
                 let Some(mut round) = round else {
@@ -171,22 +208,53 @@ mod contract_tests {
                 assert_eq!(result_json["ends_at"], start.ends_at);
                 assert!(result_json.get("data").is_none());
                 assert!(result_json.get("next_refresh_at").is_none());
-                assert!(
-                    result_json["scores"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .all(|score| score.get("sequence").is_none())
+                let outcome = &result_json["outcome"];
+                assert!(outcome.get("sequence").is_none());
+                assert!(result_json.get("scores").is_none());
+                assert_eq!(
+                    outcome["relationship"],
+                    serde_json::to_value(game.party_relationship().unwrap()).unwrap()
                 );
                 assert_eq!(
                     serde_json::to_value(restored.completed_result(start.ends_at + 1000).unwrap()).unwrap(),
                     result_json
                 );
-                let mut scores: Vec<_> = final_result
-                    .scores
-                    .into_iter()
-                    .map(|score| (score.id, score.number))
-                    .collect();
+                let mut scores: Vec<_> = match final_result.outcome {
+                    CompletedOutcome::Competitive { scores } => {
+                        assert!(
+                            outcome["scores"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .all(|score| score.get("sequence").is_none())
+                        );
+                        scores.into_iter().map(|score| (score.id, score.number)).collect()
+                    }
+                    CompletedOutcome::Cooperative {
+                        players,
+                        progress,
+                        goal,
+                    } => {
+                        assert_eq!(progress, 0);
+                        assert!(goal > 0);
+                        assert!(
+                            outcome["players"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .all(|player| player.get("score").is_none())
+                        );
+                        players.into_iter().map(|player| (player.id, player.number)).collect()
+                    }
+                    CompletedOutcome::Team { teams, winner } => {
+                        assert_eq!(winner, None);
+                        assert!(teams.iter().all(|team| team.score == 0));
+                        teams
+                            .into_iter()
+                            .flat_map(|team| team.players.into_iter().map(|player| (player.id, player.number)))
+                            .collect()
+                    }
+                };
                 scores.sort_by_key(|(_, number)| *number);
                 assert_eq!(scores, players, "{id} final authoritative roster");
             }

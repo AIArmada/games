@@ -473,6 +473,51 @@ try {
                 .getByRole('button', { name: 'Start ' + game.manifest.translations.en.title, exact: true })
                 .waitFor();
             console.log('Browser party journey passed: ' + game.manifest.id + ' (' + guests.length + ' players)');
+            const relationship = game.manifest.modes.party.relationship;
+            if (!process.argv[2] && relationship !== 'competitive') {
+                const selector = page.getByRole('combobox', { name: 'Playlist type' });
+                await selector.selectOption(relationship);
+                assert.equal(await page.getByRole('checkbox', { name: 'Fast Tap', exact: true }).count(), 0);
+                await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('15');
+                assert.equal(await page.getByRole('button', { name: 'Start 1-minute playlist' }).isDisabled(), true);
+                const started = page.waitForResponse(
+                    (response) =>
+                        response.request().method() === 'POST' &&
+                        response.url().endsWith('/api/rooms/' + roomCode + '/playlist/3/15/' + game.manifest.id),
+                );
+                await page.getByRole('button', { name: 'Start 3-minute playlist' }).click();
+                const response = await started;
+                assert.ok(response.ok());
+                const { playlist } = await response.json();
+                assert.equal(playlist.relationship, relationship);
+                assert.ok(playlist.games.every((id) => id === game.manifest.id));
+                assert.equal(playlist.scores, undefined);
+                await verify({ page, guest, guests: [...guests], output });
+                for (const participant of [page, ...guests, display]) {
+                    if (relationship === 'cooperative') {
+                        await participant
+                            .getByTestId('playlist-goals')
+                            .filter({ hasText: 'Goals completed: 1/1' })
+                            .waitFor();
+                    } else {
+                        await participant
+                            .getByTestId('playlist-team-1')
+                            .filter({ hasText: 'Team 1: 1 Wins' })
+                            .waitFor();
+                        await participant
+                            .getByTestId('playlist-team-2')
+                            .filter({ hasText: 'Team 2: 0 Wins' })
+                            .waitFor();
+                        await participant.getByTestId('playlist-draws').filter({ hasText: 'Draws: 0' }).waitFor();
+                    }
+                }
+                await page.getByRole('button', { name: 'Stop playlist' }).click();
+                await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+                await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+                await selector.selectOption('competitive');
+                await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
+                console.log('Browser group playlist passed: ' + relationship);
+            }
         }
         await shrinkRoster(1);
         if (!process.argv[2]) {

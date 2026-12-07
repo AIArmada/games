@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{RoundView, teams::TeamRoster};
+use super::{CompletedOutcome, CompletedTeam, RoundView, teams::TeamRoster};
 
 const COUNTDOWN_MS: i64 = 3_000;
 const GOAL: u32 = 6;
@@ -83,13 +83,28 @@ impl PartyRound {
         true
     }
 
+    fn winner(&self) -> Option<u32> {
+        match self.progress[0].cmp(&self.progress[1]) {
+            std::cmp::Ordering::Greater => Some(1),
+            std::cmp::Ordering::Less => Some(2),
+            std::cmp::Ordering::Equal => None,
+        }
+    }
+
+    pub(super) fn completed_outcome(&self) -> CompletedOutcome {
+        CompletedOutcome::Team {
+            teams: std::array::from_fn(|index| CompletedTeam {
+                number: index as u32 + 1,
+                players: self.teams.order(index).scores(0).into_iter().map(Into::into).collect(),
+                score: self.progress[index],
+            }),
+            winner: self.winner(),
+        }
+    }
+
     pub fn view(&self, game: &'static str, now: i64, viewer: Option<&str>) -> RoundView {
         let own = viewer.and_then(|id| self.teams.team(id));
-        let winner = (!self.active(now)).then(|| match self.progress[0].cmp(&self.progress[1]) {
-            std::cmp::Ordering::Greater => 1,
-            std::cmp::Ordering::Less => 2,
-            std::cmp::Ordering::Equal => 0,
-        });
+        let winner = (!self.active(now)).then(|| self.winner().unwrap_or(0));
         let teams = std::array::from_fn(|index| TeamView {
             number: index + 1,
             progress: self.progress[index],
@@ -145,6 +160,20 @@ mod tests {
         assert!(!race.input("round", "d", 2, race.target(1), TOTAL_DURATION_MS));
         let host = race.view("signal-sprint", TOTAL_DURATION_MS, None);
         assert_eq!(host.data["winner"], 1);
+        let CompletedOutcome::Team { teams, winner } = race.completed_outcome() else {
+            panic!("expected team outcome");
+        };
+        assert_eq!(winner, Some(1));
+        assert_eq!(teams[0].score, 2);
+        assert_eq!(teams[1].score, 1);
+        assert_eq!(
+            teams[0].players.iter().map(|player| player.number).collect::<Vec<_>>(),
+            [1, 3]
+        );
+        assert_eq!(
+            teams[1].players.iter().map(|player| player.number).collect::<Vec<_>>(),
+            [2, 4]
+        );
         assert_eq!(host.data["own_team"], serde_json::Value::Null);
         assert_eq!(host.data["can_act"], false);
         let stored = serde_json::to_value(&race).unwrap();

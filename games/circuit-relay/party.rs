@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::RoundView;
 use super::turns::TurnOrder;
+use super::{CompletedOutcome, RoundView};
 
 const COUNTDOWN_MS: i64 = 3_000;
 const GOAL: u32 = 6;
@@ -70,6 +70,14 @@ impl PartyRound {
         true
     }
 
+    pub(super) fn completed_outcome(&self) -> CompletedOutcome {
+        CompletedOutcome::Cooperative {
+            players: self.turns.scores(0).into_iter().map(Into::into).collect(),
+            progress: self.progress,
+            goal: GOAL,
+        }
+    }
+
     pub fn view(&self, game: &'static str, now: i64, viewer: Option<&str>) -> RoundView {
         let data = RelayView {
             progress: self.progress,
@@ -127,6 +135,16 @@ mod tests {
             assert!(round.input("round", player, sequence, round.target(), 4_000));
         }
         assert_eq!(round.progress, GOAL);
+        let CompletedOutcome::Cooperative {
+            players,
+            progress,
+            goal,
+        } = round.completed_outcome()
+        else {
+            panic!("expected cooperative outcome");
+        };
+        assert_eq!(progress, goal);
+        assert_eq!(players.iter().map(|player| player.number).collect::<Vec<_>>(), [1, 2]);
         assert!(!round.input("round", "b", 8, round.target(), 4_000));
         assert!(!round.input("round", "b", 8, round.target(), TOTAL_DURATION_MS));
         assert!(
