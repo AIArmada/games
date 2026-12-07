@@ -7,11 +7,7 @@
             "maxPlayers": 4,
             "runtime": "rust-server",
             "renderer": "dom",
-            "inputs": [
-                "pointer",
-                "keyboard",
-                "touch"
-            ],
+            "inputs": ["pointer", "keyboard", "touch"],
             "topology": "server-room",
             "display": "shared-and-personal",
             "timing": "realtime",

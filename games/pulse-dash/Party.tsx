@@ -35,6 +35,7 @@ const copy = {
 
 export default function Party({ room, locale, now, onInput }: PartyProps) {
     const round = room.round;
+    const roundId = round?.id;
     const own = round?.scores.find((score) => score.id === room.own_id);
     const playing = Boolean(round && own && room.role === 'player' && now >= round.starts_at && now < round.ends_at);
     const wanted = useRef(neutral);
@@ -48,8 +49,8 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     }, [onInput, own?.sequence]);
 
     useEffect(() => {
-        if (!playing || !round) return;
-        const id = round.id;
+        if (!playing || !roundId) return;
+        const id = roundId;
         const stop = () => {
             wanted.current = neutral;
         };
@@ -79,7 +80,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
             window.removeEventListener('offline', stop);
             stop();
         };
-    }, [playing, round?.id]);
+    }, [playing, roundId]);
 
     if (!round) return null;
     const data = round.data as PulseView;
@@ -106,9 +107,14 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                         key={name}
                         data-testid={'pulse-lane-' + index}
                         data-active={lane === index}
-                        className={lane === index ? 'rounded-xl bg-amber-300 p-3 text-center text-slate-900' : 'rounded-xl bg-white/10 p-3 text-center'}
+                        className={
+                            lane === index
+                                ? 'rounded-xl bg-amber-300 p-3 text-center text-slate-900'
+                                : 'rounded-xl bg-white/10 p-3 text-center'
+                        }
                     >
-                        {name}{lane === index && <p className="font-black">{text.pulse}</p>}
+                        {name}
+                        {lane === index && <p className="font-black">{text.pulse}</p>}
                     </div>
                 ))}
             </div>
@@ -116,15 +122,18 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                 const score = round.scores.find((item) => item.number === player.number);
                 const remaining = Math.max(0, Math.min(tick, player.lease_until) - data.tick);
                 const target = player.target * 100;
-                const position = player.target === neutral
-                    ? player.position
-                    : player.position < target
-                      ? Math.min(target, player.position + remaining * 25)
-                      : Math.max(target, player.position - remaining * 25);
+                const position =
+                    player.target === neutral
+                        ? player.position
+                        : player.position < target
+                          ? Math.min(target, player.position + remaining * 25)
+                          : Math.max(target, player.position - remaining * 25);
                 return (
                     <div key={player.number} className="grid gap-2">
                         <div className="flex justify-between text-sm font-bold">
-                            <span>{text.player} {player.number}</span>
+                            <span>
+                                {text.player} {player.number}
+                            </span>
                             <span data-testid={'pulse-score-' + player.number}>{score?.score ?? 0}</span>
                         </div>
                         <div className="relative h-7 rounded-full bg-white/15">

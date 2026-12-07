@@ -58,11 +58,12 @@ impl Player {
             && self.target <= NEUTRAL
             && self.score <= self.tick
             && self.sequence <= MAX_SEQUENCE
-            && if self.target == NEUTRAL {
-                self.lease_until == 0
-            } else {
-                self.lease_until == (self.tick + LEASE_TICKS).min(TICKS)
-            }
+            && self.lease_until
+                == if self.target == NEUTRAL {
+                    0
+                } else {
+                    (self.tick + LEASE_TICKS).min(TICKS)
+                }
             && (self.sequence != 0
                 || (self.tick == 0 && self.position == 100 && self.target == NEUTRAL && self.score == 0))
     }

@@ -5,16 +5,15 @@ export async function verifyStart({ page, guests, hostRound, guestRounds }) {
     assert.equal(hostRound.data.tick_ms, 50);
     assert.ok(hostRound.scores.every((score) => score.score === 0 && score.sequence === 0));
     assert.ok(guestRounds.every((round) => round.data.players.length === guests.length));
-    await page.getByText('Pulse Dash', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Pulse Dash', exact: true }).waitFor();
 }
 
 export default async function verify({ page, guests, output }) {
     const player = guests[0];
     await player.getByTestId('pulse-steer-0').waitFor();
     assert.equal(await page.getByTestId('pulse-steer-0').count(), 0);
-    const lane = Number(
-        (await player.locator('[data-testid^="pulse-lane-"][data-active="true"]').getAttribute('data-testid')).split('-').at(-1),
-    );
+    const active = player.locator('[data-testid^="pulse-lane-"][data-active="true"]');
+    const lane = Number((await active.getAttribute('data-testid')).split('-').at(-1));
     const control = player.getByTestId('pulse-steer-' + lane);
     await control.focus();
     await player.keyboard.down('Space');
