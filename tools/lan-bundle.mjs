@@ -7,7 +7,14 @@ import { cartridges } from './cartridges.mjs';
 import { releaseAssetFiles, verifyBuiltWasm, verifyFixtureIsolation } from './release-preflight.mjs';
 
 const executable = process.platform === 'win32' ? 'games.exe' : 'games';
-const fixed = ['.env.example', 'public/favicon.svg', 'resources/views/app.html', 'public/build/manifest.json'];
+const fixed = [
+    '.env.example',
+    'public/favicon.svg',
+    'resources/views/app.html',
+    'public/build/manifest.json',
+    'tools/lan-run.mjs',
+    'tools/lan-network.mjs',
+];
 
 function digest(file) {
     return createHash('sha256').update(readFileSync(file)).digest('hex');

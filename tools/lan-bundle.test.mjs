@@ -15,6 +15,8 @@ await test('bundle inventory rejects changed, unlisted, missing and unsafe files
             '.env.example': 'APP_KEY=',
             'public/favicon.svg': '<svg/>',
             'resources/views/app.html': '<html/>',
+            'tools/lan-run.mjs': 'supervisor',
+            'tools/lan-network.mjs': 'network validation',
             'public/build/manifest.json': JSON.stringify({ wasm: { file: 'assets/game.wasm' } }),
             'public/build/assets/game.wasm': 'wasm',
         };

@@ -210,27 +210,32 @@ jobs:
                   trap - EXIT
 
                   # Boot the clean native package outside the checkout using disposable CI services.
-                  node --test tools/lan-bundle.test.mjs
+                  node --test tools/lan-bundle.test.mjs tools/lan-run.test.mjs
                   bundle="$RUNNER_TEMP/lan-host"
                   node tools/lan-bundle.mjs build target/debug/games "$bundle"
                   node tools/lan-bundle.mjs verify "$bundle"
                   tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/lan-host-ci.tar.gz" lan-host
                   export APP_KEY="$(sed -n 's/^APP_KEY=//p' .env)"
                   echo "::add-mask::$APP_KEY"
-                  (cd "$bundle" && exec ./games) > "$RUNNER_TEMP/lan-host.log" 2>&1 &
-                  package_server=$!
-                  (cd "$bundle" && exec ./games reverb:start) > "$RUNNER_TEMP/lan-host-reverb.log" 2>&1 &
-                  package_reverb=$!
-                  trap 'kill "$package_server" "$package_reverb" 2>/dev/null || true' EXIT
+                  export ROOM_REDIS_NAMESPACE="lan-package-$GITHUB_RUN_ID"
+                  node "$bundle/tools/lan-run.mjs" --local > "$RUNNER_TEMP/lan-host.log" 2>&1 &
+                  package_host=$!
+                  trap 'kill "$package_host" 2>/dev/null || true; wait "$package_host" 2>/dev/null || true' EXIT
                   for attempt in $(seq 1 60); do
-                      if curl --fail --silent "$APP_URL/up" >/dev/null && curl --silent --output /dev/null http://127.0.0.1:8080; then break; fi
-                      if ! kill -0 "$package_server" "$package_reverb" 2>/dev/null; then break; fi
+                      if grep -q 'LAN host backend ready:' "$RUNNER_TEMP/lan-host.log"; then break; fi
+                      if ! kill -0 "$package_host" 2>/dev/null; then cat "$RUNNER_TEMP/lan-host.log"; exit 1; fi
                       sleep 2
                   done
-                  curl --fail --silent "$APP_URL/up" >/dev/null
-                  curl --silent --output /dev/null http://127.0.0.1:8080
+                  grep -q 'LAN host backend ready:' "$RUNNER_TEMP/lan-host.log"
                   node tools/lan-host.mjs verify "$APP_URL" ws://127.0.0.1:8080 --local
                   BROWSER_LAN_SOCKET_ORIGIN=ws://127.0.0.1:8080 node tools/browser-smoke.mjs fast-tap
+                  kill -TERM "$package_host"
+                  wait "$package_host"
+                  trap - EXIT
+                  if curl --silent --output /dev/null --max-time 2 "$APP_URL/up" || curl --silent --output /dev/null --max-time 2 http://127.0.0.1:8080; then
+                      echo 'LAN host supervisor left a backend listener running'
+                      exit 1
+                  fi
 
             - name: Native LAN host CI package
               uses: actions/upload-artifact@v4
@@ -278,7 +283,6 @@ jobs:
                       ${{ runner.temp }}/games-reverb.log
                       ${{ runner.temp }}/games-release.log
                       ${{ runner.temp }}/lan-host.log
-                      ${{ runner.temp }}/lan-host-reverb.log
                   if-no-files-found: ignore
 
     frontend:
