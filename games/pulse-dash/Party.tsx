@@ -42,6 +42,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const pending = useRef(false);
     const sequence = useRef(0);
     const lastSent = useRef(neutral);
+    const blockedUntil = useRef(0);
     const latest = useRef({ onInput, sequence: own?.sequence ?? 0 });
 
     useEffect(() => {
@@ -55,13 +56,24 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
             wanted.current = neutral;
         };
         async function send() {
-            if (pending.current || (wanted.current === neutral && lastSent.current === neutral)) return;
+            if (
+                pending.current ||
+                performance.now() < blockedUntil.current ||
+                (wanted.current === neutral && lastSent.current === neutral)
+            ) {
+                return;
+            }
             const value = wanted.current;
             pending.current = true;
             lastSent.current = value;
             sequence.current = Math.max(sequence.current, latest.current.sequence) + 1;
             try {
-                await latest.current.onInput(id, sequence.current, value);
+                const result = await latest.current.onInput(id, sequence.current, value);
+                if (!result.accepted) {
+                    blockedUntil.current = performance.now() + result.retryAfterMs;
+                    wanted.current = neutral;
+                    lastSent.current = neutral;
+                }
             } finally {
                 pending.current = false;
             }
@@ -89,6 +101,10 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const ready = now < round.starts_at;
     const tick = Math.min(data.ticks, Math.max(data.tick, Math.floor((now - round.starts_at) / data.tick_ms)));
     const lane = (data.offset + Math.floor(Math.max(0, tick - 1) / 20)) % 3;
+
+    function press(value: number) {
+        if (performance.now() >= blockedUntil.current) wanted.current = value;
+    }
 
     function release(value: number) {
         if (wanted.current === value) wanted.current = neutral;
@@ -158,7 +174,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                             className="touch-none select-none rounded-xl bg-amber-300 p-4 font-black text-slate-900 focus-visible:outline-4 focus-visible:outline-white"
                             onPointerDown={(event) => {
                                 event.currentTarget.setPointerCapture(event.pointerId);
-                                wanted.current = value;
+                                press(value);
                             }}
                             onPointerUp={() => release(value)}
                             onPointerCancel={() => release(value)}
@@ -167,7 +183,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                             onKeyDown={(event) => {
                                 if (event.key === ' ' || event.key === 'Enter') {
                                     event.preventDefault();
-                                    wanted.current = value;
+                                    if (!event.repeat) press(value);
                                 }
                             }}
                             onKeyUp={(event) => {

@@ -54,6 +54,30 @@ export default async function verify({ page, guests, display, output }) {
         assert.ok(samples.length >= 2, 'Remote display must receive multiple actual snapshots');
         assert.ok(samples.every((sample) => sample.status === 200));
     }
+    const throttled = guests[1];
+    const inputRoute = '**/api/rooms/*/rounds/*/inputs/**';
+    let attempts = 0;
+    await throttled.route(inputRoute, async (route) => {
+        attempts++;
+        await route.fulfill({
+            status: 429,
+            headers: { 'retry-after': '1', 'content-type': 'application/json' },
+            body: '{}',
+        });
+    });
+    try {
+        const rejected = throttled.waitForResponse(
+            (response) => response.request().method() === 'POST' && response.url().includes('/inputs/'),
+        );
+        await throttled.getByTestId('pulse-steer-0').focus();
+        await throttled.keyboard.down('Space');
+        assert.equal((await rejected).status(), 429);
+        await delay(1200);
+        assert.equal(attempts, 1, 'A rejected held command must not be retried or regenerated after cooldown');
+    } finally {
+        await throttled.keyboard.up('Space');
+        await throttled.unroute(inputRoute);
+    }
     await page.getByText('Pulse results', { exact: true }).waitFor({ timeout: 20000 });
     await delay(750);
     const response = await page.request.get(snapshotUrl, {
@@ -80,6 +104,7 @@ export default async function verify({ page, guests, display, output }) {
             intervalsMs: samples.slice(1).map((sample, i) => Math.round(sample.at - samples[i].at)),
         })),
         finalAuthoritativeScore: confirmed,
+        heldInputAttemptsAfterThrottle: attempts,
     };
     await writeFile(join(output, 'pulse-dash-delivery.json'), JSON.stringify(metrics, null, 2) + '\n');
     console.log('Pulse Dash delivery: ' + JSON.stringify(metrics));
