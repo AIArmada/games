@@ -11,13 +11,13 @@ import {
     restore,
     RoomError,
     roomRequest,
-    snapshotRefreshDelay,
     snapshotRetryDelay,
 } from '../../features/rooms/client';
 import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
+import { snapshotRefreshDelay } from '../../features/rooms/snapshot-refresh';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';

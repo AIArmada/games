@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { snapshotRefreshDelay } from '../resources/js/features/rooms/client.ts';
+import { snapshotRefreshDelay } from '../resources/js/features/rooms/snapshot-refresh.ts';
 
 const games = [
     { id: 'pulse-dash', modes: { party: { timing: 'realtime' } } },
