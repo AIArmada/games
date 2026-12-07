@@ -13,3 +13,5 @@ Use conventional directory names. No speculative frameworks, duplicate paths or 
 Internationalization: locale is independent of country and content. Use BCP 47 tags, Unicode, pluralization and RTL-capable layouts. Start with English and Malay, extend without architectural changes. Cultural assets and translations require review. Record actual supported locales, not aspirational ones.
 
 Verify changed behavior through real tests. Independent review and real-device/human playtesting are release gates, not substitutes for compilation. No fabricated evidence. Avoid unnecessary CI runs by computing affected dependents when the repository grows.
+
+Product connectivity: internet-first hosted portal. Device-local rules may run without server authority; installed public assets may support offline single-device play. Every separate-device player or display uses the same hosted room, whether on the same Wi-Fi or remote. Do not implement or require a separate consumer LAN server, database, discovery, TLS provisioning or host package. Developer/CI infrastructure is not a gameplay feature.

@@ -62,6 +62,21 @@ export function verifyPageHeaders(headers, local = false) {
     assert.notEqual(socket.port, '0', 'Reverb port must be nonzero');
 }
 
+export function verifyRealtimeEndpoint(headers, endpoint) {
+    assert.ok(endpoint && typeof endpoint === 'object', 'Missing runtime Reverb endpoint');
+    assert.deepEqual(Object.keys(endpoint).sort(), ['host', 'key', 'port', 'scheme']);
+    assert.match(endpoint.key, /^[A-Za-z0-9_-]{1,128}$/);
+    assert.ok(['http', 'https'].includes(endpoint.scheme));
+    assert.ok(Number.isInteger(endpoint.port) && endpoint.port > 0 && endpoint.port <= 65535);
+    const scheme = endpoint.scheme === 'https' ? 'wss' : 'ws';
+    const source = scheme + '://' + endpoint.host + ':' + endpoint.port;
+    const connect = (headers.get('content-security-policy') ?? '')
+        .split(';')
+        .map((part) => part.trim().split(/\s+/))
+        .find(([name]) => name === 'connect-src');
+    assert.deepEqual(new Set(connect?.slice(1)), new Set(["'self'", source]), 'Runtime endpoint differs from CSP');
+}
+
 export function verifyInertiaHeaders(headers, inertia) {
     const vary = (headers.get('vary') ?? '')
         .toLowerCase()
@@ -171,6 +186,7 @@ export async function verifyRelease(origin, local, integration = false) {
         verifyInertiaHeaders(html.headers, false);
         const initial = initialInertiaPage(await html.text());
         verifyInertiaPage(initial, path, component, props);
+        if (component === 'Party/Index') verifyRealtimeEndpoint(html.headers, initial.props.realtime);
         version ??= initial.version;
         assert.equal(initial.version, version, 'Inconsistent initial asset version: ' + path);
         const response = await fetch(origin + path, {
@@ -188,6 +204,10 @@ export async function verifyRelease(origin, local, integration = false) {
         verifyPageHeaders(response.headers, local);
         const page = await response.json();
         verifyInertiaPage(page, path, component, props);
+        if (component === 'Party/Index') {
+            verifyRealtimeEndpoint(response.headers, page.props.realtime);
+            assert.deepEqual(page.props.realtime, initial.props.realtime);
+        }
         assert.equal(page.version, version, 'Inconsistent navigation asset version: ' + path);
         report.inertia.push({ path, component, status: response.status });
     }
