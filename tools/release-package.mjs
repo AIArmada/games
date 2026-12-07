@@ -20,7 +20,12 @@ import { releaseAssetFiles, verifyBuiltWasm, verifyFixtureIsolation } from './re
 
 const manifestName = 'release.json';
 const binaryName = process.platform === 'win32' ? 'games.exe' : 'games';
-const fixedFiles = ['public/favicon.svg', 'resources/views/app.html', 'public/build/manifest.json', 'public/offline/sw.js'];
+const fixedFiles = [
+    'public/favicon.svg',
+    'resources/views/app.html',
+    'public/build/manifest.json',
+    'public/offline/sw.js',
+];
 
 function digest(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
@@ -69,7 +74,9 @@ export function offlineFiles(root) {
         assert.ok(typeof url === 'string' && url.startsWith('/offline/'));
         const path = 'public' + url;
         assert.ok(
-            /^public\/offline\/(?:index\.html|notices\.txt|icon\.svg|manifest\.webmanifest|assets\/[A-Za-z0-9_./-]+)$/.test(path),
+            /^public\/offline\/(?:index\.html|notices\.txt|icon\.svg|manifest\.webmanifest|assets\/[A-Za-z0-9_./-]+)$/.test(
+                path,
+            ),
             'Unexpected offline path: ' + path,
         );
         assert.ok(!paths.has(path), 'Duplicate offline path: ' + path);
@@ -144,7 +151,10 @@ export function verifyPackage(root) {
     assert.match(metadata.npmLock, /^[a-f0-9]{64}$/);
     assert.ok(typeof metadata.compiler === 'string' && metadata.compiler.length > 0);
     const expected = [...runtimeFiles(root), binaryName].sort();
-    assert.deepEqual(metadata.files.map(({ path }) => path), expected);
+    assert.deepEqual(
+        metadata.files.map(({ path }) => path),
+        expected,
+    );
     assert.deepEqual(inventory(root), [...expected, manifestName].sort(), 'Unexpected or missing release payload');
     for (const { path, sha256 } of metadata.files) {
         assert.equal(digest(readFileSync(checkedFile(root, path))), sha256, 'Release integrity mismatch: ' + path);
@@ -160,7 +170,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const [action, source, destination] = process.argv.slice(2);
     if (action === 'build' && source && destination && process.argv.length === 5) {
         const root = process.cwd();
-        assert.equal(command('git', ['status', '--porcelain', '--untracked-files=all']), '', 'Release requires a clean checkout');
+        assert.equal(
+            command('git', ['status', '--porcelain', '--untracked-files=all']),
+            '',
+            'Release requires a clean checkout',
+        );
         const games = cartridges().map(({ manifest }) => manifest);
         const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
         verifyFixtureIsolation(games, manifest);
@@ -184,6 +198,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         const metadata = verifyPackage(resolve(source));
         console.log('Verified release ' + metadata.revision + ': ' + metadata.files.length + ' payload files');
     } else {
-        throw new Error('Usage: release:package -- build <binary> <new release-artifacts/directory> | verify <directory>');
+        throw new Error(
+            'Usage: release:package -- build <binary> <new release-artifacts/directory> | verify <directory>',
+        );
     }
 }

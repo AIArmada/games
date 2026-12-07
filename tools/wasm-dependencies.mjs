@@ -1,14 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-    mkdtempSync,
-    readFileSync,
-    readdirSync,
-    realpathSync,
-    renameSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const cacheName = '.wasm-cache.json';
@@ -133,11 +125,10 @@ export function buildWasm(directory, identity = compilerIdentity(directory)) {
     const artifact = join(basename(stage), 'rules.wasm');
     const dependencies = join(basename(stage), 'rules.d');
     try {
-        const result = spawnSync(
-            'rustc',
-            [...compilerFlags, '--emit=link=' + artifact + ',dep-info=' + dependencies],
-            { cwd: root, stdio: 'inherit' },
-        );
+        const result = spawnSync('rustc', [...compilerFlags, '--emit=link=' + artifact + ',dep-info=' + dependencies], {
+            cwd: root,
+            stdio: 'inherit',
+        });
         if (result.error) throw result.error;
         if (result.status !== 0) throw new Error('WASM compilation failed: ' + directory);
         const depInfo = readFileSync(join(root, dependencies), 'utf8');
@@ -145,7 +136,11 @@ export function buildWasm(directory, identity = compilerIdentity(directory)) {
         if (
             inputs.some((path) => before.get(path) !== digest(readFileSync(join(root, path)))) ||
             JSON.stringify(files.filter((path) => path.endsWith('.rs')).sort()) !==
-                JSON.stringify(sourceFiles(root).filter((path) => path.endsWith('.rs')).sort())
+                JSON.stringify(
+                    sourceFiles(root)
+                        .filter((path) => path.endsWith('.rs'))
+                        .sort(),
+                )
         ) {
             throw new Error('WASM inputs changed during compilation: ' + directory);
         }
@@ -154,7 +149,13 @@ export function buildWasm(directory, identity = compilerIdentity(directory)) {
         const stamp = {
             identity,
             depInfo,
-            inputs: digest(JSON.stringify([identity, files.filter((path) => path.endsWith('.rs')).sort(), inputs.map((path) => [path, before.get(path)])])),
+            inputs: digest(
+                JSON.stringify([
+                    identity,
+                    files.filter((path) => path.endsWith('.rs')).sort(),
+                    inputs.map((path) => [path, before.get(path)]),
+                ]),
+            ),
             output: digest(bytes),
         };
         writeFileSync(join(stage, cacheName), JSON.stringify(stamp));

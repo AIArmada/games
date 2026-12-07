@@ -391,8 +391,22 @@ jobs:
                   CACHE_STORE: redis
                   REDIS_URL: redis://127.0.0.1:6379
                   QUEUE_CONNECTION: sync
-                  BROADCAST_CONNECTION: log
+                  BROADCAST_CONNECTION: reverb
+                  REVERB_APP_ID: ci-release
+                  REVERB_APP_KEY: ci-release-key
+                  REVERB_HOST: 127.0.0.1
+                  REVERB_PORT: 8080
+                  REVERB_SCHEME: http
+                  REVERB_SERVER_HOST: 127.0.0.1
+                  REVERB_APP_ALLOWED_ORIGINS: 127.0.0.1
+                  REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: none
+                  BROWSER_REVERB_APP_KEY: ci-release-key
+                  BROWSER_REVERB_HOST: 127.0.0.1
+                  BROWSER_REVERB_PORT: 8080
+                  BROWSER_REVERB_SCHEME: http
               run: |
+                  export REVERB_APP_SECRET="$(openssl rand -hex 32)"
+                  echo "::add-mask::$REVERB_APP_SECRET"
                   (cd release-artifacts && sha256sum --check games-linux-x64.tar.gz.sha256)
                   stage="$RUNNER_TEMP/packaged-release"
                   mkdir "$stage"
@@ -402,9 +416,11 @@ jobs:
                   export APP_KEY="$(cd "$stage" && ./games key:generate --show)"
                   echo "::add-mask::$APP_KEY"
                   (cd "$stage" && ./games migrate --force)
+                  (cd "$stage" && exec ./games reverb:start) > "$RUNNER_TEMP/packaged-reverb.log" 2>&1 &
+                  reverb=$!
                   (cd "$stage" && exec ./games) > "$RUNNER_TEMP/packaged-release.log" 2>&1 &
                   server=$!
-                  trap 'kill "$server" 2>/dev/null || true' EXIT
+                  trap 'kill "$server" "$reverb" 2>/dev/null || true' EXIT
                   for attempt in $(seq 1 60); do
                       if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
                       if ! kill -0 "$server" 2>/dev/null; then break; fi
@@ -412,8 +428,9 @@ jobs:
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
                   node tools/release-preflight.mjs "$APP_URL" --local
-                  kill "$server"
-                  wait "$server" || true
+                  kill -0 "$reverb"
+                  kill "$server" "$reverb"
+                  wait "$server" "$reverb" || true
                   trap - EXIT
             - name: Publish verified release archive
               uses: actions/upload-artifact@v4

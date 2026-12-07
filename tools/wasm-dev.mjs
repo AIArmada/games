@@ -38,7 +38,10 @@ export function wasmDev() {
                             server.config.logger.error(String(error));
                             server.ws.send({
                                 type: 'error',
-                                err: { message: String(error), stack: error instanceof Error ? (error.stack ?? '') : '' },
+                                err: {
+                                    message: String(error),
+                                    stack: error instanceof Error ? (error.stack ?? '') : '',
+                                },
                             });
                         }
                     }, 150),
