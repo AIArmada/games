@@ -18,7 +18,9 @@ export default async function verify({ page, guests, output }) {
     await control.focus();
     await player.keyboard.down('Space');
     try {
-        await player.waitForFunction(() => Number(document.querySelector('[data-testid="pulse-score-1"]')?.textContent) > 0);
+        await player.waitForFunction(
+            () => Number(document.querySelector('[data-testid="pulse-score-1"]')?.textContent) > 0,
+        );
     } finally {
         await player.keyboard.up('Space');
     }
@@ -26,7 +28,14 @@ export default async function verify({ page, guests, output }) {
     for (const guest of guests) await guest.getByText('Pulse results', { exact: true }).waitFor();
     const confirmed = await page.getByTestId('pulse-score-1').textContent();
     assert.ok(Number(confirmed) > 0);
-    await player.getByTestId('pulse-score-1').filter({ hasText: new RegExp('^' + confirmed + '$') }).waitFor();
+    await player
+        .getByTestId('pulse-score-1')
+        .filter({ hasText: new RegExp('^' + confirmed + '
+    assert.equal(await page.getByTestId('pulse-score-2').textContent(), '0');
+    await page.screenshot({ path: output + '/pulse-dash.png' });
+}
+) })
+        .waitFor();
     assert.equal(await page.getByTestId('pulse-score-2').textContent(), '0');
     await page.screenshot({ path: output + '/pulse-dash.png' });
 }

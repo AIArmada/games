@@ -97,7 +97,9 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     return (
         <section className="grid gap-4 rounded-3xl bg-[#123e55] p-5 text-white">
             <h3 className="text-2xl font-black">{text.title}</h3>
-            <p role="status" className="font-bold">{finished ? text.results : ready ? text.ready : text.play}</p>
+            <p role="status" className="font-bold">
+                {finished ? text.results : ready ? text.ready : text.play}
+            </p>
             <p className="text-3xl font-black tabular-nums">
                 {(Math.max(0, (ready ? round.starts_at : round.ends_at) - now) / 1000).toFixed(1)} s
             </p>
