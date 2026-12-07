@@ -172,8 +172,12 @@ jobs:
                           exit 1
                       fi
                   done
-                  node --test tools/release-preflight.test.mjs tools/lan-network.test.mjs
-                  node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
+                  node --test tools/release-preflight.test.mjs tools/lan-network.test.mjs tools/lan-host.test.mjs
+                  node tools/lan-host.mjs verify "$APP_URL" ws://127.0.0.1:8080 --local --integration-fixture
+                  if node tools/lan-host.mjs verify "$APP_URL" ws://127.0.0.1:8081 --local --integration-fixture; then
+                      echo "LAN host preflight accepted a mismatched realtime endpoint"
+                      exit 1
+                  fi
                   node tools/runtime-realtime-smoke.mjs
                   node tools/room-shared-smoke.mjs
                   BROWSER_LAN_SOCKET_ORIGIN=ws://127.0.0.1:8080 node tools/browser-smoke.mjs

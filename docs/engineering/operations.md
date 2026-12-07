@@ -75,6 +75,15 @@ Private round serialization includes the game manifest version in its generated 
 
 A local host runs the existing locked Laravel Rust application, PostgreSQL, Redis and Reverb with all assets built beforehand. Use an isolated private network, no Internet dependency, local PostgreSQL/Redis addresses, local queue/session/cache settings, no external telemetry or provider credentials, a private IPv4 address with a trusted HTTPS certificate covering that IP, and WSS on that same host. Do not expose Redis, PostgreSQL, backend Reverb publishing or debug services to guests; use an explicitly configured TLS reverse proxy and trusted proxy configuration. Set APP_ENV=production and APP_DEBUG=false, APP_URL to the client-reachable HTTPS origin, BROWSER_REVERB_HOST/PORT/SCHEME and BROWSER_REVERB_APP_KEY to the corresponding public endpoint. Only the web and websocket listener need be reachable. Never bypass certificate verification or use HTTP for physical LAN testing. Verify the host firewall and network isolation separately; browser policy alone is not a firewall.
 
+On the LAN host, list its actual non-loopback private IPv4 interface addresses and deliberately select the address guests will use. After installing the trusted certificate, starting the host services and building from the exact checkout, run:
+
+```sh
+node tools/lan-host.mjs list
+node tools/lan-host.mjs verify https://192.168.1.20:8443 wss://192.168.1.20:9443
+```
+
+The read-only preflight refuses addresses not assigned to exactly one local interface, mismatched hosts, insecure transport and a runtime Reverb origin that differs from the selected endpoint. It verifies the locked release assets, Inertia representations and CSP through normal TLS validation; it does not install certificates, start services, configure a firewall, verify guest reachability or establish a WebSocket session. Evidence is written to browser-artifacts/lan-host-preflight.json. The loopback integration test also rejects a deliberately wrong socket port.
+
 From an approved host, use the existing private-room browser journey with a strict network allowlist:
 
 ```sh

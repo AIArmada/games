@@ -155,7 +155,7 @@ export function verifyFixtureIsolation(games, manifest, integration = false) {
     }
 }
 
-export async function verifyRelease(origin, local, integration = false) {
+export async function verifyRelease(origin, local, integration = false, expectedSocket = null) {
     assert.ok(!integration || local, 'Fixture verification is restricted to local CI');
     origin = releaseOrigin(origin, local);
     const games = cartridges().map(({ manifest }) => manifest);
@@ -186,7 +186,14 @@ export async function verifyRelease(origin, local, integration = false) {
         verifyInertiaHeaders(html.headers, false);
         const initial = initialInertiaPage(await html.text());
         verifyInertiaPage(initial, path, component, props);
-        if (component === 'Party/Index') verifyRealtimeEndpoint(html.headers, initial.props.realtime);
+        if (component === 'Party/Index') {
+            const endpoint = initial.props.realtime;
+            verifyRealtimeEndpoint(html.headers, endpoint);
+            const scheme = endpoint.scheme === 'https' ? 'wss' : 'ws';
+            const socket = new URL(scheme + '://' + endpoint.host + ':' + endpoint.port).origin;
+            if (expectedSocket !== null) assert.equal(socket, expectedSocket, 'Unexpected LAN realtime endpoint');
+            report.socket = socket;
+        }
         version ??= initial.version;
         assert.equal(initial.version, version, 'Inconsistent initial asset version: ' + path);
         const response = await fetch(origin + path, {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
-function privateIpv4(host) {
+export function privateIpv4(host) {
+    if (typeof host !== 'string' || !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
     const octets = host.split('.').map(Number);
     return (
         octets.length === 4 &&
