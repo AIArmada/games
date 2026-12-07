@@ -27,6 +27,10 @@ const fixedFiles = [
     'public/offline/sw.js',
 ];
 
+function comparePaths(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function digest(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
@@ -59,7 +63,7 @@ function inventory(root, directory = root) {
             assert.ok(entry.isFile(), 'Unexpected release entry: ' + path);
             return [relative(root, path).split(sep).join('/')];
         })
-        .sort();
+        .sort(comparePaths);
 }
 
 export function offlineFiles(root) {
@@ -91,13 +95,13 @@ export function offlineFiles(root) {
     }
     const revision = digest(offlineWorker(entries, 'revision'));
     assert.equal(worker, offlineWorker(entries, revision), 'Unexpected offline worker source');
-    return [...paths].sort();
+    return [...paths].sort(comparePaths);
 }
 
 export function runtimeFiles(root) {
     const manifest = JSON.parse(readFileSync(checkedFile(root, 'public/build/manifest.json'), 'utf8'));
     const files = [...releaseAssetFiles(manifest)].map((path) => 'public/build/' + path);
-    return [...fixedFiles, ...files, ...offlineFiles(root)].sort();
+    return [...fixedFiles, ...files, ...offlineFiles(root)].sort(comparePaths);
 }
 
 function command(name, args) {
@@ -119,7 +123,7 @@ export function createPackage(root, binary, destination, metadata) {
     const manifest = JSON.parse(readFileSync(checkedFile(root, 'public/build/manifest.json'), 'utf8'));
     assert.ok(!Object.keys(manifest).some((key) => key.startsWith('games/verification-party-fixture/')));
     const sources = runtimeFiles(root);
-    const expected = [...sources, binaryName].sort();
+    const expected = [...sources, binaryName].sort(comparePaths);
     mkdirSync(destination, { recursive: true });
     try {
         for (const path of sources) {
@@ -150,12 +154,12 @@ export function verifyPackage(root) {
     assert.match(metadata.cargoLock, /^[a-f0-9]{64}$/);
     assert.match(metadata.npmLock, /^[a-f0-9]{64}$/);
     assert.ok(typeof metadata.compiler === 'string' && metadata.compiler.length > 0);
-    const expected = [...runtimeFiles(root), binaryName].sort();
+    const expected = [...runtimeFiles(root), binaryName].sort(comparePaths);
     assert.deepEqual(
         metadata.files.map(({ path }) => path),
         expected,
     );
-    assert.deepEqual(inventory(root), [...expected, manifestName].sort(), 'Unexpected or missing release payload');
+    assert.deepEqual(inventory(root), [...expected, manifestName].sort(comparePaths), 'Unexpected or missing release payload');
     for (const { path, sha256 } of metadata.files) {
         assert.equal(digest(readFileSync(checkedFile(root, path))), sha256, 'Release integrity mismatch: ' + path);
     }

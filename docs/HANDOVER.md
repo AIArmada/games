@@ -79,3 +79,5 @@ Build/release optimization: selective verified WASM cache, automatic Vite dev re
 Build optimization follow-up: actual Vite watcher regression, cache stamp exclusion from native watcher, strict release payload hashes, version-matched Laravel Rust v0.2.0 deployment guide consulted. Release job gated by both acceptance jobs on non-PR runs; packaged native release-mode server preflight and archive upload, no deployment credentials or production activation. New release package tests run on PRs; full CI and actual release job must be observed before certifying release artifacts.
 
 #91 CI 47936787189: frontend reached lint after cache, actual Vite watcher, native watcher and packaging boundary tests; exact CI formatter diff applied. Release smoke config now uses the same native Reverb endpoint/CSP contract as release preflight and starts the packaged Reverb process. Rust/combined CI still required.
+
+#91 CI 47937060004: frontend cache, watcher and package tests passed again and formatting passed. Seven denied lint warnings required explicit deterministic path sort comparators; corrected without suppressing rules. Full exact-head acceptance remains required.

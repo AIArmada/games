@@ -17,6 +17,10 @@ const compilerFlags = [
     'wasm.rs',
 ];
 
+function comparePaths(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function digest(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
@@ -76,7 +80,7 @@ export function verifyWasmDependencies(directory, depInfo) {
         paths.add(owned);
     }
     if (!paths.has('wasm.rs')) throw new Error('Missing WASM entrypoint in rustc dependencies');
-    return [...paths].sort();
+    return [...paths].sort(comparePaths);
 }
 
 function sourceFiles(root, directory = root) {
@@ -90,7 +94,7 @@ function sourceFiles(root, directory = root) {
 }
 
 function fingerprint(root, identity, dependencies, files = sourceFiles(root)) {
-    const modules = files.filter((path) => path.endsWith('.rs')).sort();
+    const modules = files.filter((path) => path.endsWith('.rs')).sort(comparePaths);
     const sources = dependencies.map((path) => [path, digest(readFileSync(join(root, path)))]);
     return digest(JSON.stringify([identity, modules, sources]));
 }
@@ -135,11 +139,11 @@ export function buildWasm(directory, identity = compilerIdentity(directory)) {
         const inputs = verifyWasmDependencies(root, depInfo);
         if (
             inputs.some((path) => before.get(path) !== digest(readFileSync(join(root, path)))) ||
-            JSON.stringify(files.filter((path) => path.endsWith('.rs')).sort()) !==
+            JSON.stringify(files.filter((path) => path.endsWith('.rs')).sort(comparePaths)) !==
                 JSON.stringify(
                     sourceFiles(root)
                         .filter((path) => path.endsWith('.rs'))
-                        .sort(),
+                        .sort(comparePaths),
                 )
         ) {
             throw new Error('WASM inputs changed during compilation: ' + directory);
@@ -152,7 +156,7 @@ export function buildWasm(directory, identity = compilerIdentity(directory)) {
             inputs: digest(
                 JSON.stringify([
                     identity,
-                    files.filter((path) => path.endsWith('.rs')).sort(),
+                    files.filter((path) => path.endsWith('.rs')).sort(comparePaths),
                     inputs.map((path) => [path, before.get(path)]),
                 ]),
             ),
