@@ -122,6 +122,22 @@ fn cooperative_capability_requires_a_server_turn_based_group() {
 }
 
 #[test]
+fn team_capability_requires_a_fixed_balanced_server_roster() {
+    let mut manifest = valid();
+    manifest["modes"]["party"] = capability("party");
+    manifest["modes"]["party"]["relationship"] = json!("team");
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+    manifest["modes"]["party"]["minPlayers"] = json!(4);
+    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+    assert!(!parsed.allows_individual_playlist());
+    manifest["modes"]["party"]["maxPlayers"] = json!(6);
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+    manifest["modes"]["party"]["maxPlayers"] = json!(4);
+    manifest["modes"]["party"]["timing"] = json!("realtime");
+    assert!(Manifest::parse("test-game", &manifest.to_string()).is_err());
+}
+
+#[test]
 fn local_only_and_party_only_contracts_do_not_require_solo() {
     for mode in ["local-duel", "local-turns", "local-split", "party"] {
         let mut manifest = valid();

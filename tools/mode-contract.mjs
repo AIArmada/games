@@ -85,6 +85,11 @@ export function validateModes(game) {
                   (mode === 'party' &&
                       cap.relationship === 'cooperative' &&
                       cap.minPlayers >= 2 &&
+                      cap.timing === 'turn-based') ||
+                  (mode === 'party' &&
+                      cap.relationship === 'team' &&
+                      cap.minPlayers === 4 &&
+                      cap.maxPlayers === 4 &&
                       cap.timing === 'turn-based')) ||
             cap.authority !== (browser ? 'local' : 'server') ||
             cap.resultEligibility !== (browser ? 'practice-only' : 'private-session') ||

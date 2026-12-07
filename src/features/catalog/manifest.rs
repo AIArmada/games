@@ -68,6 +68,7 @@ enum Relationship {
     Solo,
     Competitive,
     Cooperative,
+    Team,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -288,6 +289,11 @@ impl Capability {
             || (self.relationship == Relationship::Solo) != (mode == Mode::Solo)
             || (self.relationship == Relationship::Cooperative
                 && (mode != Mode::Party || self.min_players < 2 || self.timing != Timing::TurnBased))
+            || (self.relationship == Relationship::Team
+                && (mode != Mode::Party
+                    || self.min_players != 4
+                    || self.max_players != 4
+                    || self.timing != Timing::TurnBased))
             || (self.runtime == Runtime::RustWasm) != browser
             || (self.authority == Authority::Local) != browser
             || (self.topology == Topology::Device) != browser

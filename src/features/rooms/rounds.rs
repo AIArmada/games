@@ -20,6 +20,7 @@ pub struct Score {
     pub sequence: u32,
 }
 
+mod teams;
 mod turns;
 
 include!(concat!(env!("OUT_DIR"), "/party.rs"));

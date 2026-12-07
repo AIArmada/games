@@ -57,6 +57,10 @@ impl TurnOrder {
         self.sequence.saturating_add(1)
     }
 
+    pub(super) fn contains(&self, player: &str) -> bool {
+        self.players.iter().any(|entry| entry.id == player)
+    }
+
     pub(super) fn can_act(&self, viewer: Option<&str>) -> bool {
         viewer == Some(self.players[self.current_index()].id.as_str())
     }

@@ -224,3 +224,18 @@ await test('cooperative manifest requires multiple server players and turn-based
     local.modes['local-turns'].relationship = 'cooperative';
     assert.throws(() => validateModes(local), /Invalid per-mode gameplay capability/);
 });
+
+await test('team capability requires exactly four server players and turn-based timing', () => {
+    const game = JSON.parse(readFileSync('games/signal-sprint/game.json', 'utf8'));
+    assert.doesNotThrow(() => validateModes(game));
+    for (const [field, value] of [
+        ['minPlayers', 3],
+        ['maxPlayers', 5],
+        ['timing', 'realtime'],
+        ['authority', 'local'],
+    ]) {
+        const invalid = structuredClone(game);
+        invalid.modes.party[field] = value;
+        assert.throws(() => validateModes(invalid), /Invalid per-mode gameplay capability/);
+    }
+});
