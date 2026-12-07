@@ -81,3 +81,5 @@ Build optimization follow-up: actual Vite watcher regression, cache stamp exclus
 #91 CI 47936787189: frontend reached lint after cache, actual Vite watcher, native watcher and packaging boundary tests; exact CI formatter diff applied. Release smoke config now uses the same native Reverb endpoint/CSP contract as release preflight and starts the packaged Reverb process. Rust/combined CI still required.
 
 #91 CI 47937060004: frontend cache, watcher and package tests passed again and formatting passed. Seven denied lint warnings required explicit deterministic path sort comparators; corrected without suppressing rules. Full exact-head acceptance remains required.
+
+#91 release qualification also runs before merging PRs that change the CI/build/release toolchain, lockfiles or runtime view/static files; regular game-only PRs avoid that extra release-mode compilation. Actual PR artifact is explicitly a preview of the tested checkout. No deployment action or production access is added.

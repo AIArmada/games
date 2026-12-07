@@ -248,6 +248,8 @@ jobs:
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
+        outputs:
+            release_qualification: ${{ steps.release-scope.outputs.required }}
         steps:
             - uses: actions/checkout@v7
               with:
@@ -257,6 +259,19 @@ jobs:
               with:
                   node-version: 24
                   cache: npm
+
+            - name: Detect release-toolchain changes
+              if: github.event_name == 'pull_request'
+              id: release-scope
+              env:
+                  BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  changed="$(git diff --name-only "$BASE_REVISION" HEAD)"
+                  if grep -Eq '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|\.cargo/|build\.rs|package(-lock)?\.json|vite\.config\.ts|tools/(release-|wasm-|build-games|build-offline|offline-worker)|resources/views/|public/)' <<< "$changed"; then
+                      echo 'required=true' >> "$GITHUB_OUTPUT"
+                  else
+                      echo 'required=false' >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Verify cartridge version progression
               env:
@@ -326,7 +341,7 @@ jobs:
 
     release:
         name: Release artifact
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.frontend.outputs.release_qualification == 'true'
         needs: [rust, frontend]
         runs-on: ubuntu-24.04
         services:
@@ -435,7 +450,7 @@ jobs:
             - name: Publish verified release archive
               uses: actions/upload-artifact@v4
               with:
-                  name: games-linux-x64-${{ github.sha }}
+                  name: games-linux-x64-${{ github.event_name == 'pull_request' && 'preview-' || '' }}${{ github.sha }}
                   path: |
                       release-artifacts/games-linux-x64.tar.gz
                       release-artifacts/games-linux-x64.tar.gz.sha256
