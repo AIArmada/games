@@ -20,6 +20,8 @@ pub struct Score {
     pub sequence: u32,
 }
 
+mod turns;
+
 include!(concat!(env!("OUT_DIR"), "/party.rs"));
 
 #[derive(Serialize)]
@@ -105,6 +107,11 @@ mod contract_tests {
                 let players = roster(count);
                 let expected = (min..=max).contains(&count);
                 assert_eq!(PartyRound::eligible(count).contains(&id), expected, "{id}/{count}");
+                assert_eq!(
+                    PartyRound::playlist_eligible(count).contains(&id),
+                    expected && game.allows_individual_playlist(),
+                    "{id}/{count} playlist eligibility"
+                );
                 let round = PartyRound::new(id, "round".into(), now, players.clone(), 42);
                 assert_eq!(round.is_some(), expected, "{id}/{count}");
                 let Some(mut round) = round else {

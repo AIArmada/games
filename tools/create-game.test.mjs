@@ -206,3 +206,21 @@ await test('strict capability validation rejects obsolete and inconsistent decla
     assert.throws(() => validateModes(missing), /Invalid per-mode gameplay capability/);
     assert.throws(() => validateModes({ ...manifest, modes: ['solo'] }));
 });
+
+await test('cooperative manifest requires multiple server players and turn-based timing', () => {
+    const relay = JSON.parse(readFileSync('games/circuit-relay/game.json', 'utf8'));
+    assert.doesNotThrow(() => validateModes(relay));
+    for (const [field, value] of [
+        ['minPlayers', 1],
+        ['timing', 'realtime'],
+        ['authority', 'local'],
+        ['relationship', 'team'],
+    ]) {
+        const invalid = structuredClone(relay);
+        invalid.modes.party[field] = value;
+        assert.throws(() => validateModes(invalid), /Invalid per-mode gameplay capability/);
+    }
+    const local = JSON.parse(readFileSync('games/memory-match/game.json', 'utf8'));
+    local.modes['local-turns'].relationship = 'cooperative';
+    assert.throws(() => validateModes(local), /Invalid per-mode gameplay capability/);
+});

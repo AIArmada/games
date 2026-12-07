@@ -67,6 +67,7 @@ enum Timing {
 enum Relationship {
     Solo,
     Competitive,
+    Cooperative,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -216,6 +217,12 @@ impl Manifest {
         self.modes.contains_key(&Mode::Party)
     }
 
+    pub fn allows_individual_playlist(&self) -> bool {
+        self.modes
+            .get(&Mode::Party)
+            .is_some_and(|mode| mode.relationship == Relationship::Competitive)
+    }
+
     pub fn party_player_range(&self) -> (u8, u8) {
         let party = self.modes.get(&Mode::Party).expect("party capability required");
         (party.min_players, party.max_players)
@@ -279,6 +286,8 @@ impl Capability {
             || !timing
             || self.display != display
             || (self.relationship == Relationship::Solo) != (mode == Mode::Solo)
+            || (self.relationship == Relationship::Cooperative
+                && (mode != Mode::Party || self.min_players < 2 || self.timing != Timing::TurnBased))
             || (self.runtime == Runtime::RustWasm) != browser
             || (self.authority == Authority::Local) != browser
             || (self.topology == Topology::Device) != browser

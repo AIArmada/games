@@ -1,0 +1,31 @@
+{
+    "id": "circuit-relay",
+    "version": "0.2.0",
+    "modes": {
+        "party": {
+            "minPlayers": 2,
+            "maxPlayers": 4,
+            "runtime": "rust-server",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "server-room",
+            "display": "shared-and-personal",
+            "timing": "turn-based",
+            "relationship": "cooperative",
+            "authority": "server",
+            "resultEligibility": "private-session"
+        }
+    },
+    "translations": {
+        "en": {
+            "title": "Circuit Relay",
+            "description": "Take turns powering a shared circuit. Complete six signals together before time runs out.",
+            "category": "Cooperative"
+        },
+        "ms": {
+            "title": "Litar Bergilir",
+            "description": "Hidupkan litar bersama secara bergilir. Lengkapkan enam isyarat sebelum masa tamat.",
+            "category": "Kerjasama"
+        }
+    }
+}

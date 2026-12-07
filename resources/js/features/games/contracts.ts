@@ -12,7 +12,7 @@ export interface ModeCapability {
     topology: 'device' | 'server-room';
     display: 'personal' | 'shared' | 'shared-and-personal' | 'split';
     timing: 'turn-based' | 'realtime' | 'timed-round';
-    relationship: 'solo' | 'competitive';
+    relationship: 'solo' | 'competitive' | 'cooperative';
     authority: 'local' | 'server';
     resultEligibility: 'practice-only' | 'private-session';
 }
