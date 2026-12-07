@@ -33,7 +33,7 @@ The full frontend build invokes the WASM prebuild, which skips unchanged verifie
 
 ## Release
 
-After both acceptance jobs pass, the release job on branch pushes or workflow_dispatch builds a release-mode native executable and assets from the clean checked-out commit. It creates and verifies a strict payload inventory with SHA-256 hashes, compiler/lockfile metadata, revision and platform/architecture, then starts the packaged application from its runtime directory and runs the existing release preflight against it. The CI archive and checksum are uploaded together. No .env, development dependencies, source files, hot marker or temporary cartridge is packaged. The release job does not deploy to any server.
+After both acceptance jobs pass, the release job on branch pushes or workflow_dispatch builds a release-mode native executable and assets from the clean checked-out commit. It creates and verifies a strict payload inventory with SHA-256 hashes, compiler/lockfile metadata, revision and platform/architecture, archives the exact payload, extracts and verifies it in an isolated runtime directory, then starts the packaged application and runs the existing release preflight against it. The CI archive and checksum are uploaded together. No .env, development dependencies, source files, hot marker or temporary cartridge is packaged. The release job does not deploy to any server.
 
 For an isolated local release build on a clean checkout:
 
@@ -46,3 +46,5 @@ npm run release:package -- verify release-artifacts/stage
 ```
 
 Use the artifact for its target OS and architecture, not the developer workstation's binary. On the host, provide the environment and persistent storage separately; start the binary from its release directory or set APP_BASE_PATH. Deploy only the complete version-matched release. Never mix incompatible live room revisions; follow the room drain gate. See [operations](operations.md) for staging, migration, health, rollout and recovery. Hosting and credential-backed deployment are still unconfigured.
+
+PR CI also assembles and verifies the actual fixture-free build using the debug executable as a packaging regression only; that test directory is not published as a release. The release-mode archive is created only after both full acceptance jobs pass on branch pushes or manual CI dispatch.

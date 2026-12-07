@@ -190,6 +190,8 @@ jobs:
                   node tools/verify-party-assets.mjs
                   cargo build --locked
                   test ! -e "public/build/$fixture_entry"
+                  npm run release:package -- build target/debug/games release-artifacts/pr-stage
+                  npm run release:package -- verify release-artifacts/pr-stage
                   target/debug/games > "$RUNNER_TEMP/games-release.log" 2>&1 &
                   release_server=$!
                   trap 'kill "$release_server" 2>/dev/null || true' EXIT
@@ -373,6 +375,12 @@ jobs:
                   cargo build --release --locked
                   npm run release:package -- build target/release/games release-artifacts/stage
                   npm run release:package -- verify release-artifacts/stage
+            - name: Archive exact verified release
+              run: |
+                  set -o pipefail
+                  epoch="$(git show -s --format=%ct HEAD)"
+                  tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C release-artifacts/stage -cf - . | gzip -n > release-artifacts/games-linux-x64.tar.gz
+                  (cd release-artifacts && sha256sum games-linux-x64.tar.gz > games-linux-x64.tar.gz.sha256)
             - name: Qualify packaged application
               env:
                   APP_ENV: local
@@ -385,7 +393,11 @@ jobs:
                   QUEUE_CONNECTION: sync
                   BROADCAST_CONNECTION: log
               run: |
-                  stage="$PWD/release-artifacts/stage"
+                  (cd release-artifacts && sha256sum --check games-linux-x64.tar.gz.sha256)
+                  stage="$RUNNER_TEMP/packaged-release"
+                  mkdir "$stage"
+                  tar -xzf release-artifacts/games-linux-x64.tar.gz -C "$stage"
+                  npm run release:package -- verify "$stage"
                   export APP_BASE_PATH="$stage"
                   export APP_KEY="$(cd "$stage" && ./games key:generate --show)"
                   echo "::add-mask::$APP_KEY"
@@ -403,12 +415,6 @@ jobs:
                   kill "$server"
                   wait "$server" || true
                   trap - EXIT
-                  npm run release:package -- verify "$stage"
-            - name: Archive exact verified release
-              run: |
-                  epoch="$(git show -s --format=%ct HEAD)"
-                  tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C release-artifacts/stage -cf - . | gzip -n > release-artifacts/games-linux-x64.tar.gz
-                  (cd release-artifacts && sha256sum games-linux-x64.tar.gz > games-linux-x64.tar.gz.sha256)
             - name: Publish verified release archive
               uses: actions/upload-artifact@v4
               with:

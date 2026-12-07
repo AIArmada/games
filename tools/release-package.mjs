@@ -103,6 +103,11 @@ export function createPackage(root, binary, destination, metadata) {
     assert.ok(!existsSync(destination), 'Release destination must be new');
     const inside = relative(root, destination);
     assert.ok(inside !== '' && !isAbsolute(inside) && inside.split(sep)[0] === 'release-artifacts');
+    let parent = root;
+    for (const part of inside.split(sep).slice(0, -1)) {
+        parent = join(parent, part);
+        if (existsSync(parent)) assert.ok(!lstatSync(parent).isSymbolicLink(), 'Symlink in release destination');
+    }
     assert.ok(lstatSync(binary).isFile() && !lstatSync(binary).isSymbolicLink(), 'Expected a native executable file');
     const manifest = JSON.parse(readFileSync(checkedFile(root, 'public/build/manifest.json'), 'utf8'));
     assert.ok(!Object.keys(manifest).some((key) => key.startsWith('games/verification-party-fixture/')));

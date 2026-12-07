@@ -29,18 +29,18 @@ function digest(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
 
-function compilerOutput(args) {
-    const result = spawnSync('rustc', args, { encoding: 'utf8' });
+function compilerOutput(args, cwd) {
+    const result = spawnSync('rustc', args, { cwd, encoding: 'utf8' });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error('Cannot identify Rust compiler: ' + result.stderr);
     return result.stdout.trim();
 }
 
-export function compilerIdentity() {
+export function compilerIdentity(directory = process.cwd()) {
     return digest(
         JSON.stringify([
-            compilerOutput(['-vV']),
-            compilerOutput(['--print', 'sysroot']),
+            compilerOutput(['-vV'], directory),
+            compilerOutput(['--print', 'sysroot'], directory),
             compilerFlags,
             digest(readFileSync(new URL(import.meta.url))),
         ]),
@@ -116,7 +116,7 @@ function cached(root, identity) {
     }
 }
 
-export function buildWasm(directory, identity = compilerIdentity()) {
+export function buildWasm(directory, identity = compilerIdentity(directory)) {
     const root = realpathSync(directory);
     if (cached(root, identity)) return false;
     const files = sourceFiles(root);
@@ -154,7 +154,7 @@ export function buildWasm(directory, identity = compilerIdentity()) {
         const stamp = {
             identity,
             depInfo,
-            inputs: fingerprint(root, identity, inputs),
+            inputs: digest(JSON.stringify([identity, files.filter((path) => path.endsWith('.rs')).sort(), inputs.map((path) => [path, before.get(path)])])),
             output: digest(bytes),
         };
         writeFileSync(join(stage, cacheName), JSON.stringify(stamp));
