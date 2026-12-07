@@ -29,12 +29,19 @@ await test('paced inputs never build a backlog or replay a rejected command', as
     assert.equal(report.attempted, 5);
     assert.equal(report.skipped, 1);
     assert.equal(report.latest, 5);
-    assert.deepEqual(report.samples.map((sample) => sample.status), [200, 429, 200, 200, 200]);
+    assert.deepEqual(
+        report.samples.map((sample) => sample.status),
+        [200, 429, 200, 200, 200],
+    );
     assert.deepEqual(latencySummary(report.samples.map((sample) => sample.latency)), { p50: 5, p95: 125, max: 125 });
 });
 
 await test('invalid or unbounded schedules are rejected before any input', async () => {
-    for (const [hz, ticks] of [[31, 1], [20, 241], [0, 1]]) {
+    for (const [hz, ticks] of [
+        [31, 1],
+        [20, 241],
+        [0, 1],
+    ]) {
         await assert.rejects(paceInputs({ start: 0, hz, ticks, send: () => assert.fail('Unexpected input') }));
     }
     assert.deepEqual(latencySummary([]), { p50: null, p95: null, max: null });
