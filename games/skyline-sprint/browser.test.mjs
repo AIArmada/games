@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function verify({ page, newContext, base, output, errors }) {
+export default async function verify({ page, browser, base, output, errors }) {
     await page.getByRole('button', { name: 'Start race' }).waitFor();
     await page.screenshot({ path: output + '/skyline-sprint-ready.png', fullPage: true });
     await page.getByRole('button', { name: 'Start race' }).click();
@@ -40,7 +40,7 @@ export default async function verify({ page, newContext, base, output, errors })
     assert.ok(Number(await canvas.getAttribute('data-distance')) < 20);
     assert.equal(await page.getByTestId('race-gates').textContent(), '0/6');
 
-    const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {
         const mobile = await context.newPage();
         mobile.on('pageerror', (error) => errors.push(error.message));

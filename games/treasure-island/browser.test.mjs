@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function verify({ page, newContext, base, output, errors }) {
+export default async function verify({ page, browser, base, output, errors }) {
     await page.getByRole('button', { name: 'Explore island' }).click();
     const island = page.getByTestId('island-canvas');
     await page.screenshot({ path: output + '/treasure-island.png', fullPage: true });
@@ -38,7 +38,7 @@ export default async function verify({ page, newContext, base, output, errors })
     await page.waitForTimeout(1200);
     assert.equal(await page.getByTestId('island-time').textContent(), pausedTime);
 
-    const islandMobile = await newContext({
+    const islandMobile = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
         hasTouch: true,

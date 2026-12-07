@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function verify({ page, newContext, base, output }) {
+export default async function verify({ page, browser, base, output }) {
     await page.getByRole('button', { name: 'Start challenge' }).click();
     assert.equal(await page.getByRole('button', { name: /^Number \d+$/ }).count(), 16);
     await page.getByRole('button', { name: 'Number 2', exact: true }).click();
@@ -28,7 +28,7 @@ export default async function verify({ page, newContext, base, output }) {
     await page.screenshot({ path: output + '/number-trail-mobile-ms.png', fullPage: true });
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
 
-    const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {
         const touch = await context.newPage();
         await touch.goto(base + '/play/number-trail');

@@ -110,7 +110,7 @@ export async function playPuzzle(page, output, prefix) {
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '28/81');
 }
 
-export default async function verify({ page, newContext, base, output, errors }) {
+export default async function verify({ page, browser, base, output, errors }) {
     await playPuzzle(page, output, 'sudoku');
     const before = await boardValues(page);
     const blank = before.indexOf(0);
@@ -163,7 +163,7 @@ export default async function verify({ page, newContext, base, output, errors })
         assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
         assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
     }
-    const context = await newContext({
+    const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
         hasTouch: true,
