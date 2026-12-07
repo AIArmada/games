@@ -160,7 +160,9 @@ export default function PartyStage({
                                         </p>
                                     </div>
                                 ))}
-                                <p data-testid="playlist-draws">{copy.playlistDraws}: {playlist.draws}</p>
+                                <p data-testid="playlist-draws">
+                                    {copy.playlistDraws}: {playlist.draws}
+                                </p>
                             </>
                         )}
                     </div>
