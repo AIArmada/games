@@ -93,6 +93,7 @@ await test(
         write('build.rs', 'changed');
         await waitForStarts(4);
         write('games/demo/rules.wasm', 'generated');
+        write('games/demo/.wasm-cache.json', 'generated');
         write('games/demo/.wasm-build-test/dependency.json', 'generated');
         await delay(1000);
         assert.equal(starts, 4, output);

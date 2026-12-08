@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
 import { defineConfig, lazyPlugins } from 'vite-plus';
+import { wasmDev } from './tools/wasm-dev.mjs';
 
 export default defineConfig({
     lint: {
@@ -25,10 +26,11 @@ export default defineConfig({
         inertia(),
         react(),
         tailwindcss(),
+        wasmDev(),
     ]),
     server: {
         host: 'localhost',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
-        watch: { ignored: ['**/storage/**', '**/target/**'] },
+        watch: { ignored: ['**/storage/**', '**/target/**', '**/.wasm-build-*/**', '**/.wasm-cache.json'] },
     },
 });

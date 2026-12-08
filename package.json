@@ -3,8 +3,8 @@
     "type": "module",
     "scripts": {
         "dev": "concurrently --kill-others --names server,queue,vite --prefix-colors blue,green,magenta \"npm run dev:server\" \"npm run dev:queue\" \"npm run dev:vite\"",
-        "dev:server": "nodemon --watch src --watch games --watch build.rs --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env,json --ignore '**/.wasm-build-*/**' --delay 300ms --signal SIGTERM --exec \"cargo run\"",
-        "dev:queue": "nodemon --watch src --watch games --watch build.rs --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env,json --ignore '**/.wasm-build-*/**' --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work\"",
+        "dev:server": "nodemon --watch src --watch games --watch build.rs --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env,json --ignore '**/.wasm-build-*/**' --ignore '**/.wasm-cache.json' --delay 300ms --signal SIGTERM --exec \"cargo run\"",
+        "dev:queue": "nodemon --watch src --watch games --watch build.rs --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env,json --ignore '**/.wasm-build-*/**' --ignore '**/.wasm-cache.json' --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work\"",
         "dev:vite": "npm run games:build && vp dev",
         "build": "vp build && node tools/build-offline.mjs",
         "build:ssr": "vp build && node tools/build-offline.mjs && vp build --ssr",
@@ -24,7 +24,8 @@
         "games:factory:test": "node --test tools/create-game.test.mjs",
         "games:verify": "node tools/verify-game.mjs",
         "games:budget": "node --test tools/asset-budget.test.mjs && node tools/asset-budget.mjs",
-        "games:trial": "node tools/build-trial.mjs"
+        "games:trial": "node tools/build-trial.mjs",
+        "release:package": "node tools/release-package.mjs"
     },
     "dependencies": {
         "@inertiajs/react": "^3.8.0",

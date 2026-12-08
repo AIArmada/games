@@ -191,6 +191,8 @@ jobs:
                   node tools/verify-party-assets.mjs
                   cargo build --locked
                   test ! -e "public/build/$fixture_entry"
+                  npm run release:package -- build target/debug/games release-artifacts/pr-stage
+                  npm run release:package -- verify release-artifacts/pr-stage
                   target/debug/games > "$RUNNER_TEMP/games-release.log" 2>&1 &
                   release_server=$!
                   trap 'kill "$release_server" 2>/dev/null || true' EXIT
@@ -247,6 +249,8 @@ jobs:
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
+        outputs:
+            release_qualification: ${{ steps.release-scope.outputs.required }}
         steps:
             - uses: actions/checkout@v7
               with:
@@ -256,6 +260,19 @@ jobs:
               with:
                   node-version: 24
                   cache: npm
+
+            - name: Detect release-toolchain changes
+              if: github.event_name == 'pull_request'
+              id: release-scope
+              env:
+                  BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  changed="$(git diff --name-only "$BASE_REVISION" HEAD)"
+                  if grep -Eq '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|\.cargo/|build\.rs|package(-lock)?\.json|vite\.config\.ts|tools/(release-|wasm-|build-games|build-offline|offline-worker)|resources/views/|public/)' <<< "$changed"; then
+                      echo 'required=true' >> "$GITHUB_OUTPUT"
+                  else
+                      echo 'required=false' >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Verify cartridge version progression
               env:
@@ -282,6 +299,9 @@ jobs:
             - name: Verify offline cache isolation and integrity
               run: node --test tools/offline-worker.test.mjs
 
+            - name: Verify release package boundaries
+              run: node --test tools/release-package.test.mjs
+
             - name: Verify cartridge factory
               run: npm run games:factory:test
 
@@ -291,7 +311,7 @@ jobs:
 
             - name: Build and test game WASM
               run: |
-                  node --test tools/wasm-dependencies.test.mjs
+                  node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs
                   npm run games:test
 
             - name: Typecheck
@@ -318,4 +338,121 @@ jobs:
               with:
                   name: cartridge-asset-budget
                   path: browser-artifacts/asset-budget.json
+                  if-no-files-found: error
+
+    release:
+        name: Release artifact
+        if: github.event_name != 'pull_request' || needs.frontend.outputs.release_qualification == 'true'
+        needs: [rust, frontend]
+        runs-on: ubuntu-24.04
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            CARGO_INCREMENTAL: 0
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: release
+            - name: Build locked release
+              run: |
+                  npm ci
+                  npm run build
+                  node tools/asset-budget.mjs
+                  node tools/verify-party-assets.mjs
+                  cargo build --release --locked
+                  npm run release:package -- build target/release/games release-artifacts/stage
+                  npm run release:package -- verify release-artifacts/stage
+            - name: Archive exact verified release
+              run: |
+                  set -o pipefail
+                  epoch="$(git show -s --format=%ct HEAD)"
+                  tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C release-artifacts/stage -cf - . | gzip -n > release-artifacts/games-linux-x64.tar.gz
+                  (cd release-artifacts && sha256sum games-linux-x64.tar.gz > games-linux-x64.tar.gz.sha256)
+            - name: Qualify packaged application
+              env:
+                  APP_ENV: local
+                  APP_DEBUG: 'false'
+                  APP_URL: http://127.0.0.1:8000
+                  DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+                  SESSION_DRIVER: memory
+                  CACHE_STORE: redis
+                  REDIS_URL: redis://127.0.0.1:6379
+                  QUEUE_CONNECTION: sync
+                  BROADCAST_CONNECTION: reverb
+                  REVERB_APP_ID: ci-release
+                  REVERB_APP_KEY: ci-release-key
+                  REVERB_HOST: 127.0.0.1
+                  REVERB_PORT: 8080
+                  REVERB_SCHEME: http
+                  REVERB_SERVER_HOST: 127.0.0.1
+                  REVERB_APP_ALLOWED_ORIGINS: 127.0.0.1
+                  REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: none
+                  BROWSER_REVERB_APP_KEY: ci-release-key
+                  BROWSER_REVERB_HOST: 127.0.0.1
+                  BROWSER_REVERB_PORT: 8080
+                  BROWSER_REVERB_SCHEME: http
+              run: |
+                  export REVERB_APP_SECRET="$(openssl rand -hex 32)"
+                  echo "::add-mask::$REVERB_APP_SECRET"
+                  (cd release-artifacts && sha256sum --check games-linux-x64.tar.gz.sha256)
+                  stage="$RUNNER_TEMP/packaged-release"
+                  mkdir "$stage"
+                  tar -xzf release-artifacts/games-linux-x64.tar.gz -C "$stage"
+                  npm run release:package -- verify "$stage"
+                  export APP_BASE_PATH="$stage"
+                  export APP_KEY="$(cd "$stage" && ./games key:generate --show)"
+                  echo "::add-mask::$APP_KEY"
+                  (cd "$stage" && ./games migrate --force)
+                  (cd "$stage" && exec ./games reverb:start) > "$RUNNER_TEMP/packaged-reverb.log" 2>&1 &
+                  reverb=$!
+                  (cd "$stage" && exec ./games) > "$RUNNER_TEMP/packaged-release.log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server" "$reverb" 2>/dev/null || true' EXIT
+                  for attempt in $(seq 1 60); do
+                      if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
+                      if ! kill -0 "$server" 2>/dev/null; then break; fi
+                      sleep 2
+                  done
+                  curl --fail --silent "$APP_URL/up" >/dev/null
+                  node tools/release-preflight.mjs "$APP_URL" --local
+                  kill -0 "$reverb"
+                  kill "$server" "$reverb"
+                  wait "$server" "$reverb" || true
+                  trap - EXIT
+            - name: Publish verified release archive
+              uses: actions/upload-artifact@v4
+              with:
+                  name: games-linux-x64-${{ github.event_name == 'pull_request' && 'preview-' || '' }}${{ github.sha }}
+                  path: |
+                      release-artifacts/games-linux-x64.tar.gz
+                      release-artifacts/games-linux-x64.tar.gz.sha256
                   if-no-files-found: error
