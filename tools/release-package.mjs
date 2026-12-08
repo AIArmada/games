@@ -159,7 +159,11 @@ export function verifyPackage(root) {
         metadata.files.map(({ path }) => path),
         expected,
     );
-    assert.deepEqual(inventory(root), [...expected, manifestName].sort(comparePaths), 'Unexpected or missing release payload');
+    assert.deepEqual(
+        inventory(root),
+        [...expected, manifestName].sort(comparePaths),
+        'Unexpected or missing release payload',
+    );
     for (const { path, sha256 } of metadata.files) {
         assert.equal(digest(readFileSync(checkedFile(root, path))), sha256, 'Release integrity mismatch: ' + path);
     }
