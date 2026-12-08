@@ -411,4 +411,119 @@ async function multiRoomPlaylists() {
     }
 }
 
+
+async function continuousNetworkQualification() {
+    const host = await request(primary, '', 'POST');
+    const path = '/' + host.code;
+    const profiles = [0, 40, 80, 150];
+    try {
+        const guests = [];
+        for (const [index, delayMs] of profiles.entries()) {
+            const base = index % 2 ? peer : primary;
+            const guest = await request(base, path + '/members', 'POST');
+            await request(base, path + '/members/' + guest.room.own_id + '/approval', 'POST', host.auth);
+            guests.push({ ...guest, delayMs });
+        }
+        const started = await request(peer, path + '/rounds/pulse-dash', 'POST', host.auth);
+        assert.equal(started.round.data.tick_ms, 50);
+        const offset = started.round.data.offset;
+        const start = performance.now() + Math.max(0, started.round.starts_at - started.server_now_ms) + 150;
+        const ticks = 120;
+        const reports = await Promise.all(
+            guests.map((guest, index) =>
+                paceInputs({
+                    start,
+                    hz: 20,
+                    ticks,
+                    send: async (sequence) => {
+                        const elapsed = Math.max(0, performance.now() - start + 150);
+                        const lane = (offset + Math.floor(elapsed / 1000)) % 3;
+                        if (guest.delayMs) await delay(guest.delayMs);
+                        const base = (index + sequence) % 2 ? primary : peer;
+                        const response = await fetch(
+                            base + '/api/rooms' + path + '/rounds/' + started.round.id + '/inputs/' + sequence + '/' + lane,
+                            {
+                                method: 'POST',
+                                headers: {
+                                    Accept: 'application/json',
+                                    'X-Party-Admission': guest.auth.channel,
+                                    Cookie: guest.auth.cookie,
+                                },
+                                signal: AbortSignal.timeout(10000),
+                            },
+                        );
+                        assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+                        let result;
+                        if ([429, 503].includes(response.status)) {
+                            await response.arrayBuffer();
+                            result = { status: response.status };
+                        } else {
+                            assert.equal(response.status, 200);
+                            const snapshot = await response.json();
+                            const score = snapshot.round.scores.find((entry) => entry.id === guest.room.own_id);
+                            assert.equal(score.sequence, sequence);
+                            assert.ok(score.score >= 0 && score.score <= snapshot.round.data.tick);
+                            result = { status: 200, score };
+                        }
+                        if (guest.delayMs) await delay(guest.delayMs);
+                        return result;
+                    },
+                }),
+            ),
+        );
+        const live = await request(primary, path, 'GET', host.auth);
+        await delay(Math.max(0, live.round.ends_at - live.server_now_ms) + 100);
+        const final = await request(peer, path, 'GET', host.auth);
+        assert.ok(final.server_now_ms >= final.round.ends_at);
+        assert.equal(final.round.data.tick, final.round.data.ticks);
+        const measurements = [];
+        for (const [index, report] of reports.entries()) {
+            const guest = guests[index];
+            assert.equal(report.attempted + report.skipped, ticks);
+            assert.ok(report.latest, 'Every profile must commit input');
+            const score = final.round.scores.find((entry) => entry.id === guest.room.own_id);
+            assert.equal(score.sequence, report.latest.sequence);
+            assert.ok(score.score >= report.latest.score && score.score <= final.round.data.ticks);
+            assert.ok(score.score - report.latest.score <= 6, 'Expired steering lease cannot keep scoring');
+            const personal = await request(primary, path, 'GET', guest.auth);
+            assert.deepEqual(personal.round.scores, final.round.scores);
+            await request(
+                peer,
+                path + '/rounds/' + started.round.id + '/inputs/' + (score.sequence + 1) + '/1',
+                'POST',
+                guest.auth,
+                409,
+            );
+            measurements.push({
+                injectedOneWayDelayMs: guest.delayMs,
+                scheduled: ticks,
+                attempted: report.attempted,
+                skipped: report.skipped,
+                accepted: report.samples.filter((sample) => sample.status === 200).length,
+                throttled: report.samples.filter((sample) => sample.status === 429).length,
+                unavailable: report.samples.filter((sample) => sample.status === 503).length,
+                observedRoundTripMs: latencySummary(report.samples.map((sample) => sample.latency)),
+                finalScore: score.score,
+                finalSequence: score.sequence,
+            });
+        }
+        const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+        await mkdir(output, { recursive: true });
+        const report = {
+            workload: 'Four simultaneous Pulse Dash players following the same lane schedule, two hosted app processes',
+            offeredHz: 20,
+            syntheticDelay: true,
+            leaseExpiryVerified: true,
+            finalConvergenceVerified: true,
+            profiles: measurements,
+        };
+        await writeFile(join(output, 'pulse-network-qualification.json'), JSON.stringify(report, null, 2) + '\n');
+        console.log('Pulse Dash network qualification: ' + JSON.stringify(report));
+    } finally {
+        await request(primary, path, 'DELETE', host.auth);
+    }
+}
+
+await continuousNetworkQualification();
+
 await multiRoomPlaylists();
