@@ -411,7 +411,6 @@ async function multiRoomPlaylists() {
     }
 }
 
-
 async function continuousNetworkQualification() {
     const host = await request(primary, '', 'POST');
     const path = '/' + host.code;
@@ -441,7 +440,15 @@ async function continuousNetworkQualification() {
                         if (guest.delayMs) await delay(guest.delayMs);
                         const base = (index + sequence) % 2 ? primary : peer;
                         const response = await fetch(
-                            base + '/api/rooms' + path + '/rounds/' + started.round.id + '/inputs/' + sequence + '/' + lane,
+                            base +
+                                '/api/rooms' +
+                                path +
+                                '/rounds/' +
+                                started.round.id +
+                                '/inputs/' +
+                                sequence +
+                                '/' +
+                                lane,
                             {
                                 method: 'POST',
                                 headers: {
