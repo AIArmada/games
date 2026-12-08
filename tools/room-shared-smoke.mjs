@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { latencySummary, paceInputs } from './paced-inputs.mjs';
 
 const primary = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const peer = process.env.ROOM_PEER_URL;
@@ -167,6 +168,73 @@ try {
     await mkdir(output, { recursive: true });
     await writeFile(join(output, 'room-load.json'), JSON.stringify(metrics, null, 2) + '\n');
     console.log('Bounded room scoring smoke: ' + JSON.stringify(metrics));
+
+    await delay(Math.max(0, scored.round.ends_at - scored.server_now_ms) + 100);
+    const rapid = await request(peer, path + '/rounds/fast-tap', 'POST', auth);
+    const rapidInput = path + '/rounds/' + rapid.round.id + '/inputs/';
+    const hz = 20;
+    const ticks = 60;
+    const start = performance.now() + Math.max(0, rapid.round.starts_at - rapid.server_now_ms) + 150;
+    const reports = await Promise.all(
+        guests.map((guest, index) =>
+            paceInputs({
+                start,
+                hz,
+                ticks,
+                send: async (sequence) => {
+                    const base = (index + sequence) % 2 ? primary : peer;
+                    const response = await fetch(base + '/api/rooms' + rapidInput + sequence + '/0', {
+                        method: 'POST',
+                        headers: {
+                            Accept: 'application/json',
+                            'X-Party-Admission': guest.auth.channel,
+                            Cookie: guest.auth.cookie,
+                        },
+                        signal: AbortSignal.timeout(10000),
+                    });
+                    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+                    if ([429, 503].includes(response.status)) {
+                        await response.arrayBuffer();
+                        return { status: response.status };
+                    }
+                    assert.equal(response.status, 200, 'Paced input must be accepted or explicitly backpressured');
+                    const snapshot = await response.json();
+                    const score = snapshot.round.scores.find((entry) => entry.id === guest.room.own_id);
+                    assert.equal(score.sequence, sequence);
+                    assert.ok(score.score >= 1 && score.score <= sequence);
+                    return { status: 200, score };
+                },
+            }),
+        ),
+    );
+    const rapidResult = await request(primary, path, 'GET', auth);
+    const samplesRapid = reports.flatMap((report) => report.samples);
+    for (const [index, report] of reports.entries()) {
+        assert.equal(report.attempted + report.skipped, ticks);
+        const own = rapidResult.round.scores.find((entry) => entry.id === guests[index].room.own_id);
+        assert.ok(report.latest, 'Each player must commit at least one input');
+        assert.deepEqual(own, report.latest);
+    }
+    const rapidMetrics = {
+        workload: 'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
+        players: guests.length,
+        targetHzPerPlayer: hz,
+        scheduledTicks: guests.length * ticks,
+        attempted: samplesRapid.length,
+        skipped: reports.reduce((sum, report) => sum + report.skipped, 0),
+        accepted: samplesRapid.filter((sample) => sample.status === 200).length,
+        throttled: samplesRapid.filter((sample) => sample.status === 429).length,
+        unavailable: samplesRapid.filter((sample) => sample.status === 503).length,
+        requestLatencyMs: latencySummary(samplesRapid.map((sample) => sample.latency)),
+        schedulingLatenessMs: latencySummary(samplesRapid.map((sample) => sample.lateness)),
+        playersCommittedScores: rapidResult.round.scores.map(({ number, score, sequence }) => ({
+            number,
+            score,
+            sequence,
+        })),
+    };
+    await writeFile(join(output, 'room-paced-inputs.json'), JSON.stringify(rapidMetrics, null, 2) + '\n');
+    console.log('Paced input baseline: ' + JSON.stringify(rapidMetrics));
 
     await request(peer, path + '/admission', 'DELETE', guests[0].auth);
     await request(primary, path, 'GET', guests[0].auth, 404);
