@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
+import { projectPosition } from './motion';
 
 interface PulseView {
     tick: number;
@@ -99,7 +100,8 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const text = copy[locale];
     const finished = now >= round.ends_at;
     const ready = now < round.starts_at;
-    const tick = Math.min(data.ticks, Math.max(data.tick, Math.floor((now - round.starts_at) / data.tick_ms)));
+    const projectedTick = Math.min(data.ticks, Math.max(data.tick, (now - round.starts_at) / data.tick_ms));
+    const tick = Math.floor(projectedTick);
     const lane = (data.offset + Math.floor(Math.max(0, tick - 1) / 20)) % 3;
 
     function press(value: number) {
@@ -138,14 +140,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
             </div>
             {data.players.map((player) => {
                 const score = round.scores.find((item) => item.number === player.number);
-                const remaining = Math.max(0, Math.min(tick, player.lease_until) - data.tick);
-                const target = player.target * 100;
-                const position =
-                    player.target === neutral
-                        ? player.position
-                        : player.position < target
-                          ? Math.min(target, player.position + remaining * 25)
-                          : Math.max(target, player.position - remaining * 25);
+                const position = projectPosition(player, data.tick, projectedTick);
                 return (
                     <div key={player.number} className="grid gap-2">
                         <div className="flex justify-between text-sm font-bold">
@@ -156,7 +151,9 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                         </div>
                         <div className="relative h-7 rounded-full bg-white/15">
                             <div
-                                className="absolute top-1 size-5 rounded-full bg-amber-300 transition-[left] duration-100"
+                                data-testid={'pulse-position-' + player.number}
+                                data-position={position}
+                                className="absolute top-1 size-5 rounded-full bg-amber-300"
                                 style={{ left: 'calc(' + position / 2 + '% - ' + position / 10 + 'px)' }}
                             />
                         </div>

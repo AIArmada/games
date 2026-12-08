@@ -54,6 +54,32 @@ export default async function verify({ page, guests, display, output }) {
         assert.ok(samples.length >= 2, 'Remote display must receive multiple actual snapshots');
         assert.ok(samples.every((sample) => sample.status === 200));
     }
+    const positionMarker = player.getByTestId('pulse-position-1');
+    const currentPosition = Number(await positionMarker.getAttribute('data-position'));
+    await player.getByTestId('pulse-steer-' + (currentPosition >= 100 ? 0 : 2)).focus();
+    await player.keyboard.down('Space');
+    let framePositions;
+    try {
+        framePositions = await player.evaluate(
+            () =>
+                new Promise((resolve) => {
+                    const positions = [];
+                    const started = performance.now();
+                    function sample() {
+                        const marker = document.querySelector('[data-testid="pulse-position-1"]');
+                        positions.push(Number(marker?.getAttribute('data-position')));
+                        if (performance.now() - started >= 600) resolve(positions);
+                        else requestAnimationFrame(sample);
+                    }
+                    requestAnimationFrame(sample);
+                }),
+        );
+    } finally {
+        await player.keyboard.up('Space');
+    }
+    assert.ok(framePositions.every((position) => Number.isFinite(position) && position >= 0 && position <= 200));
+    assert.ok(new Set(framePositions).size >= 3, 'Steering renders multiple intermediate positions');
+    assert.ok(framePositions.some((position) => !Number.isInteger(position)), 'Movement projects fractional tick positions');
     const throttled = guests[1];
     const inputRoute = '**/api/rooms/*/rounds/*/inputs/**';
     let attempts = 0;
@@ -104,6 +130,8 @@ export default async function verify({ page, guests, display, output }) {
             intervalsMs: samples.slice(1).map((sample, i) => Math.round(sample.at - samples[i].at)),
         })),
         finalAuthoritativeScore: confirmed,
+        sampledRenderFrames: framePositions.length,
+        distinctRenderedPositions: new Set(framePositions).size,
         heldInputAttemptsAfterThrottle: attempts,
     };
     await writeFile(join(output, 'pulse-dash-delivery.json'), JSON.stringify(metrics, null, 2) + '\n');

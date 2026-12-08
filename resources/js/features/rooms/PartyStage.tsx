@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
+import type { ComponentType, RefObject } from 'react';
 import CartridgeBoundary, { CartridgeFailure } from '../games/CartridgeBoundary';
 import DeviceCapabilityGate from '../games/DeviceCapabilityGate';
 import type { GameManifest, Locale } from '../games/contracts';
@@ -9,6 +10,32 @@ import type { Playlist, Snapshot } from './client';
 import { partyCopy } from './copy';
 import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
+
+interface ClockAnchor {
+    server: number;
+    local: number;
+}
+
+interface FrameProps extends PartyProps {
+    cartridge: ComponentType<PartyProps>;
+    clock: RefObject<ClockAnchor>;
+    endsAt: number;
+}
+
+function RealtimeFrame({ cartridge: Cartridge, clock, endsAt, now, ...props }: FrameProps) {
+    const [frameNow, setFrameNow] = useState(now);
+    useEffect(() => {
+        let frame: number;
+        function update() {
+            const estimated = clock.current.server + performance.now() - clock.current.local;
+            setFrameNow(Math.min(endsAt, estimated));
+            if (estimated < endsAt) frame = window.requestAnimationFrame(update);
+        }
+        frame = window.requestAnimationFrame(update);
+        return () => window.cancelAnimationFrame(frame);
+    }, [clock, endsAt]);
+    return <Cartridge {...props} now={frameNow} />;
+}
 
 interface Props {
     room: Snapshot;
@@ -183,7 +210,19 @@ export default function PartyStage({
                     <Suspense fallback={<p role="status">{messages[locale].loading}</p>}>
                         {Cartridge && roundGame ? (
                             <DeviceCapabilityGate game={roundGame} mode="party" locale={locale}>
-                                <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
+                                {roundGame.modes.party?.timing === 'realtime' ? (
+                                    <RealtimeFrame
+                                        cartridge={Cartridge}
+                                        clock={clock}
+                                        endsAt={round.ends_at}
+                                        room={room}
+                                        locale={locale}
+                                        now={now}
+                                        onInput={onInput}
+                                    />
+                                ) : (
+                                    <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
+                                )}
                             </DeviceCapabilityGate>
                         ) : (
                             <CartridgeFailure locale={locale} />
