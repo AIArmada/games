@@ -1,0 +1,31 @@
+{
+    "id": "pulse-dash",
+    "version": "0.1.0",
+    "modes": {
+        "party": {
+            "minPlayers": 2,
+            "maxPlayers": 4,
+            "runtime": "rust-server",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "server-room",
+            "display": "shared-and-personal",
+            "timing": "realtime",
+            "relationship": "competitive",
+            "authority": "server",
+            "resultEligibility": "private-session"
+        }
+    },
+    "translations": {
+        "en": {
+            "title": "Pulse Dash",
+            "description": "Hold a lane to steer into the moving pulse. Stay on its path to score before time runs out.",
+            "category": "Action"
+        },
+        "ms": {
+            "title": "Pecutan Denyut",
+            "description": "Tahan lorong untuk bergerak ke denyut yang berubah. Kekal di laluannya untuk mengumpul mata.",
+            "category": "Aksi"
+        }
+    }
+}

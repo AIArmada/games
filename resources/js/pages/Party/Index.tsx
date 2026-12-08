@@ -13,10 +13,11 @@ import {
     roomRequest,
     snapshotRetryDelay,
 } from '../../features/rooms/client';
-import type { Admission, Credentials, Snapshot } from '../../features/rooms/client';
+import type { Admission, Credentials, InputResult, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
+import { snapshotRefreshDelay } from '../../features/rooms/snapshot-refresh';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
@@ -44,6 +45,10 @@ export default function Index({
     const [copied, setCopied] = useState(false);
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
+    const refreshDelay = useRef(500);
+    useEffect(() => {
+        refreshDelay.current = snapshotRefreshDelay(room, games);
+    }, [room, games]);
     const [connected, setConnected] = useState(false);
     const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
     const [connectionAttempt, setConnectionAttempt] = useState(0);
@@ -122,7 +127,7 @@ export default function Index({
             if (!active()) return;
             pending = true;
             if (running || timer !== undefined) return;
-            schedule(Math.max(500, blockedUntil - performance.now()));
+            schedule(Math.max(refreshDelay.current, blockedUntil - performance.now()));
         }
 
         async function refresh() {
@@ -272,8 +277,10 @@ export default function Index({
         }
     }
 
-    async function input(id: string, sequence: number, value: number) {
-        if (!credentials || room?.role !== 'player') return;
+    async function input(id: string, sequence: number, value: number): Promise<InputResult> {
+        if (!credentials || room?.role !== 'player' || room.round?.id !== id) {
+            return { accepted: false, retryAfterMs: 1000 };
+        }
         const current = generation.current;
         try {
             const next = await roomRequest<Snapshot>(
@@ -281,9 +288,9 @@ export default function Index({
                 'POST',
                 credentials.channel,
             );
-            if (current === generation.current) {
-                setRoom((previous) => newestSnapshot(previous, next));
-            }
+            if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
+            setRoom((previous) => newestSnapshot(previous, next));
+            return { accepted: true };
         } catch (failure) {
             if (current === generation.current) {
                 if (!(failure instanceof RoomError) || failure.status !== 409) {
@@ -291,6 +298,10 @@ export default function Index({
                 }
                 invalidateRef.current?.();
             }
+            return {
+                accepted: false,
+                retryAfterMs: Math.max(1000, failure instanceof RoomError ? (failure.retryAfter ?? 0) : 0),
+            };
         }
     }
 

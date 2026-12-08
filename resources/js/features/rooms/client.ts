@@ -52,6 +52,8 @@ export interface Snapshot {
     next_admission_expiry_at: number | null;
 }
 
+export type InputResult = { accepted: true } | { accepted: false; retryAfterMs: number };
+
 export interface Admission {
     code: string;
     room: Snapshot;
