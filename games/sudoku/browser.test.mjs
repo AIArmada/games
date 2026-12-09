@@ -39,8 +39,17 @@ export async function verifyMobileMenu(page) {
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'appbar-game-menu');
     await openSettings(page);
+    const settings = page.getByRole('dialog');
+    await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]') != null);
+    for (let step = 0; step < 8; step++) {
+        await page.keyboard.press('Tab');
+        assert.ok(
+            await settings.evaluate((element) => element.contains(document.activeElement)),
+            'Settings traps focus',
+        );
+    }
     await closeButton(page).click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await settings.waitFor({ state: 'hidden' });
     await menu.click();
     await page
         .getByRole('dialog')
@@ -349,7 +358,19 @@ export default async function verify({ page, browser, base, output, errors }) {
     assert.equal(await page.getByTestId('sudoku-hints').textContent(), '2/3');
     assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(), true);
     await chooseLevel(page, 0);
-    await page.getByRole('button', { name: 'Start new puzzle', exact: true }).click();
+    const confirmation = page.getByRole('alertdialog');
+    await confirmation.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'sudoku-confirm-cancel');
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.deepEqual(await boardValues(page), edited, 'Escape preserves the current puzzle');
+    await chooseLevel(page, 0);
+    await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.deepEqual(await boardValues(page), edited, 'Cancel preserves the current puzzle');
+    await chooseLevel(page, 0);
+    await confirmation.getByRole('button', { name: 'Start new puzzle', exact: true }).click();
+    await confirmation.waitFor({ state: 'hidden' });
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
     await verifyRushAndVision(page);
     await page.addInitScript(() => {
