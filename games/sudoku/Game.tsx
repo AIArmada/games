@@ -1273,7 +1273,7 @@ export default function Game({ locale }: GameProps) {
                             type="button"
                             aria-label={copy.settings}
                             onClick={() => setSettingsOpen(true)}
-                            className="grid size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300"
+                            className="hidden size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 lg:grid"
                         >
                             ⚙
                         </button>
@@ -1282,7 +1282,7 @@ export default function Game({ locale }: GameProps) {
                             aria-label={copy.pause}
                             disabled={!running}
                             onClick={() => setPaused(true)}
-                            className="grid size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-sm font-black shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40"
+                            className="hidden size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-sm font-black shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 lg:grid"
                         >
                             ❚❚
                         </button>

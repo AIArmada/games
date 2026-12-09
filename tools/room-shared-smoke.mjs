@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { latencySummary, paceInputs } from './paced-inputs.mjs';
+import { createFrameDecoder } from '../resources/js/features/rooms/room-frames.ts';
 
 const primary = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const peer = process.env.ROOM_PEER_URL;
@@ -236,7 +237,59 @@ try {
     await writeFile(join(output, 'room-paced-inputs.json'), JSON.stringify(rapidMetrics, null, 2) + '\n');
     console.log('Paced input baseline: ' + JSON.stringify(rapidMetrics));
 
-    await request(peer, path + '/admission', 'DELETE', guests[0].auth);
+    const framePath = path + '/rounds/' + rapid.round.id + '/frames';
+    async function openFrames(base, suffix, admission) {
+        const headers = { Accept: 'text/event-stream' };
+        if (admission) Object.assign(headers, { 'X-Party-Admission': admission.channel, Cookie: admission.cookie });
+        return fetch(base + '/api/rooms' + suffix, { headers, signal: AbortSignal.timeout(10000) });
+    }
+    const deniedFrame = await openFrames(primary, framePath);
+    assert.equal(deniedFrame.status, 404);
+    await deniedFrame.arrayBuffer();
+    const wrongRound = await openFrames(primary, path + '/rounds/not-current/frames', guests[0].auth);
+    assert.equal(wrongRound.status, 404);
+    await wrongRound.arrayBuffer();
+    const frameResponse = await openFrames(primary, framePath, guests[0].auth);
+    assert.equal(frameResponse.status, 200);
+    assert.match(frameResponse.headers.get('content-type') ?? '', /^text\/event-stream/);
+    assert.match(frameResponse.headers.get('cache-control') ?? '', /no-store/);
+    assert.equal(frameResponse.headers.get('x-accel-buffering'), 'no');
+    const frameReader = frameResponse.body.getReader();
+    const decoded = [];
+    const frameDecoder = createFrameDecoder((snapshot) => decoded.push(snapshot));
+    const utf8 = new TextDecoder();
+    async function readFrameChunk() {
+        const { done, value } = await frameReader.read();
+        if (done) {
+            frameDecoder.push(utf8.decode());
+            frameDecoder.finish();
+            return false;
+        }
+        frameDecoder.push(utf8.decode(value, { stream: true }));
+        return true;
+    }
+    try {
+        while (!decoded.length) assert.ok(await readFrameChunk(), 'Expected an authorized frame');
+        assert.equal(decoded[0].channel, guests[0].auth.channel);
+        assert.equal(decoded[0].role, 'player');
+        assert.equal(decoded[0].round.id, rapid.round.id);
+        assert.deepEqual(decoded[0].pending, []);
+        const duplicate = await openFrames(peer, framePath, guests[0].auth);
+        assert.equal(duplicate.status, 429, 'One reservation per admission and round across processes');
+        await duplicate.arrayBuffer();
+        await request(peer, path + '/admission', 'DELETE', guests[0].auth);
+        const revokedAt = Date.now();
+        while (await readFrameChunk()) {
+            assert.ok(decoded.length < 100, 'Revoked stream must close promptly');
+        }
+        assert.ok(decoded.every((snapshot) => snapshot.server_now_ms <= revokedAt));
+    } finally {
+        await frameReader.cancel();
+    }
+    const revokedFrame = await openFrames(peer, framePath, guests[0].auth);
+    assert.equal(revokedFrame.status, 404);
+    await revokedFrame.arrayBuffer();
+    console.log('Authorized frame stream: cross-process duplicate denied, revoked stream closed, new stream denied');
     await request(primary, path, 'GET', guests[0].auth, 404);
     await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
     assert.equal((await request(primary, path, 'GET', auth)).players.length, 7);

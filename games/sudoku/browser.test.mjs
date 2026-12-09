@@ -15,13 +15,34 @@ async function boardValues(page) {
 }
 
 async function openSettings(page) {
-    if (await page.getByTestId('appbar-game-menu').isVisible()) {
-        await page.getByTestId('appbar-game-menu').click();
-        await page.getByRole('button', { name: /^(Settings|Tetapan)$/ }).click();
+    const menu = page.getByTestId('appbar-game-menu');
+    if (await menu.isVisible()) {
+        await menu.click();
+        await page.getByRole('dialog').getByRole('button', { name: /^(Settings|Tetapan)$/ }).click();
     } else {
         await settingsButton(page).click();
     }
     await page.getByRole('dialog').waitFor();
+}
+
+export async function verifyMobileMenu(page) {
+    const menu = page.getByTestId('appbar-game-menu');
+    await menu.waitFor();
+    const before = await boardValues(page);
+    await menu.click();
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await openSettings(page);
+    await closeButton(page).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await menu.click();
+    await page.getByRole('dialog').getByRole('button', { name: /^(Pause|Jeda)$/ }).click();
+    await page.getByText(/^(Paused|Dijeda)$/).waitFor();
+    await menu.click();
+    await page.getByRole('dialog').getByRole('button', { name: /^(Resume|Sambung)$/ }).click();
+    await page.getByText(/^(Paused|Dijeda)$/).waitFor({ state: 'hidden' });
+    assert.deepEqual(await boardValues(page), before, 'game menu actions preserve the puzzle');
 }
 
 async function chooseLevel(page, level) {
@@ -174,6 +195,123 @@ export async function playPuzzle(page, output, prefix) {
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '28/81');
 }
 
+async function verifyRushAndVision(page) {
+    const timer = page.getByTestId('sudoku-rush');
+    const harmony = page.getByTestId('sudoku-harmony');
+    const gardens = page.getByTestId('sudoku-gardens');
+    const remaining = async () => {
+        const [minutes, seconds] = (await timer.textContent()).split(':').map(Number);
+        return minutes * 60 + seconds;
+    };
+    await page.getByTestId('sudoku-mode-toggle-rush').click();
+    await timer.waitFor();
+    assert.equal(await page.getByTestId('sudoku-mode-toggle-rush').getAttribute('aria-pressed'), 'true');
+    await page.addInitScript(() => {
+        const key = 'sudoku-test-rush-seconds';
+        const seconds = sessionStorage.getItem(key);
+        if (seconds === null) return;
+        sessionStorage.removeItem(key);
+        const checkpointKey = 'playroom.sudoku.checkpoint';
+        const data = JSON.parse(localStorage.getItem(checkpointKey));
+        data.rushLeft = Number(seconds);
+        localStorage.setItem(checkpointKey, JSON.stringify(data));
+    });
+    async function reloadWithTime(seconds) {
+        await page.waitForFunction(() => {
+            const raw = localStorage.getItem('playroom.sudoku.checkpoint');
+            return raw && JSON.parse(raw).mode === 'rush';
+        });
+        await page.evaluate((value) => sessionStorage.setItem('sudoku-test-rush-seconds', String(value)), seconds);
+        await page.reload();
+        await timer.waitFor();
+    }
+    await reloadWithTime(90);
+    assert.ok((await remaining()) <= 90);
+
+    const board = await boardValues(page);
+    const solution = solve(board);
+    const blanks = board.flatMap((value, index) => (value ? [] : [index]));
+    const hasTwin = (index) => blanks.some((other) => other !== index && solution[other] === solution[index]);
+    const first = blanks.find(hasTwin);
+    assert.notEqual(first, undefined);
+    const second = blanks.find((index) => index !== first && solution[index] === solution[first]);
+    const number = solution[first];
+    await cell(page, first).click();
+    await digit(page, number).hover();
+    await page.mouse.down();
+    try {
+        const instruction = 'Showing homes for ' + number + '. Tap or sweep the glowing tiles.';
+        await page.getByText(instruction, { exact: true }).waitFor();
+    } finally {
+        await page.mouse.up();
+    }
+    assert.deepEqual(await boardValues(page), board, 'long press activates vision without placing a digit');
+    await cell(page, first).click();
+    assert.equal(await cell(page, first).getAttribute('data-value'), String(number));
+    await cell(page, board.findIndex(Boolean)).hover();
+    await page.mouse.down();
+    try {
+        await cell(page, second).hover();
+        assert.equal(await cell(page, second).getAttribute('data-value'), String(number), 'sweep places a valid digit');
+    } finally {
+        await page.mouse.up();
+    }
+    await page.keyboard.press('Escape');
+
+    const live = await boardValues(page);
+    const garden = Array.from({ length: 9 }, (_, index) => {
+        const row = Math.floor(index / 3) * 3;
+        const col = (index % 3) * 3;
+        return Array.from({ length: 9 }, (_, offset) => (row + Math.floor(offset / 3)) * 9 + col + (offset % 3));
+    }).find((unit) => unit.some((index) => !live[index]));
+    assert.ok(garden);
+    const empty = garden.filter((index) => !live[index]);
+    for (const index of empty.slice(0, -1)) {
+        await cell(page, index).click();
+        await page.keyboard.press(String(solution[index]));
+    }
+    const last = empty.at(-1);
+    await cell(page, last).click();
+    const gardensBefore = Number((await gardens.textContent()).split('/')[0]);
+    const start = performance.now();
+    const beforeBonus = await remaining();
+    assert.ok(beforeBonus > 0 && beforeBonus <= 90);
+    await page.keyboard.press(String(solution[last]));
+    await gardens.filter({ hasText: new RegExp('^' + (gardensBefore + 1) + '/9$') }).waitFor();
+    const afterBonus = await remaining();
+    const elapsedSeconds = Math.ceil((performance.now() - start) / 1000) + 1;
+    assert.ok(afterBonus > beforeBonus, 'garden completion extends the countdown');
+    assert.ok(afterBonus <= beforeBonus + 15 && afterBonus >= beforeBonus + 15 - elapsedSeconds);
+
+    const savedBoard = await boardValues(page);
+    const savedHarmony = await harmony.textContent();
+    assert.ok(Number(savedHarmony) > 0);
+    await page.waitForFunction(
+        ({ values, score }) => {
+            const data = JSON.parse(localStorage.getItem('playroom.sudoku.checkpoint'));
+            return data.score === score && data.cells.every(([value], index) => value === values[index]);
+        },
+        { values: savedBoard, score: Number(savedHarmony) },
+    );
+    await reloadWithTime(2);
+    const finishCalm = page.getByRole('button', { name: 'Finish calmly', exact: true });
+    await finishCalm.waitFor({ timeout: 10000 });
+    assert.equal(await timer.textContent(), '00:00');
+    assert.deepEqual(await boardValues(page), savedBoard);
+    assert.equal(await harmony.textContent(), savedHarmony);
+    assert.ok(await digit(page, 1).isDisabled(), 'expiry blocks placement until calm continuation');
+    await finishCalm.click();
+    await timer.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByTestId('sudoku-mode-toggle-restore').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await boardValues(page), savedBoard, 'calm continuation preserves the puzzle');
+    assert.equal(await harmony.textContent(), savedHarmony);
+    const next = savedBoard.indexOf(0);
+    assert.ok(next >= 0);
+    await cell(page, next).click();
+    await page.keyboard.press(String(solution[next]));
+    assert.equal(await cell(page, next).getAttribute('data-value'), String(solution[next]));
+}
+
 export default async function verify({ page, browser, base, output, errors }) {
     await playPuzzle(page, output, 'sudoku');
     const before = await boardValues(page);
@@ -202,31 +340,29 @@ export default async function verify({ page, browser, base, output, errors }) {
     await chooseLevel(page, 0);
     await page.getByRole('button', { name: 'Start new puzzle', exact: true }).click();
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
-    await page.getByTestId('sudoku-mode-toggle-rush').click();
-    await page.getByTestId('sudoku-rush').waitFor({ timeout: 5000 });
-    assert.equal(await page.getByTestId('sudoku-mode-toggle-rush').getAttribute('aria-pressed'), 'true');
-    await page.getByTestId('sudoku-mode-toggle-restore').click();
-    await page.getByTestId('sudoku-rush').waitFor({ state: 'hidden', timeout: 5000 });
-    await page.evaluate(() => {
-        localStorage.setItem('playroom.sudoku.checkpoint', '{malformed');
+    await verifyRushAndVision(page);
+    await page.addInitScript(() => {
+        const marker = 'sudoku-test-invalid-checkpoint';
+        const kind = sessionStorage.getItem(marker);
+        if (kind === null) return;
+        sessionStorage.removeItem(marker);
+        const key = 'playroom.sudoku.checkpoint';
+        if (kind === 'malformed') {
+            localStorage.setItem(key, '{malformed');
+            return;
+        }
+        const data = JSON.parse(localStorage.getItem(key));
+        data.hints = 1;
+        if (kind === 'obsolete-version') {
+            data.version = 1;
+            delete data.finished;
+        } else {
+            data.obsolete = true;
+        }
+        localStorage.setItem(key, JSON.stringify(data));
     });
-    await page.reload();
-    await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
-    assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
-    assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
-    for (const obsoleteVersion of [true, false]) {
-        await page.evaluate((oldVersion) => {
-            const key = 'playroom.sudoku.checkpoint';
-            const data = JSON.parse(localStorage.getItem(key));
-            data.hints = 1;
-            if (oldVersion) {
-                data.version = 1;
-                delete data.finished;
-            } else {
-                data.obsolete = true;
-            }
-            localStorage.setItem(key, JSON.stringify(data));
-        }, obsoleteVersion);
+    for (const kind of ['malformed', 'obsolete-version', 'unknown-field']) {
+        await page.evaluate((value) => sessionStorage.setItem('sudoku-test-invalid-checkpoint', value), kind);
         await page.reload();
         await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
         assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
@@ -283,7 +419,7 @@ export default async function verify({ page, browser, base, output, errors }) {
             'sudoku-cell-80 ends above sudoku-mode-toggle-restore (board does not overlap the tray top)',
         );
         assert.ok(await mobile.getByTestId('appbar-account').isVisible(), 'appbar-account is visible on mobile');
-        assert.ok(await mobile.getByTestId('appbar-game-menu').isVisible(), 'appbar-game-menu is visible on mobile');
+        await verifyMobileMenu(mobile);
         const notesBox = await mobile.getByRole('button', { name: 'Notes', exact: true }).boundingBox();
         assert.ok(notesBox, 'Notes button has a bounding box');
         assert.ok(notesBox.y >= 0, 'Notes button starts within the viewport');

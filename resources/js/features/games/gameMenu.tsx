@@ -20,7 +20,7 @@ export interface GameMenuContextValue {
     dispatch(id: string): void;
 }
 
-export const GameMenuContext = createContext<GameMenuContextValue | null>(null);
+const GameMenuContext = createContext<GameMenuContextValue | null>(null);
 
 export function GameMenuProvider({ children }: { children: ReactNode }) {
     const [items, setItems] = useState<GameMenuDescriptor[]>([]);
@@ -72,7 +72,7 @@ export function useGameMenuItems(items: GameMenuItem[]): void {
         if (!menu) return;
         const descriptors = items.map(({ id, label, icon, disabled }) => ({ id, label, icon, disabled }));
         menu.register(descriptors, (id) => {
-            items.find((item) => item.id === id)?.onSelect();
+            items.find((item) => item.id === id && !item.disabled)?.onSelect();
         });
     });
 

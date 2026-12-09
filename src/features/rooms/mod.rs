@@ -6,6 +6,7 @@ mod realtime;
 mod rounds;
 mod state;
 mod storage;
+mod stream;
 
 use credential::Credential;
 use laravel::str;

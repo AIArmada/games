@@ -21,22 +21,37 @@ export default async function verify({ page, guests, display, output }) {
     const control = player.getByTestId('pulse-steer-' + lane);
     const admissions = await page.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')));
     const snapshotUrl = new URL('/api/rooms/' + admissions.code, page.url()).href;
-    const observations = [[], []];
     const observers = [page, display];
-    const listeners = observers.map((observer, index) => {
-        const listener = (response) => {
-            if (response.url() === snapshotUrl && response.request().method() === 'GET') {
-                observations[index].push({ at: performance.now(), status: response.status() });
-            }
-        };
-        observer.on('response', listener);
-        return listener;
-    });
+    const sampleFrames = (observer) =>
+        observer.evaluate(
+            () =>
+                new Promise((resolve) => {
+                    const samples = [];
+                    const start = performance.now();
+                    let last = -1;
+                    function sample() {
+                        const tick = Number(
+                            document
+                                .querySelector('[data-testid="pulse-authoritative-frame"]')
+                                ?.getAttribute('data-tick'),
+                        );
+                        if (Number.isInteger(tick) && tick !== last) {
+                            samples.push({ tick, at: performance.now() });
+                            last = tick;
+                        }
+                        if (performance.now() - start >= 1500) resolve(samples);
+                        else requestAnimationFrame(sample);
+                    }
+                    requestAnimationFrame(sample);
+                }),
+        );
     await control.focus();
     const started = performance.now();
     await player.keyboard.down('Space');
     let visibleMs;
+    let observations;
     try {
+        const frames = Promise.all(observers.map(sampleFrames));
         await Promise.all(
             [player, ...observers].map((participant) =>
                 participant.waitForFunction(
@@ -45,14 +60,13 @@ export default async function verify({ page, guests, display, output }) {
             ),
         );
         visibleMs = Math.round(performance.now() - started);
-        await delay(1500);
+        observations = await frames;
     } finally {
         await player.keyboard.up('Space');
-        observers.forEach((observer, index) => observer.off('response', listeners[index]));
     }
     for (const samples of observations) {
-        assert.ok(samples.length >= 2, 'Remote display must receive multiple actual snapshots');
-        assert.ok(samples.every((sample) => sample.status === 200));
+        assert.ok(samples.length >= 15, 'Remote observers must render more than the 4 Hz fallback cadence');
+        assert.ok(samples.every((sample, index) => index === 0 || sample.tick > samples[index - 1].tick));
     }
     const positionMarker = player.getByTestId('pulse-position-1');
     const currentPosition = Number(await positionMarker.getAttribute('data-position'));
@@ -127,7 +141,7 @@ export default async function verify({ page, guests, display, output }) {
     }
     const metrics = {
         firstConfirmedScoreVisibleOnAllMs: visibleMs,
-        remoteSnapshots: observations.map((samples, index) => ({
+        remoteAuthoritativeFrames: observations.map((samples, index) => ({
             role: index === 0 ? 'host' : 'display',
             count: samples.length,
             intervalsMs: samples.slice(1).map((sample, i) => Math.round(sample.at - samples[i].at)),
