@@ -467,12 +467,7 @@ async function multiRoomPlaylists() {
 
 async function observeFrames(base, code, round, observer, signal) {
     const began = performance.now();
-    const response = await openFrames(
-        base,
-        '/' + code + '/rounds/' + round.id + '/frames',
-        observer.auth,
-        signal,
-    );
+    const response = await openFrames(base, '/' + code + '/rounds/' + round.id + '/frames', observer.auth, signal);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream(?:;|$)/);
     assert.match(response.headers.get('cache-control') ?? '', /no-store/);

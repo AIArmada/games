@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import type { GameManifest, GameProps } from '../resources/js/features/games/contracts';
 import { messages, useLocale } from '../resources/js/features/games/localization';
 import CartridgeBoundary from '../resources/js/features/games/CartridgeBoundary';
+import GameMenuButton from '../resources/js/features/games/GameMenuButton';
+import { GameMenuProvider } from '../resources/js/features/games/gameMenu';
 import SkipToContent from '../resources/js/features/games/SkipToContent';
 
 type TrialManifest = Pick<GameManifest, 'id' | 'translations'>;
@@ -20,6 +22,10 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
                     </span>
                     <span className="text-xl font-black">Playroom · {locale === 'ms' ? 'Percubaan' : 'Trial'}</span>
                 </div>
+                <GameMenuButton
+                    locale={locale}
+                    className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20 lg:hidden"
+                />
                 <label className="flex items-center gap-2 text-sm font-semibold">
                     {messages[locale].language}
                     <select
@@ -53,5 +59,9 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
 export function mountTrial(Game: ComponentType<GameProps>, manifest: TrialManifest) {
     const root = document.getElementById('trial');
     if (!root) throw new Error('Trial root is missing');
-    createRoot(root).render(<Trial Game={Game} manifest={manifest} />);
+    createRoot(root).render(
+        <GameMenuProvider>
+            <Trial Game={Game} manifest={manifest} />
+        </GameMenuProvider>,
+    );
 }
