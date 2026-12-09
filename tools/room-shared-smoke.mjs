@@ -719,6 +719,7 @@ await writeFile(join(pulseOutput, 'pulse-network-qualification.json'), JSON.stri
 console.log('Pulse Dash network qualification: ' + JSON.stringify(pulseReport));
 
 if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
+    await delay(61000);
     const began = performance.now();
     const results = await Promise.allSettled([continuousNetworkQualification(4), continuousNetworkQualification(4)]);
     const reports = results.map((result) => {
@@ -741,6 +742,7 @@ if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
     };
     await writeFile(join(pulseOutput, 'pulse-multiroom-qualification.json'), JSON.stringify(report, null, 2) + '\n');
     console.log('Concurrent Pulse Dash rooms: ' + JSON.stringify(report));
+    await delay(61000);
 }
 
 await multiRoomPlaylists();
