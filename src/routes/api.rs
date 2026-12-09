@@ -69,6 +69,4 @@ pub fn routes(route: &mut Router) {
             .post("/rooms/{code}/rounds/{id}/inputs/{sequence}/{value}", rooms::input)
             .middleware(Throttle::per_second(320).bucket("room-input"));
     });
-
-    route.fallback(async || laravel::abort(404));
 }
