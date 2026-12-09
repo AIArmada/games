@@ -47,7 +47,7 @@ pub struct Puzzle {
     solution: [u8; SIZE],
     values: [u8; SIZE],
     notes: [u16; SIZE],
-    history: Vec<Edit>,
+    history: Vec<Vec<Edit>>,
     hints: u32,
 }
 
@@ -190,24 +190,41 @@ impl Puzzle {
         index < SIZE && !self.given(index) && !self.finished()
     }
 
-    fn remember(&mut self, index: usize) {
-        if self.history.len() == MAX_UNDO {
-            self.history.remove(0);
-        }
-        self.history.push(Edit {
+    fn edit(&self, index: usize) -> Edit {
+        Edit {
             index,
             value: self.values[index],
             notes: self.notes[index],
-        });
+        }
+    }
+
+    fn remember(&mut self, edits: Vec<Edit>) {
+        if edits.is_empty() {
+            return;
+        }
+        if self.history.len() == MAX_UNDO {
+            self.history.remove(0);
+        }
+        self.history.push(edits);
     }
 
     pub fn place(&mut self, index: usize, value: u32) -> bool {
         if !self.editable(index) || value > 9 || (self.value(index) == value && self.notes(index) == 0) {
             return false;
         }
-        self.remember(index);
+        let mut edits = vec![self.edit(index)];
         self.values[index] = value as u8;
         self.notes[index] = 0;
+        if value > 0 {
+            let bit = 1u16 << (value - 1);
+            for other in 0..SIZE {
+                if peers(index, other) && self.notes[other] & bit != 0 {
+                    edits.push(self.edit(other));
+                    self.notes[other] &= !bit;
+                }
+            }
+        }
+        self.remember(edits);
         true
     }
 
@@ -215,7 +232,7 @@ impl Puzzle {
         if !self.editable(index) || self.value(index) != 0 || !(1..=9).contains(&value) {
             return false;
         }
-        self.remember(index);
+        self.remember(vec![self.edit(index)]);
         self.notes[index] ^= 1 << (value - 1);
         true
     }
@@ -224,10 +241,13 @@ impl Puzzle {
         if !self.can_undo() {
             return 0;
         }
-        let edit = self.history.pop().expect("checked history");
-        self.values[edit.index] = edit.value;
-        self.notes[edit.index] = edit.notes;
-        edit.index as u32 + 1
+        let transaction = self.history.pop().expect("checked history");
+        let first = transaction.first().expect("nonempty transaction");
+        for edit in &transaction {
+            self.values[edit.index] = edit.value;
+            self.notes[edit.index] = edit.notes;
+        }
+        first.index as u32 + 1
     }
 
     pub fn hint(&mut self, index: usize) -> bool {
@@ -384,6 +404,27 @@ mod tests {
             assert!(!checkpoint.push(value, notes));
             assert!(checkpoint.finish().is_none());
         }
+    }
+
+    #[test]
+    fn placement_prunes_peer_notes_and_one_undo_restores_the_transaction() {
+        let mut puzzle = Puzzle::new(42, 0);
+        let blank = (0..SIZE).find(|index| !puzzle.given(*index)).unwrap();
+        let peer = (0..SIZE)
+            .find(|index| peers(blank, *index) && !puzzle.given(*index))
+            .unwrap();
+        let outside = (0..SIZE)
+            .find(|index| *index != blank && !peers(blank, *index) && !puzzle.given(*index))
+            .unwrap();
+        assert!(puzzle.pencil(peer, 7));
+        assert!(puzzle.pencil(outside, 7));
+        assert!(puzzle.place(blank, 7));
+        assert_eq!(puzzle.notes(peer), 0);
+        assert_eq!(puzzle.notes(outside), 64);
+        assert_eq!(puzzle.undo(), blank as u32 + 1);
+        assert_eq!(puzzle.value(blank), 0);
+        assert_eq!(puzzle.notes(peer), 64);
+        assert_eq!(puzzle.notes(outside), 64);
     }
 
     #[test]
