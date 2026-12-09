@@ -21,6 +21,9 @@ async fn configured_database_is_postgresql_19(_app: Application) -> laravel::Res
         .scalar::<i32>()
         .await?
         .expect("PostgreSQL server version");
-    assert!((190000..200000).contains(&version), "PostgreSQL 19 required, found {version}");
+    assert!(
+        (190000..200000).contains(&version),
+        "PostgreSQL 19 required, found {version}"
+    );
     Ok(())
 }
