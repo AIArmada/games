@@ -26,7 +26,7 @@ jobs:
         runs-on: ubuntu-24.04
         services:
             postgres:
-                image: postgres:18-alpine
+                image: postgres:19.0-bookworm
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -57,6 +57,12 @@ jobs:
             - uses: dtolnay/rust-toolchain@stable
               with:
                   components: rustfmt, clippy
+
+            - name: Verify PostgreSQL 19 and Redis 8 service baseline
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
 
             - name: Prepare temporary party-only verification cartridge
               run: node tools/create-party-verification-fixture.mjs
@@ -296,7 +302,9 @@ jobs:
                   targets: wasm32-unknown-unknown
 
             - name: Verify agent documentation entrypoints and commands
-              run: npm run docs:check
+              run: |
+                  npm run docs:check
+                  node --test tools/service-versions.test.mjs
 
             - name: Verify cartridge import ownership
               run: npm run games:boundaries
@@ -352,7 +360,7 @@ jobs:
         runs-on: ubuntu-24.04
         services:
             postgres:
-                image: postgres:18-alpine
+                image: postgres:19.0-bookworm
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -387,6 +395,12 @@ jobs:
             - uses: Swatinem/rust-cache@v2
               with:
                   shared-key: release
+            - name: Verify PostgreSQL 19 and Redis 8 service baseline
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+
             - name: Build locked release
               run: |
                   npm ci

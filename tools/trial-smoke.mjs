@@ -37,7 +37,7 @@ try {
     await verify({ page, output });
     const notices = await page.locator('#third-party-notices pre').textContent();
     assert.ok(notices);
-    const packages = ['react', 'react-dom', 'scheduler', 'tailwindcss'];
+    const packages = ['react', 'react-dom', 'scheduler', 'tailwindcss', '@ui-sdk/core', '@ui-sdk/react'];
     if (manifest.modes.solo.renderer === 'three') packages.push('three');
     for (const name of packages) {
         assert.ok(notices.includes(name + '@'), 'Missing notice for ' + name);

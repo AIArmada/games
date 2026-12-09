@@ -2,7 +2,7 @@
 
 During development, no backward compatibility, legacy paths, leftovers or backfills are permitted unless the owner explicitly revokes this rule. Update the canonical cartridge and all affected tests/callers directly; reject incompatible local or serialized state rather than migrating it. Remove replaced code and obsolete assets. Preserve supported gameplay, device capabilities and regression tests that enforce rejection.
 
-Each game owns its manifest, rules, presentation, translations, tests and assets under games/<slug>. Manifest IDs are stable, neutral and equal to their directory. Build-time catalog discovery validates IDs and supported modes. Clients lazy-load only the selected game; no global engine bundle. Add runtime adapters only for actual consumers.
+Read [the platform capability map](../../docs/games/platform-capabilities.md) and record capability selection before designing the game. Reuse the current shared platform rather than duplicating it. Each game owns its manifest, rules, presentation, translations, tests and assets under games/<slug>. Manifest IDs are stable, neutral and equal to their directory. Build-time catalog discovery validates IDs and supported modes. Clients lazy-load only the selected game; no global engine bundle. Add runtime adapters only for actual consumers.
 
 Use pure portable Rust rules when useful, with explicit time/seed/state/action inputs and testable outcomes. Rendering, timing and input acquisition are separate from scoring. Browser solo scores are local/untrusted; never use them as competitive records. Multiplayer validates inputs and scores on its server authority.
 

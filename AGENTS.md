@@ -1,10 +1,10 @@
 # Game platform — agent entrypoint
 
-Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). Assigned game developers should follow [game developer quick start](docs/games/quick-start.md) and [submission checklist](docs/games/submission.md). Then read the relevant rules and domain documentation. GitHub, not a conversation, is the source of truth. The handover is an observed checkpoint, never a substitute for checking the live branch, PR, and CI. The platform lead updates it before ending a substantial shared-platform session; game agents record exact evidence and blockers in their own PR and game-specific guide, leaving global tracking to the lead. Never mark a feature complete merely because code was committed.
+Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md) and [docs/ROADMAP.md](docs/ROADMAP.md). Assigned game developers must read the [platform capability map](docs/games/platform-capabilities.md) before choosing a game design, and should follow [game developer quick start](docs/games/quick-start.md) and [submission checklist](docs/games/submission.md). Then read the relevant rules and domain documentation. GitHub, not a conversation, is the source of truth. The handover is an observed checkpoint, never a substitute for checking the live branch, PR, and CI. The platform lead updates it before ending a substantial shared-platform session; game agents record exact evidence and blockers in their own PR and game-specific guide, leaving global tracking to the lead. Never mark a feature complete merely because code was committed.
 
 # Laravel for Rust Application
 
-This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
+This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend. UI SDK (`@ui-sdk/core` and `@ui-sdk/react`) is the shared interactive UI foundation. Before using UI SDK, follow the `.agents/skills/ui-sdk/SKILL.md` skill and read `node_modules/@ui-sdk/react/docs/llms.txt` plus the relevant installed component pages. Use public component subpath imports, not a parallel component library or hand-written modal/selection behaviors. Keep native game renderers and domain-specific gameplay controls. Do not expose agent actions, WebMCP, or room credentials without separate authorization and safety review.
 
 ## Official framework references
 
@@ -19,7 +19,7 @@ Read the [Laravel Rust overview](https://laravel.com/rust), [installation guide]
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
 - Add domain events, listeners and seeders only when an actual feature requires them; no scaffold examples.
-- `database/migrations/` — Canonical forward-only PostgreSQL migrations. Use native UUIDv7 model identifiers, matching foreign keys and JSONB for flexible JSON data. While greenfield, edit the original migrations directly; no alteration migrations, backfill, compatibility aliases or legacy paths for pre-release schema changes.
+- `database/migrations/` — Canonical forward-only PostgreSQL 19 migrations. Use native UUIDv7 model identifiers, matching foreign keys and JSONB for flexible JSON data. While greenfield, edit the original migrations directly; no alteration migrations, backfill, compatibility aliases or legacy paths for pre-release schema changes.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
@@ -55,6 +55,8 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
 
 ## Game-specific skills
+
+Before implementing a cartridge, record a capability selection in the design brief and PR: platform features used, why, relevant public contracts/reference games, excluded features and any shared gap. Read the capability map, inspect current main and manifests, and use installed framework docs. Consider every supported mode and input/device class, persistence, synchronization, accessibility, offline play, internationalization, performance and release gates. Use only relevant capabilities; don't force every service into every game. Missing shared functionality requires a coordinated platform change, not a private game-level service.
 
 Read `create-game` and choose the applicable `design-game`, `develop-2d-game`, `develop-3d-game`, `develop-multiplayer-game`, `create-game-assets`, `test-game`, `optimize-game` and `review-game` skills under `.agents/skills/`. `resume-project` handles resumption. These are repository instructions, not installed external tools. Start from actual reference cartridges and the quick start; do not change shared contracts without coordination.
 

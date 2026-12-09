@@ -29,9 +29,6 @@ import { defaultSanctuary, loadSanctuary, recordCompletion } from './stats';
 import type { Sanctuary } from './stats';
 
 const en = {
-    eyebrow: 'THE CRYSTAL COLLECTION',
-    title: 'A puzzle worth getting lost in.',
-    subtitle: 'Wake the Night Garden. Every deduction lights a lantern until the whole garden blooms at dawn.',
     difficulty: 'Puzzle level',
     calm: 'Calm · gentle patterns',
     flow: 'Flow · pattern hunter',
@@ -87,7 +84,6 @@ const en = {
     timerAlways: 'Always',
     reduceMotion: 'Reduce motion',
     sound: 'Sound',
-    level: 'Level',
     hintsUsed: 'Hints used',
     rows: 'Rows',
     columns: 'Columns',
@@ -159,9 +155,6 @@ const en = {
 } as const;
 
 const ms: { [K in keyof typeof en]: string } = {
-    eyebrow: 'KOLEKSI KRISTAL',
-    title: 'Teka-teki yang memukau.',
-    subtitle: 'Kejutkan Taman Malam. Setiap deduksi menyalakan tanglung hingga seluruh taman mekar pada subuh.',
     difficulty: 'Tahap teka-teki',
     calm: 'Tenang · corak lembut',
     flow: 'Lancar · pemburu corak',
@@ -217,7 +210,6 @@ const ms: { [K in keyof typeof en]: string } = {
     timerAlways: 'Sentiasa',
     reduceMotion: 'Kurangkan gerakan',
     sound: 'Bunyi',
-    level: 'Tahap',
     hintsUsed: 'Petunjuk digunakan',
     rows: 'Baris',
     columns: 'Lajur',
@@ -1254,42 +1246,10 @@ export default function Game({ locale }: GameProps) {
         >
             <style>{SCENE_CSS}</style>
             <div className="px-2 pt-2 sm:px-0 sm:pt-0">
-                <div className="hidden items-start justify-between gap-4 sm:flex">
-                    <div className="max-w-xl">
-                        <p className="text-xs font-black tracking-[0.22em] text-amber-200/80">{copy.eyebrow}</p>
-                        <h2 className="mt-2 text-3xl font-black tracking-tight text-teal-50 sm:text-4xl">
-                            {copy.title}
-                        </h2>
-                        <p className="mt-2 text-sm leading-relaxed text-teal-100/70">{copy.subtitle}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-teal-50">
-                            {copy.level}: {difficultyLabel}
-                        </span>
-                        <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-teal-50">
-                            {mode === 'rush' ? copy.rushMode : copy.restoreMode}
-                        </span>
-                        <button
-                            type="button"
-                            aria-label={copy.settings}
-                            onClick={() => setSettingsOpen(true)}
-                            className="hidden size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 lg:grid"
-                        >
-                            ⚙
-                        </button>
-                        <button
-                            type="button"
-                            aria-label={copy.pause}
-                            disabled={!running}
-                            onClick={() => setPaused(true)}
-                            className="hidden size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-sm font-black shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 lg:grid"
-                        >
-                            ❚❚
-                        </button>
-                    </div>
-                </div>
-
                 <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
+                    <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold">
+                        {difficultyLabel}
+                    </span>
                     <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
                         <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
                             {copy.restored}
@@ -1365,6 +1325,14 @@ export default function Game({ locale }: GameProps) {
                             />
                         </span>
                     </div>
+                    <button
+                        type="button"
+                        aria-label={copy.settings}
+                        onClick={() => setSettingsOpen(true)}
+                        className="hidden size-9 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 lg:grid"
+                    >
+                        ⚙
+                    </button>
                 </div>
 
                 <div className="mt-1.5 hidden items-center gap-2 sm:flex" aria-label={copy.bloom}>
@@ -1416,7 +1384,10 @@ export default function Game({ locale }: GameProps) {
             </div>
 
             <div
-                className="mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm"
+                className={
+                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm' +
+                    (coach ? ' sm:hidden' : '')
+                }
                 role="status"
                 aria-live="polite"
             >
@@ -1444,11 +1415,13 @@ export default function Game({ locale }: GameProps) {
                         </button>
                     </span>
                 ) : (
-                    <span className="line-clamp-1 sm:line-clamp-none">{notice || ' '}</span>
+                    <span className={'line-clamp-1 sm:line-clamp-none' + (coach ? ' sm:hidden' : '')}>
+                        {notice || ' '}
+                    </span>
                 )}
             </div>
 
-            <div className="mt-2 grid min-h-0 flex-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="mt-2 grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <div
                     className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem]"
                     style={{ background: skyBackground }}
@@ -1485,7 +1458,7 @@ export default function Game({ locale }: GameProps) {
                                 }}
                             />
                         ))}
-                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:justify-center sm:px-5 sm:pt-4">
+                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 lg:justify-center">
                         <div
                             className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-end justify-center gap-2 sm:gap-3"
                             aria-label={copy.gardens}
@@ -1502,7 +1475,7 @@ export default function Game({ locale }: GameProps) {
                             ))}
                         </div>
                         <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[600px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] sm:mt-2 sm:rounded-3xl sm:p-2"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] sm:mt-2 sm:rounded-3xl sm:p-2"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
@@ -1796,7 +1769,7 @@ export default function Game({ locale }: GameProps) {
                     )}
                 </div>
 
-                <div className="grid gap-3 lg:sticky lg:top-4">
+                <div className="grid min-h-0 gap-3 lg:overflow-y-auto lg:pr-1">
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +
