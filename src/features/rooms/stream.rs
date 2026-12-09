@@ -4,6 +4,7 @@ use laravel::http::Json;
 use laravel::http::sse::EventStream;
 use laravel::redis;
 use laravel::stream;
+
 use super::{credential::Credential, limits::Action, now_ms, state::Snapshot, storage};
 
 const FRAME_PERIOD: Duration = Duration::from_millis(50);
@@ -72,8 +73,8 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
         return Err(laravel::abort(404));
     }
     Action::Read.enforce(&initial.channel).await?;
-    reserve(&initial.channel).await?;
     let now = Instant::now();
+    reserve(&initial.channel).await?;
     let frames = Frames {
         key,
         id,

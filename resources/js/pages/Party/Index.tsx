@@ -48,6 +48,7 @@ export default function Index({
     const invalidateRef = useRef<(() => void) | null>(null);
     const refreshDelay = useRef(500);
     const frameAt = useRef(-Infinity);
+    const frameGeneration = useRef(0);
     useEffect(() => {
         refreshDelay.current = snapshotRefreshDelay(room, games);
     }, [room, games]);
@@ -225,8 +226,10 @@ export default function Index({
     useEffect(() => {
         if (!credentials || !frameRound) return;
         const current = generation.current;
+        const stream = ++frameGeneration.current;
         const controller = new AbortController();
-        const active = () => current === generation.current && !controller.signal.aborted;
+        const active = () =>
+            current === generation.current && stream === frameGeneration.current && !controller.signal.aborted;
         function stop() {
             controller.abort();
         }
@@ -242,11 +245,12 @@ export default function Index({
             setRoom((previous) => newestSnapshot(previous, next));
             setSnapshotUnavailable(false);
         }).finally(() => {
-            if (current !== generation.current) return;
+            if (current !== generation.current || stream !== frameGeneration.current) return;
             frameAt.current = -Infinity;
             invalidateRef.current?.();
         });
         return () => {
+            frameGeneration.current++;
             stop();
             frameAt.current = -Infinity;
             document.removeEventListener('visibilitychange', visibility);
