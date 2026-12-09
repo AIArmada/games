@@ -31,10 +31,13 @@ export function createContinuousInput({ neutral, now, schedule, cancel, canSend,
             return;
         }
         if (wanted === neutral && lastSent === neutral) return;
-        timer = schedule(() => {
-            timer = undefined;
-            void submit();
-        }, Math.max(0, lastStartedAt + 50 - now(), blockedUntil - now()));
+        timer = schedule(
+            () => {
+                timer = undefined;
+                void submit();
+            },
+            Math.max(0, lastStartedAt + 50 - now(), blockedUntil - now()),
+        );
     }
 
     function reject(delay: number) {
