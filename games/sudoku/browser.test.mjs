@@ -315,26 +315,28 @@ export default async function verify({ page, browser, base, output, errors }) {
     await page.getByRole('button', { name: 'Start new puzzle', exact: true }).click();
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
     await verifyRushAndVision(page);
-    await page.evaluate(() => {
-        localStorage.setItem('playroom.sudoku.checkpoint', '{malformed');
+    await page.addInitScript(() => {
+        const marker = 'sudoku-test-invalid-checkpoint';
+        const kind = sessionStorage.getItem(marker);
+        if (kind === null) return;
+        sessionStorage.removeItem(marker);
+        const key = 'playroom.sudoku.checkpoint';
+        if (kind === 'malformed') {
+            localStorage.setItem(key, '{malformed');
+            return;
+        }
+        const data = JSON.parse(localStorage.getItem(key));
+        data.hints = 1;
+        if (kind === 'obsolete-version') {
+            data.version = 1;
+            delete data.finished;
+        } else {
+            data.obsolete = true;
+        }
+        localStorage.setItem(key, JSON.stringify(data));
     });
-    await page.reload();
-    await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
-    assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
-    assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
-    for (const obsoleteVersion of [true, false]) {
-        await page.evaluate((oldVersion) => {
-            const key = 'playroom.sudoku.checkpoint';
-            const data = JSON.parse(localStorage.getItem(key));
-            data.hints = 1;
-            if (oldVersion) {
-                data.version = 1;
-                delete data.finished;
-            } else {
-                data.obsolete = true;
-            }
-            localStorage.setItem(key, JSON.stringify(data));
-        }, obsoleteVersion);
+    for (const kind of ['malformed', 'obsolete-version', 'unknown-field']) {
+        await page.evaluate((value) => sessionStorage.setItem('sudoku-test-invalid-checkpoint', value), kind);
         await page.reload();
         await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
         assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
