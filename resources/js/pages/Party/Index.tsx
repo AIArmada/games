@@ -17,7 +17,7 @@ import type { Admission, Credentials, InputResult, Snapshot } from '../../featur
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
-import { snapshotRefreshDelay } from '../../features/rooms/snapshot-refresh';
+import { snapshotRefreshDelay, snapshotWaitMs } from '../../features/rooms/snapshot-refresh';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
@@ -107,6 +107,7 @@ export default function Index({
         let timer: number | undefined;
         let failures = 0;
         let blockedUntil = 0;
+        let lastStartedAt = -Infinity;
 
         function active() {
             return !controller.signal.aborted && current === generation.current;
@@ -127,7 +128,7 @@ export default function Index({
             if (!active()) return;
             pending = true;
             if (running || timer !== undefined) return;
-            schedule(Math.max(refreshDelay.current, blockedUntil - performance.now()));
+            schedule(snapshotWaitMs(refreshDelay.current, lastStartedAt, performance.now(), blockedUntil));
         }
 
         async function refresh() {
@@ -141,6 +142,7 @@ export default function Index({
                 failures = 0;
             }
             running = true;
+            lastStartedAt = performance.now();
             pending = false;
             try {
                 const next = await roomRequest<Snapshot>(

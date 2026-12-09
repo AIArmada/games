@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createContinuousInput } from '../resources/js/features/rooms/continuous-input.ts';
+
+function harness() {
+    let clock = 0;
+    let nextTimer = 0;
+    let online = true;
+    const timers = new Map();
+    const requests = [];
+    const input = createContinuousInput({
+        neutral: 3,
+        now: () => clock,
+        schedule: (callback, delay) => {
+            const id = ++nextTimer;
+            timers.set(id, { callback, at: clock + delay });
+            return id;
+        },
+        cancel: (id) => timers.delete(id),
+        canSend: () => online,
+        send: (value) =>
+            new Promise((resolve) => {
+                requests.push({ value, at: clock, resolve });
+            }),
+    });
+    function advance(to) {
+        assert.ok(to >= clock);
+        while (timers.size) {
+            const [id, timer] = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+            if (timer.at > to) break;
+            clock = timer.at;
+            timers.delete(id);
+            timer.callback();
+        }
+        clock = to;
+    }
+    async function accept(index, result = { accepted: true }) {
+        requests[index].resolve(result);
+        await Promise.resolve();
+        advance(clock);
+    }
+    return {
+        input,
+        requests,
+        timers,
+        advance,
+        accept,
+        offline: () => {
+            online = false;
+            input.release();
+        },
+    };
+}
+
+await test('slow acknowledgements wake the latest intent without catch-up or extra timer delay', async () => {
+    const h = harness();
+    h.input.press(1);
+    h.advance(0);
+    h.input.press(0);
+    h.input.press(2);
+    h.advance(137);
+    assert.equal(h.requests.length, 1);
+    await h.accept(0);
+    assert.deepEqual(
+        h.requests.map(({ value, at }) => [value, at]),
+        [
+            [1, 0],
+            [2, 137],
+        ],
+    );
+    h.input.release(0);
+    h.advance(140);
+    await h.accept(1);
+    h.advance(186);
+    assert.equal(h.requests.length, 2);
+    h.advance(187);
+    assert.equal(h.requests[2].value, 2);
+    h.input.release(2);
+    h.advance(290);
+    await h.accept(2);
+    assert.equal(h.requests[3].value, 3);
+    assert.equal(h.requests[3].at, 290);
+    await h.accept(3);
+    h.advance(1000);
+    assert.equal(h.requests.length, 4);
+    assert.equal(h.timers.size, 0);
+});
+
+await test('rejected held input is discarded and only a fresh press after cooldown resumes', async () => {
+    const h = harness();
+    h.input.press(0);
+    h.advance(0);
+    await h.accept(0, { accepted: false, retryAfterMs: 1500 });
+    h.advance(1000);
+    h.input.press(2);
+    h.advance(1500);
+    assert.equal(h.requests.length, 1);
+    h.input.press(2);
+    h.advance(1500);
+    assert.equal(h.requests[1].value, 2);
+    h.offline();
+    h.advance(1600);
+    await h.accept(1);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.timers.size, 0);
+    h.input.press(1);
+    h.advance(2000);
+    assert.equal(h.requests.length, 2);
+});
+
+await test('disposal cancels scheduled commands and late completions cannot restart them', async () => {
+    const h = harness();
+    h.input.press(1);
+    h.advance(0);
+    h.input.dispose();
+    await h.accept(0);
+    h.advance(1000);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.timers.size, 0);
+    const other = harness();
+    other.input.press(1);
+    other.input.dispose();
+    other.advance(1000);
+    assert.equal(other.requests.length, 0);
+});

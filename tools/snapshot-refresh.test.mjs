@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { snapshotRefreshDelay } from '../resources/js/features/rooms/snapshot-refresh.ts';
+import { snapshotRefreshDelay, snapshotWaitMs } from '../resources/js/features/rooms/snapshot-refresh.ts';
 
 const games = [
     { id: 'pulse-dash', modes: { party: { timing: 'realtime' } } },
@@ -20,4 +20,14 @@ await test('only current realtime party rounds use the bounded faster invalidati
     for (const game of ['circuit-relay', 'brain-battle', 'unknown']) {
         assert.equal(snapshotRefreshDelay({ ...snapshot, round: { ...snapshot.round, game } }, games), 500);
     }
+});
+
+await test('realtime refresh budgets count elapsed request time without bypassing backpressure', () => {
+    assert.equal(snapshotWaitMs(250, 1000, 1050, 0), 200);
+    assert.equal(snapshotWaitMs(250, 1000, 1230, 0), 20);
+    assert.equal(snapshotWaitMs(250, 1000, 1300, 0), 0);
+    assert.equal(snapshotWaitMs(250, 1000, 1300, 1800), 500);
+    assert.equal(snapshotWaitMs(250, -Infinity, 1300, 0), 0);
+    assert.equal(snapshotWaitMs(500, 1000, 1300, 0), 500);
+    assert.equal(snapshotWaitMs(500, 1000, 1300, 2300), 1000);
 });
