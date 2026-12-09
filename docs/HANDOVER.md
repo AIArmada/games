@@ -1,6 +1,6 @@
-# Current handover — December 5, 2026
+# Current handover — December 10, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `3657a3115309a2a3edfb15f04d85373f2e3ce7a8`. #69–#71 and #74 merged after full PR-head CI. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `c8101a23415d93ea72f291c4d40d0401fd196f45`. #98 and #95 merged with exact verified trees. #99 synchronized and pending combined CI. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
 
 ## Start here
 
@@ -119,3 +119,7 @@ Stream security follow-up: per-admission cross-process duplicate denial and wron
 Added native Redis reservation-cap regression at #95: duplicate denial, independent next round, 64 slots, overflow denial, aged-slot recovery, TTL bound and cleanup. Verification pending on the latest head.
 
 #95 original framework CI 48351600150 passed native/frontend/release, Redis capacity test, cross-process duplicate denial/live revocation and actual Pulse Dash authoritative frame delivery: host 31/display 30 samples in 1500ms, predominantly 49–51ms intervals, 268ms first confirmed score visibility, 37 render frames/26 positions, one held attempt after injected 429. This is historical evidence on v0.2.0. Synchronized to the v0.3.0 cutover head a22d81ca; fresh exact-head CI required. No production capacity/WAN or input-fairness certification.
+
+## Current integration and GP-01d continuation
+
+Owner authorized integration. #98 (Laravel Rust 0.3.0) merged `d025eae8`, CI 48361839894; #95 retargeted to main and merged `c8101a23`, CI 48361847693. Both resulting main trees exactly equal their tested head trees; installed framework upgrade guide hash c6adf879ea442b8c979e9e043a6cd0527da43dde and native route:list verified on both. #95 actual browser host/display samples 31/30 in 1.5 s, first confirmed score visible across devices 229 ms, 37 sampled render frames/24 positions, one held attempt after injected 429. #99 previously green CI 48364102644 on v0.2.0; synchronized `77125e1f`, zero overlapping paths and all 331 entries verified; combined CI 48369418549 required before merge. No production deployment. Next GP-01d increment: fixed 400 ms Pulse Dash v0.5.0 steering lease, chosen from measured 307.17 ms p95 RTT plus scheduling margin. Native deterministic 350 ms renewal and expiry regression, same bound in actual two-process network harness. No compatibility state reader, no client score or time authority; room drain before deployment. WAN fairness and real physical devices remain open; #58/#61/#62 and staging #24 dependencies unchanged.

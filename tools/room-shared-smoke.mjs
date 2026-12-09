@@ -478,6 +478,8 @@ async function continuousNetworkQualification() {
         }
         const started = await request(peer, path + '/rounds/pulse-dash', 'POST', host.auth);
         assert.equal(started.round.data.tick_ms, 50);
+        assert.equal(started.round.data.lease_ticks, 8);
+        const leaseTicks = started.round.data.lease_ticks;
         const offset = started.round.data.offset;
         const start = performance.now() + Math.max(0, started.round.starts_at - started.server_now_ms) + 150;
         const ticks = 120;
@@ -544,7 +546,7 @@ async function continuousNetworkQualification() {
             const score = final.round.scores.find((entry) => entry.id === guest.room.own_id);
             assert.equal(score.sequence, report.latest.sequence);
             assert.ok(score.score >= report.latest.score && score.score <= final.round.data.ticks);
-            assert.ok(score.score - report.latest.score <= 6, 'Expired steering lease cannot keep scoring');
+            assert.ok(score.score - report.latest.score <= leaseTicks, 'Expired steering lease cannot keep scoring');
             const personal = await request(primary, path, 'GET', guest.auth);
             assert.deepEqual(personal.round.scores, final.round.scores);
             await request(
@@ -573,6 +575,7 @@ async function continuousNetworkQualification() {
             workload: 'Four simultaneous Pulse Dash players following the same lane schedule, two hosted app processes',
             offeredHz: 20,
             syntheticDelay: true,
+            leaseMs: leaseTicks * started.round.data.tick_ms,
             leaseExpiryVerified: true,
             finalConvergenceVerified: true,
             profiles: measurements,
