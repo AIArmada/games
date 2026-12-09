@@ -22,12 +22,12 @@ redis.call('PEXPIRE', KEYS[1], ARGV[3])
 return 1
 "#;
 
-async fn reserve(channel: &str) -> laravel::Result<()> {
+async fn reserve(channel: &str, round: &str) -> laravel::Result<()> {
     let key = format!("{}:party:frame-reservations", storage::namespace());
     let accepted: i64 = redis::default_connection()?
         .eval(RESERVE)
         .key(key)
-        .arg(channel)
+        .arg(format!("{channel}:{round}"))
         .arg(MAX_STREAMS)
         .arg(RESERVATION_MS)
         .await?;
@@ -74,7 +74,7 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
     }
     Action::Read.enforce(&initial.channel).await?;
     let now = Instant::now();
-    reserve(&initial.channel).await?;
+    reserve(&initial.channel, &id).await?;
     let frames = Frames {
         key,
         id,

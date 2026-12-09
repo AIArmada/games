@@ -275,7 +275,7 @@ try {
         assert.equal(decoded[0].round.id, rapid.round.id);
         assert.deepEqual(decoded[0].pending, []);
         const duplicate = await openFrames(peer, framePath, guests[0].auth);
-        assert.equal(duplicate.status, 429, 'One reservation per admission across processes');
+        assert.equal(duplicate.status, 429, 'One reservation per admission and round across processes');
         await duplicate.arrayBuffer();
         await request(peer, path + '/admission', 'DELETE', guests[0].auth);
         const revokedAt = Date.now();

@@ -219,6 +219,7 @@ export default function Index({
     const frameRound =
         room?.role !== 'pending' &&
         room?.round &&
+        room.server_now_ms < room.round.ends_at &&
         games.some((game) => game.id === room.round?.game && game.modes.party?.timing === 'realtime')
             ? room.round.id
             : null;
