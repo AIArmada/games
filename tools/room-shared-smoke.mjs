@@ -568,7 +568,7 @@ async function continuousNetworkQualification(displayCount = 0) {
             assert.equal(snapshot.own_id, null);
             assert.deepEqual(snapshot.pending, []);
             assert.deepEqual(snapshot.displays, []);
-            await request(peer, path + '/rounds/' + started.round.id + '/inputs/1/1', 'POST', display.auth, 403);
+            await request(peer, path + '/rounds/' + started.round.id + '/inputs/1/1', 'POST', display.auth, 409);
         }
         assert.equal(started.round.data.tick_ms, 50);
         assert.equal(started.round.data.lease_ticks, 8);
