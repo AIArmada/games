@@ -491,7 +491,11 @@ async function observeFrames(base, code, round, observer, signal) {
         assert.ok(Number.isSafeInteger(snapshot.server_now_ms));
         const tick = snapshot.round.data.tick;
         assert.ok(Number.isSafeInteger(tick) && tick >= 0 && tick <= snapshot.round.data.ticks);
-        if (observer.role !== 'host') assert.deepEqual(snapshot.pending, []);
+        if (observer.role !== 'host') {
+            assert.deepEqual(snapshot.pending, []);
+            assert.deepEqual(snapshot.displays, []);
+        }
+        if (observer.role === 'display') assert.equal(snapshot.own_id, null);
         if (last) {
             assert.ok(snapshot.revision >= last.revision);
             assert.ok(snapshot.server_now_ms >= last.server_now_ms);
@@ -534,7 +538,7 @@ async function observeFrames(base, code, round, observer, signal) {
     }
 }
 
-async function continuousNetworkQualification() {
+async function continuousNetworkQualification(displayCount = 0) {
     const host = await request(primary, '', 'POST');
     const path = '/' + host.code;
     const profiles = [0, 40, 80, 150];
@@ -548,7 +552,24 @@ async function continuousNetworkQualification() {
             await request(base, path + '/members/' + guest.room.own_id + '/approval', 'POST', host.auth);
             guests.push({ ...guest, delayMs });
         }
+        const displays = [];
+        for (let index = 0; index < displayCount; index++) {
+            const base = index % 2 ? peer : primary;
+            const display = await request(base, path + '/displays', 'POST');
+            await request(base, path + '/members/' + display.room.own_id + '/approval', 'POST', host.auth);
+            displays.push(display);
+        }
         const started = await request(peer, path + '/rounds/pulse-dash', 'POST', host.auth);
+        assert.equal(started.players.length, profiles.length);
+        assert.equal(started.displays.length, displayCount);
+        for (const display of displays) {
+            const snapshot = await request(primary, path, 'GET', display.auth);
+            assert.equal(snapshot.role, 'display');
+            assert.equal(snapshot.own_id, null);
+            assert.deepEqual(snapshot.pending, []);
+            assert.deepEqual(snapshot.displays, []);
+            await request(peer, path + '/rounds/' + started.round.id + '/inputs/1/1', 'POST', display.auth, 403);
+        }
         assert.equal(started.round.data.tick_ms, 50);
         assert.equal(started.round.data.lease_ticks, 8);
         const leaseTicks = started.round.data.lease_ticks;
@@ -558,6 +579,7 @@ async function continuousNetworkQualification() {
         const observers = [
             { auth: host.auth, role: 'host' },
             ...guests.map((guest) => ({ auth: guest.auth, role: 'player' })),
+            ...displays.map((display) => ({ auth: display.auth, role: 'display' })),
         ];
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
         streams = Promise.allSettled(
@@ -657,10 +679,9 @@ async function continuousNetworkQualification() {
                 finalSequence: score.sequence,
             });
         }
-        const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
-        await mkdir(output, { recursive: true });
-        const report = {
+        return {
             workload: 'Four simultaneous Pulse Dash players following the same lane schedule, two hosted app processes',
+            displays: displayCount,
             offeredHz: 20,
             syntheticDelay: true,
             leaseMs: leaseTicks * started.round.data.tick_ms,
@@ -669,8 +690,6 @@ async function continuousNetworkQualification() {
             profiles: measurements,
             concurrentFrameStreams: frameMeasurements,
         };
-        await writeFile(join(output, 'pulse-network-qualification.json'), JSON.stringify(report, null, 2) + '\n');
-        console.log('Pulse Dash network qualification: ' + JSON.stringify(report));
     } finally {
         controller.abort();
         await streams;
@@ -678,6 +697,30 @@ async function continuousNetworkQualification() {
     }
 }
 
-await continuousNetworkQualification();
+const pulseOutput = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+await mkdir(pulseOutput, { recursive: true });
+const pulseReport = await continuousNetworkQualification();
+await writeFile(join(pulseOutput, 'pulse-network-qualification.json'), JSON.stringify(pulseReport, null, 2) + '\n');
+console.log('Pulse Dash network qualification: ' + JSON.stringify(pulseReport));
+
+if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
+    const began = performance.now();
+    const results = await Promise.allSettled([continuousNetworkQualification(4), continuousNetworkQualification(4)]);
+    const reports = results.map((result) => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+    });
+    const observers = reports.flatMap((report) => report.concurrentFrameStreams);
+    assert.equal(observers.length, 18);
+    assert.equal(observers.filter((observer) => observer.role === 'display').length, 8);
+    const report = {
+        profile: 'sustained',
+        rooms: reports,
+        observers: observers.length,
+        elapsedMs: Math.round(performance.now() - began),
+    };
+    await writeFile(join(pulseOutput, 'pulse-multiroom-qualification.json'), JSON.stringify(report, null, 2) + '\n');
+    console.log('Concurrent Pulse Dash rooms: ' + JSON.stringify(report));
+}
 
 await multiRoomPlaylists();
