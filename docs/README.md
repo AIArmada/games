@@ -28,6 +28,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Realtime implementation](engineering/realtime.md) | Native Reverb, authorization, revocation and CI |
 | [Room hardening](engineering/room-hardening.md) | Shared Redis and admission security |
 | [Laravel Rust framework references](engineering/laravel-rust.md) | Official guides, version-matched documentation and framework skills |
+| [UI SDK foundation](engineering/ui-sdk.md) | Shared headless React interaction behavior, version-matched skill and adoption gates |
 | [Agent workflow](engineering/agents.md) | Parallel work, task ownership, correction loop and handoff |
 
 Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework and project-specific skills are under [.agents/skills](../.agents/skills). Assigned game agents follow the quick start and record evidence in their own PR; platform lead maintains shared trackers. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.

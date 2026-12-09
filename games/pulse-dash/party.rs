@@ -5,7 +5,7 @@ use super::{RoundView, Score, valid_roster};
 const COUNTDOWN_MS: i64 = 3_000;
 const TICK_MS: i64 = 50;
 const TICKS: u32 = 240;
-const LEASE_TICKS: u32 = 6;
+const LEASE_TICKS: u32 = 8;
 const MAX_SEQUENCE: u32 = 1_000;
 const NEUTRAL: u32 = 3;
 pub const TOTAL_DURATION_MS: i64 = COUNTDOWN_MS + TICK_MS * TICKS as i64;
@@ -194,6 +194,7 @@ impl PartyRound {
             data: serde_json::json!({
                 "tick": tick,
                 "tick_ms": TICK_MS,
+                "lease_ticks": LEASE_TICKS,
                 "ticks": TICKS,
                 "offset": self.offset,
                 "players": players.iter().map(|p| serde_json::json!({
@@ -224,22 +225,39 @@ mod tests {
         assert!(round.input("round", "a", 1, 1, 4_000));
         let stored = serde_json::to_value(&round).unwrap();
         assert_eq!(round.view("pulse-dash", 4_150, None).scores[0].score, 3);
-        assert_eq!(round.view("pulse-dash", 4_150, None).next_refresh_at, Some(4_300));
-        assert_eq!(round.view("pulse-dash", 4_300, None).next_refresh_at, Some(16_000));
-        assert_eq!(round.view("pulse-dash", 4_300, None).scores[0].score, 6);
-        assert_eq!(round.view("pulse-dash", 9_000, None).scores[0].score, 6);
+        assert_eq!(round.view("pulse-dash", 4_150, None).next_refresh_at, Some(4_400));
+        assert_eq!(round.view("pulse-dash", 4_400, None).next_refresh_at, Some(16_000));
+        assert_eq!(round.view("pulse-dash", 4_400, None).scores[0].score, 8);
+        assert_eq!(round.view("pulse-dash", 9_000, None).scores[0].score, 8);
         assert_eq!(serde_json::to_value(&round).unwrap(), stored);
-        assert!(!round.input("round", "a", 1, 1, 4_300));
-        assert!(round.input("round", "a", 2, 1, 4_300));
-        assert!(!round.input("round", "a", 3, 1, 4_250));
-        assert!(round.input("round", "a", 3, NEUTRAL, 4_400));
-        assert_eq!(round.view("pulse-dash", 16_000, None).scores[0].score, 8);
+        assert!(!round.input("round", "a", 1, 1, 4_400));
+        assert!(round.input("round", "a", 2, 1, 4_400));
+        assert!(!round.input("round", "a", 3, 1, 4_350));
+        assert!(round.input("round", "a", 3, NEUTRAL, 4_500));
+        assert_eq!(round.view("pulse-dash", 16_000, None).scores[0].score, 10);
         assert!(!round.input("round", "a", 4, 1, 16_000));
         let restored: PartyRound = serde_json::from_value(serde_json::to_value(&round).unwrap()).unwrap();
         assert_eq!(
             serde_json::to_value(restored.view("pulse-dash", i64::MAX, None)).unwrap(),
             serde_json::to_value(round.view("pulse-dash", 16_000, None)).unwrap()
         );
+    }
+
+    #[test]
+    fn delayed_renewal_keeps_steering_continuous_and_loss_has_a_fixed_bound() {
+        let mut round = round();
+        assert!(round.input("round", "a", 1, 1, 4_000));
+        assert_eq!(round.view("pulse-dash", 4_350, None).scores[0].score, 7);
+        assert!(round.input("round", "a", 2, 1, 4_350));
+        let view = round.view("pulse-dash", 4_700, None);
+        assert_eq!(view.data["lease_ticks"], 8);
+        assert_eq!(view.scores[0].score, 14);
+        assert_eq!(view.next_refresh_at, Some(4_750));
+        assert_eq!(round.view("pulse-dash", 4_750, None).scores[0].score, 15);
+        assert_eq!(round.view("pulse-dash", 16_000, None).scores[0].score, 15);
+        assert!(round.input("round", "a", 3, 1, 4_700));
+        assert!(round.input("round", "a", 4, NEUTRAL, 4_750));
+        assert_eq!(round.view("pulse-dash", 16_000, None).scores[0].score, 15);
     }
 
     #[test]

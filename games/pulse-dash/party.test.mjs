@@ -97,6 +97,21 @@ export default async function verify({ page, guests, display, output }) {
         framePositions.some((position) => !Number.isInteger(position)),
         'Movement projects fractional tick positions',
     );
+    const pointer = player.getByTestId('pulse-steer-0');
+    await pointer.hover();
+    const steering = player.waitForResponse(
+        (response) => response.request().method() === 'POST' && response.url().endsWith('/0') && response.ok(),
+    );
+    await player.mouse.down();
+    try {
+        await steering;
+    } finally {
+        const neutral = player.waitForResponse(
+            (response) => response.request().method() === 'POST' && response.url().endsWith('/3') && response.ok(),
+        );
+        await player.mouse.up();
+        await neutral;
+    }
     const throttled = guests[1];
     const inputRoute = '**/api/rooms/*/rounds/*/inputs/**';
     let attempts = 0;
@@ -109,6 +124,9 @@ export default async function verify({ page, guests, display, output }) {
         });
     });
     try {
+        await throttled.getByTestId('pulse-steer-0').click({ button: 'right' });
+        await delay(100);
+        assert.equal(attempts, 0, 'Secondary pointer buttons must not steer');
         const rejected = throttled.waitForResponse(
             (response) => response.request().method() === 'POST' && response.url().includes('/inputs/'),
         );
