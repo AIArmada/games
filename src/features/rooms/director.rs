@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use super::rounds::{CompletedOutcome, CompletedParticipant, PartyRound, RoundView, team_participants, valid_roster};
+use super::rounds::{
+    CompletedOutcome, CompletedParticipant, CompletedRound, PartyRound, RoundView, rank_scores, team_participants,
+    valid_roster,
+};
 use crate::features::catalog::Relationship;
 
 pub(super) const MIN_ROUNDS: usize = 2;
@@ -116,6 +119,7 @@ pub struct PlaylistScore {
     pub id: String,
     pub number: u32,
     pub points: u32,
+    pub rank: u32,
 }
 
 impl Session {
@@ -141,6 +145,21 @@ impl Session {
         match self {
             Self::Single(round) => Some(round.view(now, viewer)),
             Self::Playlist(playlist) => playlist.round_view(now, viewer),
+        }
+    }
+
+    pub(super) fn completed_view(&self, now: i64) -> Option<CompletedRound> {
+        match self {
+            Self::Single(round) => round.completed_result(now),
+            Self::Playlist(playlist) => {
+                let cutoff = now.min(playlist.end());
+                let round = &playlist.rounds[playlist.index(cutoff)];
+                if playlist.cancelled_at.is_none() {
+                    round.round.completed_result(cutoff)
+                } else {
+                    playlist.rounds.iter().rev().find_map(|round| round.round.completed_result(cutoff))
+                }
+            }
         }
     }
 
@@ -343,6 +362,7 @@ impl Playlist {
                         id: id.clone(),
                         number: *number,
                         points: 0,
+                        rank: 0,
                     })
                     .collect(),
             },
@@ -400,7 +420,7 @@ impl Playlist {
             count += 1;
         }
         if let Standings::Competitive { scores } = &mut standings {
-            scores.sort_by_key(|score| (std::cmp::Reverse(score.points), score.number));
+            rank_scores(scores, |entry| entry.points, |entry| entry.number, |entry, rank| entry.rank = rank);
         }
         PlaylistView {
             current: self.index(cutoff) + 1,

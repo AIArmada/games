@@ -29,6 +29,13 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
     let home = app.get("/").with_cookies_from(&response).await;
     home.assert_ok().assert_inertia().has("account");
     assert_eq!(home.header("cache-control"), Some("private, no-store"));
+    app.get("/account")
+        .with_cookies_from(&response)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Account/Index");
+    app.get("/account").await.assert_redirect_to("/login");
     let logout = app.post("/logout").with_cookies_from(&response).await;
     logout.assert_redirect_to("/").assert_guest();
     drop(social);

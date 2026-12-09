@@ -80,6 +80,40 @@ pub(super) struct CompletedScore {
     pub id: String,
     pub number: u32,
     pub score: u32,
+    pub rank: u32,
+}
+
+pub(super) fn rank_scores<T>(
+    entries: &mut [T],
+    score: impl Fn(&T) -> u32,
+    number: impl Fn(&T) -> u32,
+    set_rank: impl Fn(&mut T, u32),
+) {
+    entries.sort_by_key(|entry| (std::cmp::Reverse(score(entry)), number(entry)));
+    let mut previous = None;
+    let mut rank = 0;
+    for (index, entry) in entries.iter_mut().enumerate() {
+        let value = score(entry);
+        if previous != Some(value) {
+            rank = index as u32 + 1;
+            previous = Some(value);
+        }
+        set_rank(entry, rank);
+    }
+}
+
+fn completed_scores(scores: Vec<Score>) -> Vec<CompletedScore> {
+    let mut entries: Vec<_> = scores
+        .into_iter()
+        .map(|score| CompletedScore {
+            id: score.id,
+            number: score.number,
+            score: score.score,
+            rank: 0,
+        })
+        .collect();
+    rank_scores(&mut entries, |entry| entry.score, |entry| entry.number, |entry, rank| entry.rank = rank);
+    entries
 }
 
 pub(super) fn team_participants(roster: &[(String, u32)]) -> [Vec<CompletedParticipant>; 2] {
@@ -129,6 +163,13 @@ mod contract_tests {
         (1..=count)
             .map(|number| (format!("player-{number}"), number as u32))
             .collect()
+    }
+
+    #[test]
+    fn competition_ranks_share_ties_and_keep_stable_player_order() {
+        let mut scores = vec![(3, 20, 0), (4, 0, 0), (1, 20, 0), (2, 10, 0)];
+        rank_scores(&mut scores, |entry| entry.1, |entry| entry.0, |entry, rank| entry.2 = rank);
+        assert_eq!(scores, vec![(1, 20, 1), (3, 20, 1), (2, 10, 3), (4, 0, 4)]);
     }
 
     #[test]
