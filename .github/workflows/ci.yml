@@ -313,7 +313,7 @@ jobs:
               run: node --test tools/offline-worker.test.mjs
 
             - name: Verify release package boundaries
-              run: node --test tools/release-package.test.mjs
+              run: node --test tools/release-package.test.mjs tools/portable-output.test.mjs
 
             - name: Verify cartridge factory
               run: npm run games:factory:test
