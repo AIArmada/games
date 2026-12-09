@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Locale } from './contracts';
+import GameMenuButton from './GameMenuButton';
 import { messages } from './localization';
 import SkipToContent from './SkipToContent';
 
@@ -104,6 +105,7 @@ export default function PortalLayout({
                     <span className="min-w-0 flex-1 truncate px-2 text-center font-black">
                         {gameTitle ?? copy.brand}
                     </span>
+                    <GameMenuButton locale={locale} className="text-white hover:bg-white/15" />
                     <div className="flex shrink-0 items-center gap-1">
                         <button
                             type="button"

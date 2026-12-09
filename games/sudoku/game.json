@@ -1,12 +1,12 @@
 {
     "id": "sudoku",
-    "version": "0.3.0",
+    "version": "0.5.0",
     "modes": {
         "solo": {
             "minPlayers": 1,
             "maxPlayers": 1,
             "runtime": "rust-wasm",
-            "renderer": "three",
+            "renderer": "dom",
             "inputs": ["keyboard", "touch", "pointer"],
             "topology": "device",
             "display": "personal",
@@ -19,12 +19,12 @@
     "translations": {
         "en": {
             "title": "Sudoku Prism",
-            "description": "Restore a luminous crystal mosaic. Solve beautifully sculpted Sudoku puzzles with notes, hints and spectacular 3D completion effects.",
+            "description": "Wake the Night Garden. Cascading deductions, technique moves and lantern light turn every solved Sudoku into a dawn bloom.",
             "category": "Puzzle"
         },
         "ms": {
             "title": "Sudoku Prism",
-            "description": "Pulihkan mozek kristal bercahaya. Selesaikan Sudoku 3D dengan catatan, petunjuk dan animasi kemenangan yang memukau.",
+            "description": "Kejutkan Taman Malam. Deduksi berantai, langkah teknik dan cahaya tanglung mengubah setiap Sudoku yang selesai menjadi mekar subuh.",
             "category": "Teka-teki"
         }
     }

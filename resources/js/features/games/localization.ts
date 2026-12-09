@@ -33,6 +33,7 @@ export const messages = {
         appAccountBody: 'No account needed. Progress is saved on this device only.',
         appLeaderboardBody: 'Public rankings are not live yet. Solo scores are practice only and stay on this device.',
         appClose: 'Close',
+        gameMenu: 'Game menu',
     },
     ms: {
         brand: 'Playroom',
@@ -67,6 +68,7 @@ export const messages = {
         appLeaderboardBody:
             'Kedudukan awam belum tersedia lagi. Skor solo hanya untuk latihan dan kekal pada peranti ini.',
         appClose: 'Tutup',
+        gameMenu: 'Menu permainan',
     },
 } satisfies Record<Locale, Record<string, string>>;
 
