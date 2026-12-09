@@ -85,7 +85,7 @@ export default function GameMenuButton({ locale, className }: { locale: Locale; 
             triggerClassName={className}
             title={copy.gameMenu}
             closeLabel={copy.appClose}
-            onSelect={menu.dispatch}
+            onSelect={(id) => menu.dispatch(id)}
         >
             <div className="mt-4 flex flex-col gap-1">
                 {menu.items.map((item) => (

@@ -444,7 +444,9 @@ export default async function verify({ page, browser, base, output, errors }) {
         await mobile.getByRole('dialog').waitFor();
         await mobile.keyboard.press('Escape');
         await mobile.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
-        await mobile.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'appbar-leaderboard');
+        await mobile.waitForFunction(
+            () => document.activeElement?.getAttribute('data-testid') === 'appbar-leaderboard',
+        );
         await mobile.getByTestId('appbar-info').click();
         await mobile.getByRole('dialog').waitFor();
         await mobile.keyboard.press('Escape');
