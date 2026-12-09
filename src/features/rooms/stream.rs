@@ -111,3 +111,41 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
     })
     .without_end_event())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn reservations_bound_shared_capacity_and_recover_expired_slots() -> laravel::Result<()> {
+        let key = format!("{}:party:frame-reservations", storage::namespace());
+        reserve("admission-0", "round-0").await?;
+        assert!(reserve("admission-0", "round-0").await.is_err());
+        reserve("admission-0", "round-1").await?;
+        for number in 2..MAX_STREAMS {
+            reserve(&format!("admission-{number}"), "round-0").await?;
+        }
+        let count: u32 = redis::default_connection()?.command("ZCARD").arg(&key).await?;
+        assert_eq!(count, MAX_STREAMS);
+        assert!(reserve("overflow", "round-0").await.is_err());
+
+        let changed: i64 = redis::default_connection()?
+            .command("ZADD")
+            .arg(&key)
+            .arg("XX")
+            .arg("CH")
+            .arg(0)
+            .arg("admission-0:round-0")
+            .await?;
+        assert_eq!(changed, 1);
+        reserve("overflow", "round-0").await?;
+        assert!(reserve("admission-0", "round-1").await.is_err());
+        let count: u32 = redis::default_connection()?.command("ZCARD").arg(&key).await?;
+        assert_eq!(count, MAX_STREAMS);
+        let remaining: i64 = redis::default_connection()?.command("PTTL").arg(&key).await?;
+        assert!(remaining > 0 && remaining <= RESERVATION_MS);
+        let removed: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
+        assert_eq!(removed, 1);
+        Ok(())
+    }
+}

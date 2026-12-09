@@ -109,3 +109,5 @@ Stream security follow-up: per-admission cross-process duplicate denial and wron
 #95 reservation scope refinement: include server-validated current round ID in the reservation member, retaining one per admission/round across all processes and the same bounded global capacity/expiry. Prevents prior completed-round reservations from blocking normal next-round streams. Old round streams stop at the next read on round change; no admission or round replay. Client skips completed-round stream opens. Full exact-head CI required.
 
 #95 CI 48350460159 frontend passed; native lint stopped in the build script because the new manifest realtime predicate was unused there. Replaced it with canonical typed party_timing() (used by supports_party during build discovery and by stream authorization at runtime). No dead-code suppression or duplicated timing predicate. Fresh exact-head CI required.
+
+Added native Redis reservation-cap regression at #95: duplicate denial, independent next round, 64 slots, overflow denial, aged-slot recovery, TTL bound and cleanup. Verification pending on the latest head.
