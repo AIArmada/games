@@ -38,11 +38,7 @@ export default function PortalLayout({
     }, [sheet]);
 
     const sheetTitle =
-        sheet === 'info'
-            ? (gameTitle ?? copy.appAbout)
-            : sheet === 'account'
-              ? copy.appAccount
-              : copy.appLeaderboard;
+        sheet === 'info' ? (gameTitle ?? copy.appAbout) : sheet === 'account' ? copy.appAccount : copy.appLeaderboard;
 
     return (
         <div

@@ -62,7 +62,9 @@ try {
     await page.getByRole('button', { name: /All games/ }).click();
     await menu.waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
-    console.log('Offline library cold reload, local gameplay and mobile game-menu cleanup passed with networking disabled');
+    console.log(
+        'Offline library cold reload, local gameplay and mobile game-menu cleanup passed with networking disabled',
+    );
 } finally {
     await browser.close();
 }

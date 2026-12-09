@@ -18,7 +18,10 @@ async function openSettings(page) {
     const menu = page.getByTestId('appbar-game-menu');
     if (await menu.isVisible()) {
         await menu.click();
-        await page.getByRole('dialog').getByRole('button', { name: /^(Settings|Tetapan)$/ }).click();
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: /^(Settings|Tetapan)$/ })
+            .click();
     } else {
         await settingsButton(page).click();
     }
@@ -37,10 +40,16 @@ export async function verifyMobileMenu(page) {
     await closeButton(page).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await menu.click();
-    await page.getByRole('dialog').getByRole('button', { name: /^(Pause|Jeda)$/ }).click();
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /^(Pause|Jeda)$/ })
+        .click();
     await page.getByText(/^(Paused|Dijeda)$/).waitFor();
     await menu.click();
-    await page.getByRole('dialog').getByRole('button', { name: /^(Resume|Sambung)$/ }).click();
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /^(Resume|Sambung)$/ })
+        .click();
     await page.getByText(/^(Paused|Dijeda)$/).waitFor({ state: 'hidden' });
     assert.deepEqual(await boardValues(page), before, 'game menu actions preserve the puzzle');
 }

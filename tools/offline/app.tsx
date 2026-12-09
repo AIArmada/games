@@ -93,7 +93,10 @@ function App() {
                 <a href="/" className="text-xl font-black text-[#196f62]">
                     {copy.brand}
                 </a>
-                <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20 lg:hidden" />
+                <GameMenuButton
+                    locale={locale}
+                    className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20 lg:hidden"
+                />
                 <label className="flex items-center gap-2 font-semibold">
                     {copy.language}
                     <select
