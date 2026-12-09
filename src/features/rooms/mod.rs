@@ -104,6 +104,17 @@ async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state:
     Ok(room.snapshot(role, at))
 }
 
+async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<rounds::CompletedRound>> {
+    let key = key(code)?;
+    let room = load(&key).await?;
+    let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    Action::Read.enforce(&room.channel(role)).await?;
+    let room = load(&key).await?;
+    let at = now_ms();
+    let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
+    room.completed_results(role, at).ok_or_else(|| laravel::abort(404))
+}
+
 enum HostAction {
     Approve(String),
     Remove(String),

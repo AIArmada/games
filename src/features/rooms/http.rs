@@ -127,6 +127,11 @@ pub async fn show(Params(code): Params<String>, request: Request) -> laravel::Re
     Ok(Json(json!(rooms::snapshot(&code, &credential).await?)))
 }
 
+pub async fn results(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
+    let credential = Credential::from_request(&request).ok_or_else(|| laravel::abort(404))?;
+    Ok(Json(json!(rooms::results(&code, &credential).await?)))
+}
+
 pub async fn frames(
     Params((code, id)): Params<(String, String)>,
     request: Request,

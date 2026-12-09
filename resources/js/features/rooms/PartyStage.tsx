@@ -8,6 +8,7 @@ import { findPartyCartridge } from './cartridges';
 import type { PartyProps } from './cartridges';
 import type { Playlist, Snapshot } from './client';
 import { partyCopy } from './copy';
+import PlaylistHistory from './PlaylistHistory';
 import RoundScoreboard from './RoundScoreboard';
 import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
@@ -195,6 +196,14 @@ export default function PartyStage({
                             </>
                         )}
                     </div>
+                    {playlist.finished && playlist.completed > 0 && room.completed_round && (
+                        <PlaylistHistory
+                            key={room.channel + ':' + room.completed_round.id}
+                            room={room}
+                            games={games}
+                            locale={locale}
+                        />
+                    )}
                     {room.role === 'host' && playlistActive && (
                         <button
                             type="button"

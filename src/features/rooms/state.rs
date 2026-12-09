@@ -408,6 +408,17 @@ impl Room {
         accepted
     }
 
+    pub(super) fn completed_results(&self, role: Role, now: i64) -> Option<Vec<CompletedRound>> {
+        if matches!(role, Role::Member(index) if !self.members[index].approved()) {
+            return None;
+        }
+        Some(
+            self.session
+                .as_ref()
+                .map_or_else(Vec::new, |session| session.completed_results(now)),
+        )
+    }
+
     pub fn snapshot(&self, role: Role, now: i64) -> Snapshot {
         let (name, own_id, pair, next_admission_expiry_at) = match role {
             Role::Host => (

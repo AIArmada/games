@@ -609,6 +609,12 @@ try {
             await page.getByRole('button', { name: 'Stop playlist' }).click();
             await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            for (const participant of [page, guest, display]) {
+                const history = participant.getByTestId('playlist-history');
+                await history.locator('summary').click();
+                await history.getByTestId('round-scoreboard').first().waitFor();
+                assert.equal(await history.getByTestId('round-scoreboard').count(), 1);
+            }
             await expandRoster(2);
             const fastTap = partyGames.find(({ manifest }) => manifest.id === 'fast-tap');
             assert.ok(fastTap);

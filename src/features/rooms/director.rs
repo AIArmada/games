@@ -167,6 +167,13 @@ impl Session {
         }
     }
 
+    pub(super) fn completed_results(&self, now: i64) -> Vec<CompletedRound> {
+        match self {
+            Self::Single(round) => round.completed_result(now).into_iter().collect(),
+            Self::Playlist(playlist) => playlist.completed_results(now).collect(),
+        }
+    }
+
     pub fn playlist_view(&self, now: i64) -> Option<PlaylistView> {
         match self {
             Self::Single(_) => None,
@@ -354,9 +361,16 @@ impl Playlist {
         Some(view)
     }
 
+    fn completed_results(&self, now: i64) -> impl Iterator<Item = CompletedRound> + '_ {
+        let cutoff = now.min(self.end());
+        self.rounds
+            .iter()
+            .take_while(move |round| round.ends_at <= cutoff)
+            .filter_map(move |round| round.round.completed_result(cutoff))
+    }
+
     fn view(&self, now: i64) -> PlaylistView {
         let cutoff = now.min(self.end());
-        let completed = self.rounds.iter().take_while(|round| round.ends_at <= cutoff);
         let mut standings = match PartyRound::relationship(self.rounds[0].round.game()).expect("party relationship") {
             Relationship::Competitive => Standings::Competitive {
                 scores: self
@@ -392,10 +406,7 @@ impl Playlist {
             Relationship::Solo => unreachable!("party relationship"),
         };
         let mut count = 0;
-        for round in completed {
-            let Some(result) = round.round.completed_result(cutoff) else {
-                continue;
-            };
+        for result in self.completed_results(now) {
             match (&mut standings, result.outcome) {
                 (Standings::Competitive { scores }, CompletedOutcome::Competitive { scores: round_scores }) => {
                     for score in scores {
@@ -609,6 +620,9 @@ mod tests {
         let completed = session.completed_view(100_000).unwrap();
         assert_eq!(completed.ends_at, 13_000);
         assert_eq!(completed.game, "fast-tap");
+        let history = session.completed_results(100_000);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].id, completed.id);
         assert!(Playlist::build("p".into(), 0, 20_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).is_none());
         let options = PlaylistOptions {
             minutes: 5,
