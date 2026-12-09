@@ -1,9 +1,77 @@
 import { Link } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Locale } from './contracts';
+import { GameMenuContext } from './gameMenu';
+import type { GameMenuIcon } from './gameMenu';
 import { messages } from './localization';
 import SkipToContent from './SkipToContent';
+
+function gameMenuIconPaths(icon?: GameMenuIcon) {
+    switch (icon) {
+        case 'settings':
+            return (
+                <>
+                    <circle cx="12" cy="12" r="3.2" />
+                    <path d="M12 3v3.2M12 17.8V21M3 12h3.2M17.8 12H21M5.6 5.6l2.3 2.3M16.1 16.1l2.3 2.3M18.4 5.6l-2.3 2.3M7.9 16.1l-2.3 2.3" />
+                </>
+            );
+        case 'pause':
+            return <path d="M9 5v14M15 5v14" />;
+        case 'resume':
+            return <path d="M8 5l11 7-11 7z" />;
+        case 'restart':
+            return (
+                <>
+                    <path d="M4.5 8.5A8 8 0 1 1 4 13" />
+                    <path d="M4 4v5h5" />
+                </>
+            );
+        case 'plus':
+            return <path d="M12 5v14M5 12h14" />;
+        case 'info':
+            return (
+                <>
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 11v5M12 7.8h.01" />
+                </>
+            );
+        case 'trophy':
+            return (
+                <>
+                    <path d="M8 4h8v5a4 4 0 0 1-8 0z" />
+                    <path d="M8 5.5H5.5a2.5 2.5 0 0 0 2.6 3.4M16 5.5h2.5a2.5 2.5 0 0 1-2.6 3.4" />
+                    <path d="M12 13v7M8.5 20h7" />
+                </>
+            );
+        default:
+            return (
+                <>
+                    <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h10M18 17h2" />
+                    <circle cx="16" cy="7" r="2" />
+                    <circle cx="10" cy="12" r="2" />
+                    <circle cx="16" cy="17" r="2" />
+                </>
+            );
+    }
+}
+
+function GameMenuItemIcon({ icon }: { icon?: GameMenuIcon }) {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-5 shrink-0"
+        >
+            {gameMenuIconPaths(icon)}
+        </svg>
+    );
+}
 
 interface Props {
     children: ReactNode;
@@ -25,7 +93,8 @@ export default function PortalLayout({
     gameDescription,
 }: Props) {
     const copy = messages[locale];
-    const [sheet, setSheet] = useState<'info' | 'account' | 'leaderboard' | null>(null);
+    const gameMenu = useContext(GameMenuContext);
+    const [sheet, setSheet] = useState<'info' | 'account' | 'leaderboard' | 'gameMenu' | null>(null);
 
     useEffect(() => {
         if (sheet === null) return;
@@ -37,7 +106,13 @@ export default function PortalLayout({
     }, [sheet]);
 
     const sheetTitle =
-        sheet === 'info' ? (gameTitle ?? copy.appAbout) : sheet === 'account' ? copy.appAccount : copy.appLeaderboard;
+        sheet === 'info'
+            ? (gameTitle ?? copy.appAbout)
+            : sheet === 'account'
+              ? copy.appAccount
+              : sheet === 'gameMenu'
+                ? copy.gameMenu
+                : copy.appLeaderboard;
 
     return (
         <div
@@ -104,6 +179,17 @@ export default function PortalLayout({
                     <span className="min-w-0 flex-1 truncate px-2 text-center font-black">
                         {gameTitle ?? copy.brand}
                     </span>
+                    {gameMenu && gameMenu.items.length > 0 && (
+                        <button
+                            type="button"
+                            aria-label={copy.gameMenu}
+                            data-testid="appbar-game-menu"
+                            onClick={() => setSheet('gameMenu')}
+                            className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-white/15"
+                        >
+                            <GameMenuItemIcon />
+                        </button>
+                    )}
                     <div className="flex shrink-0 items-center gap-1">
                         <button
                             type="button"
@@ -224,6 +310,25 @@ export default function PortalLayout({
                                     {copy.party}
                                 </Link>
                             </>
+                        )}
+                        {sheet === 'gameMenu' && gameMenu && (
+                            <div className="mt-4 flex flex-col gap-1">
+                                {gameMenu.items.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        disabled={item.disabled}
+                                        onClick={() => {
+                                            gameMenu.dispatch(item.id);
+                                            setSheet(null);
+                                        }}
+                                        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-bold hover:bg-[#196f62]/10 disabled:opacity-40"
+                                    >
+                                        <GameMenuItemIcon icon={item.icon} />
+                                        <span>{item.label}</span>
+                                    </button>
+                                ))}
+                            </div>
                         )}
                     </div>
                 </div>
