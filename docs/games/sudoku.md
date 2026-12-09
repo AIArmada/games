@@ -2,7 +2,7 @@
 
 Sudoku Prism is a solo 9 by 9 Sudoku. The player wakes a night garden one deduction at a time. Completed rows, columns, and 3 by 3 gardens move the stage from dusk toward dawn. One lantern lights for each completed garden.
 
-The manifest in `games/sudoku/game.json` declares version 0.6.0 and `renderer: "dom"` for solo mode. The board is 81 DOM buttons. WebGL is not required. Rust rules run locally in WASM. The source is `games/sudoku/rules.rs`, exported through `games/sudoku/wasm.rs` and loaded by `games/sudoku/wasm.ts`.
+The manifest in `games/sudoku/game.json` declares version 0.7.0 and `renderer: "dom"` for solo mode. The board is 81 DOM buttons. WebGL is not required. Rust rules run locally in WASM. The source is `games/sudoku/rules.rs`, exported through `games/sudoku/wasm.rs` and loaded by `games/sudoku/wasm.ts`.
 
 The manifest marks results as `practice-only`. Browser scores, times, and saved puzzles stay on the device. No cartridge code sends them to a server. Treat every browser value as untrusted practice data, not a competitive or account result.
 
@@ -190,3 +190,5 @@ Remaining before a completion claim: exact-head CI at the submitted revision, in
 Physical device performance, screen reader usability, human difficulty and accessibility review, and engagement remain unverified. Do not claim production performance or human-tested fun from automation.
 
 Development cutover: the version 3 checkpoint and version 2 preferences reject unknown fields and unsupported versions, with no conversion path. The browser regression must inject a valid earlier checkpoint and an extra-field checkpoint, and it must require fresh progress instead of resuming either one. That regression is part of the pending verification above.
+
+Settings uses UI SDK Dialog; destructive reset uses UI SDK AlertDialog with explicit cancel/confirm, accessible description and focus containment. Game keyboard shortcuts are blocked while either modal is active. The pause and completed-puzzle region remain gameplay UI, not fake modal dialogs. Browser verification covers focus trapping and both Escape and explicit cancellation preserving the puzzle. No checkpoint format or rule changes.
