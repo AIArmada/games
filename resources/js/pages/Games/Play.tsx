@@ -10,13 +10,19 @@ export default function Play({ game }: { game: GameManifest }) {
     const translation = game.translations[locale];
 
     return (
-        <PortalLayout locale={locale} onLocaleChange={setLocale}>
+        <PortalLayout
+            locale={locale}
+            onLocaleChange={setLocale}
+            appFrame
+            gameTitle={translation.title}
+            gameDescription={translation.description}
+        >
             <Head title={translation.title} />
-            <Link href="/" className="inline-block font-bold text-[#196f62]">
+            <Link href="/" className="hidden font-bold text-[#196f62] lg:inline-block">
                 ← {copy.home}
             </Link>
-            <h1 className="mt-5 text-4xl font-black tracking-tight">{translation.title}</h1>
-            <p className="mt-2 mb-6 text-[#51645e]">{translation.description}</p>
+            <h1 className="mt-5 hidden text-4xl font-black tracking-tight lg:block">{translation.title}</h1>
+            <p className="mt-2 mb-6 hidden text-[#51645e] lg:block">{translation.description}</p>
             <BrowserGame key={game.id} game={game} locale={locale} />
         </PortalLayout>
     );

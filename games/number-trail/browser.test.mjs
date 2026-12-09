@@ -26,7 +26,9 @@ export default async function verify({ page, browser, base, output }) {
     await page.getByRole('button', { name: 'Mula cabaran' }).click();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: output + '/number-trail-mobile-ms.png', fullPage: true });
+    await page.getByTestId('appbar-account').click();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await page.getByTestId('app-sheet-close').click();
 
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {

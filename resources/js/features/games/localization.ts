@@ -27,6 +27,12 @@ export const messages = {
         requiresWebgl2: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
         chooseCompatibleGame: 'Choose another game or try a browser and device that support this game.',
         partyDeviceUnsupported: 'Your room stays open. Try a supported device or ask the host to choose another game.',
+        appAbout: 'About',
+        appAccount: 'Account',
+        appLeaderboard: 'Leaderboard',
+        appAccountBody: 'No account needed. Progress is saved on this device only.',
+        appLeaderboardBody: 'Public rankings are not live yet. Solo scores are practice only and stay on this device.',
+        appClose: 'Close',
     },
     ms: {
         brand: 'Playroom',
@@ -54,6 +60,13 @@ export const messages = {
         chooseCompatibleGame: 'Pilih permainan lain atau cuba pelayar dan peranti yang menyokong permainan ini.',
         partyDeviceUnsupported:
             'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
+        appAbout: 'Tentang',
+        appAccount: 'Akaun',
+        appLeaderboard: 'Papan pendahulu',
+        appAccountBody: 'Tiada akaun diperlukan. Kemajuan disimpan pada peranti ini sahaja.',
+        appLeaderboardBody:
+            'Kedudukan awam belum tersedia lagi. Skor solo hanya untuk latihan dan kekal pada peranti ini.',
+        appClose: 'Tutup',
     },
 } satisfies Record<Locale, Record<string, string>>;
 
