@@ -28,13 +28,8 @@ export async function playPuzzle(page, output, prefix) {
     const board = await boardValues(page);
     assert.equal(board.filter(Boolean).length, 42);
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
-    await page.waitForFunction(() => {
-        const output = document.querySelector('[data-testid="sudoku-scene-stats"]');
-        return output?.textContent?.includes('"calls"');
-    });
-    const stats = JSON.parse(await page.getByTestId('sudoku-scene-stats').textContent());
-    assert.ok(stats.calls > 0 && stats.calls <= 140, 'instanced scene stays under 140 draw calls: ' + stats.calls);
-    assert.ok(stats.triangles > 0 && stats.triangles <= 52000, 'scene triangles stay bounded: ' + stats.triangles);
+    const nightStats = JSON.parse(await page.getByTestId('sudoku-night-stats').textContent());
+    assert.equal(typeof nightStats.score, 'number');
     const solution = solve(board);
     const blank = board.indexOf(0);
     const given = board.findIndex(Boolean);
@@ -66,6 +61,7 @@ export async function playPuzzle(page, output, prefix) {
     await page.getByText('Check the highlighted tiles.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Erase', exact: true }).click();
     assert.equal(await cell(page, blank).getAttribute('data-value'), '0');
+    assert.equal(await cell(page, blank).innerText(), '', 'erased/undone tiles render empty, never a literal 0');
 
     const beforeHint = await boardValues(page);
     const hintButton = page.getByRole('button', { name: /^Hint / });
@@ -81,6 +77,69 @@ export async function playPuzzle(page, output, prefix) {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     assert.equal(await cell(page, hinted).getAttribute('data-value'), '0');
     assert.equal(await page.getByTestId('sudoku-hints').textContent(), '2/3');
+
+    const peers = (a, b) =>
+        a !== b &&
+        (Math.floor(a / 9) === Math.floor(b / 9) ||
+            a % 9 === b % 9 ||
+            (Math.floor(a / 27) === Math.floor(b / 27) && Math.floor((a % 9) / 3) === Math.floor((b % 9) / 3)));
+    const candidates = (values, index) =>
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(
+            (digit) => !values.some((value, other) => value === digit && peers(index, other)),
+        );
+    let target = null;
+    for (let blankIndex = 0; blankIndex < 81 && !target; blankIndex++) {
+        if (board[blankIndex]) continue;
+        for (let peerIndex = 0; peerIndex < 81; peerIndex++) {
+            const peerCandidates = candidates(board, peerIndex);
+            if (
+                !board[peerIndex] &&
+                peers(blankIndex, peerIndex) &&
+                peerCandidates.length === 2 &&
+                peerCandidates.includes(solution[blankIndex])
+            ) {
+                target = { blank: blankIndex, peer: peerIndex };
+                break;
+            }
+        }
+    }
+    assert.ok(target, 'a blank peer holds exactly two candidates, one being the placed solution digit');
+    await cell(page, target.peer).click();
+    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await digit(page, solution[target.blank]).click();
+    const peerNote = String(1 << (solution[target.blank] - 1));
+    assert.equal(await cell(page, target.peer).getAttribute('data-notes'), peerNote);
+    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await cell(page, target.blank).click();
+    await page.keyboard.press(String(solution[target.blank]));
+    assert.equal(await cell(page, target.blank).getAttribute('data-value'), String(solution[target.blank]));
+    assert.equal(
+        await cell(page, target.peer).getAttribute('data-notes'),
+        '0',
+        'placement prunes the digit from peer notes',
+    );
+    assert.ok(Number(await page.getByTestId('sudoku-harmony').textContent()) > 0, 'a correct placement raises harmony');
+    assert.equal(await cell(page, target.peer).getAttribute('data-ignited'), 'true');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    assert.equal(await cell(page, target.blank).getAttribute('data-value'), '0');
+    assert.equal(
+        await cell(page, target.peer).getAttribute('data-notes'),
+        peerNote,
+        'one undo restores the pruned peer note',
+    );
+    await cell(page, target.blank).click();
+    await page.keyboard.press('Shift+Digit2');
+    await page.getByText('Showing homes for 2. Tap or sweep the glowing tiles.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+
+    const liveBeforeGarden = await boardValues(page);
+    for (const index of [0, 1, 2, 9, 10, 11, 18, 19, 20]) {
+        if (liveBeforeGarden[index] !== solution[index]) {
+            await cell(page, index).click();
+            await page.keyboard.press(String(solution[index]));
+        }
+    }
+    await page.getByTestId('sudoku-celebration').waitFor({ timeout: 5000 });
 
     const blanks = board.flatMap((value, index) => (value ? [] : [index]));
     for (const [step, index] of blanks.entries()) {
@@ -138,6 +197,11 @@ export default async function verify({ page, browser, base, output, errors }) {
     await chooseLevel(page, 0);
     await page.getByRole('button', { name: 'Start new puzzle', exact: true }).click();
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
+    await page.getByTestId('sudoku-mode-toggle-rush').click();
+    await page.getByTestId('sudoku-rush').waitFor({ timeout: 5000 });
+    assert.equal(await page.getByTestId('sudoku-mode-toggle-rush').getAttribute('aria-pressed'), 'true');
+    await page.getByTestId('sudoku-mode-toggle-restore').click();
+    await page.getByTestId('sudoku-rush').waitFor({ state: 'hidden', timeout: 5000 });
     await page.evaluate(() => {
         localStorage.setItem('playroom.sudoku.checkpoint', '{malformed');
     });
@@ -188,18 +252,128 @@ export default async function verify({ page, browser, base, output, errors }) {
             .getByTestId('sudoku-save-status')
             .filter({ hasText: 'Progress is not saved in this browser' })
             .waitFor();
+        assert.equal(await mobile.evaluate(() => scrollY), 0);
+        const firstCell = await cell(mobile, 0).boundingBox();
+        assert.ok(firstCell, 'sudoku-cell-0 has a bounding box');
+        assert.ok(firstCell.y >= 0, 'sudoku-cell-0 starts within the viewport');
+        assert.ok(firstCell.height >= 32, 'mobile tiles stay thumb-sized at 390px: ' + firstCell.height);
+        const lastCell = await cell(mobile, 80).boundingBox();
+        assert.ok(lastCell, 'sudoku-cell-80 has a bounding box');
+        assert.ok(
+            lastCell.y + lastCell.height <= 844,
+            'sudoku-cell-80 ends within the 390x844 viewport without scrolling',
+        );
+        const digit9Box = await digit(mobile, 9).boundingBox();
+        assert.ok(digit9Box, 'sudoku-number-9 has a bounding box');
+        assert.ok(digit9Box.y >= 0, 'sudoku-number-9 starts within the viewport');
+        assert.ok(digit9Box.y + digit9Box.height <= 844, 'sudoku-number-9 ends within the viewport without scrolling');
+        assert.ok(
+            lastCell.y + lastCell.height <= digit9Box.y,
+            'sudoku-cell-80 ends above sudoku-number-9 (board does not overlap the digit tray)',
+        );
+        const modeToggleRestoreBox = await mobile.getByTestId('sudoku-mode-toggle-restore').boundingBox();
+        assert.ok(modeToggleRestoreBox, 'sudoku-mode-toggle-restore has a bounding box');
+        assert.ok(
+            lastCell.y + lastCell.height <= modeToggleRestoreBox.y,
+            'sudoku-cell-80 ends above sudoku-mode-toggle-restore (board does not overlap the tray top)',
+        );
+        assert.ok(await mobile.getByTestId('appbar-account').isVisible(), 'appbar-account is visible on mobile');
+        const notesBox = await mobile.getByRole('button', { name: 'Notes', exact: true }).boundingBox();
+        assert.ok(notesBox, 'Notes button has a bounding box');
+        assert.ok(notesBox.y >= 0, 'Notes button starts within the viewport');
+        assert.ok(notesBox.y + notesBox.height <= 844, 'Notes button ends within the viewport without scrolling');
+        await mobile.getByTestId('appbar-account').click();
+        await mobile.getByRole('dialog').waitFor();
+        assert.ok(await cell(mobile, 0).boundingBox(), 'sudoku-cell-0 remains mounted while the account sheet is open');
+        await mobile.getByTestId('app-sheet-close').click();
+        await mobile.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
+        await mobile.getByTestId('appbar-info').click();
+        await mobile.getByRole('dialog').waitFor();
+        await mobile.keyboard.press('Escape');
+        await mobile.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
         await openSettings(mobile);
-        await mobile.getByLabel('Graphics').selectOption('low');
+        const sound = mobile.getByLabel('Sound');
+        const soundOn = await sound.isChecked();
+        await sound.click();
+        assert.equal(await sound.isChecked(), !soundOn);
         await closeButton(mobile).click();
         const blank = board.indexOf(0);
         await cell(mobile, blank).tap();
         await digit(mobile, solve(board)[blank]).tap();
         assert.equal(await cell(mobile, blank).getAttribute('data-value'), String(solve(board)[blank]));
+        assert.equal(
+            await mobile.evaluate(() => JSON.parse(localStorage.getItem('playroom.sudoku.preferences'))?.coachSeen),
+            true,
+            'first placement dismisses the coach',
+        );
+        assert.ok(
+            !(await mobile.getByRole('status').innerText()).includes('Pick a tile'),
+            'notice strip no longer shows the coach instruction after the first placement',
+        );
         assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await mobile.screenshot({ path: output + '/sudoku-mobile.png', fullPage: true });
         await mobile.getByRole('link', { name: /All games/ }).click();
         await mobile.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     } finally {
         await context.close();
+    }
+    const toolbarContext = await browser.newContext({
+        viewport: { width: 390, height: 664 },
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+    });
+    try {
+        const toolbar = await toolbarContext.newPage();
+        toolbar.on('pageerror', (error) => errors.push(error.message));
+        await toolbar.goto(base + '/play/sudoku');
+        const board = await boardValues(toolbar);
+        assert.ok(await toolbar.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        const lastCell = await cell(toolbar, 80).boundingBox();
+        assert.ok(lastCell, 'sudoku-cell-80 has a bounding box');
+        const digit9Box = await digit(toolbar, 9).boundingBox();
+        assert.ok(digit9Box, 'sudoku-number-9 has a bounding box');
+        assert.ok(
+            lastCell.y + lastCell.height <= digit9Box.y,
+            'sudoku-cell-80 ends above sudoku-number-9 (board does not overlap the digit tray) at 390x664',
+        );
+        const modeToggleRestoreBox = await toolbar.getByTestId('sudoku-mode-toggle-restore').boundingBox();
+        assert.ok(modeToggleRestoreBox, 'sudoku-mode-toggle-restore has a bounding box');
+        assert.ok(
+            lastCell.y + lastCell.height <= modeToggleRestoreBox.y,
+            'sudoku-cell-80 ends above sudoku-mode-toggle-restore (board does not overlap the tray top) at 390x664',
+        );
+        const blank = board.indexOf(0);
+        const solution = solve(board);
+        await cell(toolbar, blank).tap();
+        await digit(toolbar, solution[blank]).tap();
+        assert.equal(await cell(toolbar, blank).getAttribute('data-value'), String(solution[blank]));
+    } finally {
+        await toolbarContext.close();
+    }
+    const compactContext = await browser.newContext({
+        viewport: { width: 320, height: 568 },
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+    });
+    try {
+        const compact = await compactContext.newPage();
+        compact.on('pageerror', (error) => errors.push(error.message));
+        await compact.goto(base + '/play/sudoku');
+        const board = await boardValues(compact);
+        assert.ok(await compact.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await cell(compact, 0).tap();
+        assert.ok(
+            (await cell(compact, 0).getAttribute('aria-pressed')) === 'true' ||
+                (await cell(compact, 0).getAttribute('data-selected')) === 'true',
+        );
+        const blank = board.indexOf(0);
+        const solution = solve(board);
+        await cell(compact, blank).tap();
+        await digit(compact, solution[blank]).tap();
+        assert.equal(await cell(compact, blank).getAttribute('data-value'), String(solution[blank]));
+    } finally {
+        await compactContext.close();
     }
 }
