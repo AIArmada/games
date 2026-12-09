@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import type { GameProps, Locale } from '../../resources/js/features/games/contracts';
+import { useGameMenuItems } from '../../resources/js/features/games/gameMenu';
+import type { GameMenuItem } from '../../resources/js/features/games/gameMenu';
 import { loadRules } from './wasm';
 import type { Rules } from './wasm';
 import { restore, save, RUSH_SECONDS } from './checkpoint';
@@ -598,6 +600,33 @@ export default function Game({ locale }: GameProps) {
             : Object.entries(puzzleTechniques).filter(([kind]) => kind !== 'insight').length >= 3
               ? copy.stylePattern
               : copy.styleSpark;
+
+    const menuItems = useMemo<GameMenuItem[]>(
+        () => [
+            {
+                id: 'settings',
+                label: copy.settings,
+                icon: 'settings',
+                onSelect: () => setSettingsOpen(true),
+            },
+            {
+                id: 'pause',
+                label: paused ? copy.resume : copy.pause,
+                icon: paused ? 'resume' : 'pause',
+                disabled: !paused && !running,
+                onSelect: () => (paused ? setPaused(false) : setPaused(true)),
+            },
+            {
+                id: 'newPuzzle',
+                label: copy.newPuzzle,
+                icon: 'restart',
+                disabled: status !== 'playing' || finished,
+                onSelect: () => requestReset(difficulty, mode),
+            },
+        ],
+        [paused, finished, status, running, difficulty, mode, copy, hasProgress],
+    );
+    useGameMenuItems(menuItems);
 
     const updatePreferences = useCallback((patch: Partial<Preferences>) => {
         setPreferences((current) => {
@@ -1244,7 +1273,7 @@ export default function Game({ locale }: GameProps) {
                             type="button"
                             aria-label={copy.settings}
                             onClick={() => setSettingsOpen(true)}
-                            className="grid size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300"
+                            className="hidden size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 lg:grid"
                         >
                             ⚙
                         </button>
@@ -1253,7 +1282,7 @@ export default function Game({ locale }: GameProps) {
                             aria-label={copy.pause}
                             disabled={!running}
                             onClick={() => setPaused(true)}
-                            className="grid size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-sm font-black shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40"
+                            className="hidden size-11 place-items-center rounded-full border border-white/15 bg-white/10 text-sm font-black shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 lg:grid"
                         >
                             ❚❚
                         </button>
@@ -1832,24 +1861,6 @@ export default function Game({ locale }: GameProps) {
                                     +15s {copy.garden.toLowerCase()}
                                 </span>
                             )}
-                            <span className="flex-1" />
-                            <button
-                                type="button"
-                                aria-label={copy.pause}
-                                disabled={!running}
-                                onClick={() => setPaused(true)}
-                                className="grid size-8 shrink-0 place-items-center rounded-full text-[0.6rem] font-black text-teal-50 transition hover:bg-white/15 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 lg:hidden"
-                            >
-                                ❚❚
-                            </button>
-                            <button
-                                type="button"
-                                aria-label={copy.settings}
-                                onClick={() => setSettingsOpen(true)}
-                                className="grid size-8 shrink-0 place-items-center rounded-full text-sm text-teal-50 transition hover:bg-white/15 focus-visible:outline-3 focus-visible:outline-amber-300 lg:hidden"
-                            >
-                                ⚙
-                            </button>
                         </div>
                         <div className="grid grid-cols-9 gap-1" aria-label={copy.score}>
                             {numbers.map((number) => {

@@ -7,6 +7,7 @@ const shared = new Set([
     'resources/js/features/games/contracts',
     'resources/js/features/games/loadWasm',
     'resources/js/features/games/held-input',
+    'resources/js/features/games/gameMenu',
     'resources/js/features/games/local-input',
     'resources/js/features/games/SplitScreen',
     'resources/js/features/rooms/cartridges',

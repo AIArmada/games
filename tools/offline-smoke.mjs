@@ -48,8 +48,23 @@ try {
     await page.getByRole('status').filter({ hasText: 'Player 1 wins!' }).waitFor({ timeout: 15_000 });
     await mkdir('browser-artifacts', { recursive: true });
     await page.screenshot({ path: resolve('browser-artifacts/offline-duel.png') });
+    await page.getByRole('button', { name: /All games/ }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.getByTestId('appbar-game-menu').count(), 0);
+    await page.getByTestId('offline-game-sudoku').click();
+    const menu = page.getByTestId('appbar-game-menu');
+    await menu.waitFor();
+    await menu.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByLabel('Puzzle level').waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /All games/ }).click();
+    await menu.waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
-    console.log('Offline library cold reload and local gameplay passed with networking disabled');
+    console.log(
+        'Offline library cold reload, local gameplay and mobile game-menu cleanup passed with networking disabled',
+    );
 } finally {
     await browser.close();
 }

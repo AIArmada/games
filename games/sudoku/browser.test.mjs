@@ -15,8 +15,43 @@ async function boardValues(page) {
 }
 
 async function openSettings(page) {
-    await settingsButton(page).click();
+    const menu = page.getByTestId('appbar-game-menu');
+    if (await menu.isVisible()) {
+        await menu.click();
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: /^(Settings|Tetapan)$/ })
+            .click();
+    } else {
+        await settingsButton(page).click();
+    }
     await page.getByRole('dialog').waitFor();
+}
+
+export async function verifyMobileMenu(page) {
+    const menu = page.getByTestId('appbar-game-menu');
+    await menu.waitFor();
+    const before = await boardValues(page);
+    await menu.click();
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await openSettings(page);
+    await closeButton(page).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await menu.click();
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /^(Pause|Jeda)$/ })
+        .click();
+    await page.getByText(/^(Paused|Dijeda)$/).waitFor();
+    await menu.click();
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /^(Resume|Sambung)$/ })
+        .click();
+    await page.getByText(/^(Paused|Dijeda)$/).waitFor({ state: 'hidden' });
+    assert.deepEqual(await boardValues(page), before, 'game menu actions preserve the puzzle');
 }
 
 async function chooseLevel(page, level) {
@@ -393,6 +428,7 @@ export default async function verify({ page, browser, base, output, errors }) {
             'sudoku-cell-80 ends above sudoku-mode-toggle-restore (board does not overlap the tray top)',
         );
         assert.ok(await mobile.getByTestId('appbar-account').isVisible(), 'appbar-account is visible on mobile');
+        await verifyMobileMenu(mobile);
         const notesBox = await mobile.getByRole('button', { name: 'Notes', exact: true }).boundingBox();
         assert.ok(notesBox, 'Notes button has a bounding box');
         assert.ok(notesBox.y >= 0, 'Notes button starts within the viewport');

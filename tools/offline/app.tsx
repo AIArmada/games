@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import BrowserGame from '../../resources/js/features/games/BrowserGame';
+import GameMenuButton from '../../resources/js/features/games/GameMenuButton';
+import { GameMenuProvider } from '../../resources/js/features/games/gameMenu';
 import type { GameManifest } from '../../resources/js/features/games/contracts';
 import { browserModes } from '../../resources/js/features/games/contracts';
 import { messages, modeLabel, useLocale } from '../../resources/js/features/games/localization';
@@ -91,6 +93,10 @@ function App() {
                 <a href="/" className="text-xl font-black text-[#196f62]">
                     {copy.brand}
                 </a>
+                <GameMenuButton
+                    locale={locale}
+                    className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20 lg:hidden"
+                />
                 <label className="flex items-center gap-2 font-semibold">
                     {copy.language}
                     <select
@@ -170,4 +176,8 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Offline application root missing');
-createRoot(root).render(<App />);
+createRoot(root).render(
+    <GameMenuProvider>
+        <App />
+    </GameMenuProvider>,
+);
