@@ -97,6 +97,10 @@ jobs:
               run: |
                   docs_dir="$(node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs)"
                   test -s "$docs_dir/documentation.md"
+                  test -s "$docs_dir/upgrade.md"
+                  cargo pkgid --locked laravel-rust
+                  printf 'Installed upgrade guide Git blob: '
+                  git hash-object "$docs_dir/upgrade.md"
                   git diff --exit-code -- Cargo.lock
                   printf 'Version-matched documentation: %s\n' "$docs_dir"
 
@@ -143,6 +147,7 @@ jobs:
                   cp .env.example .env
                   cargo run --locked -- key:generate
                   cargo run --locked -- migrate --force
+                  cargo run --locked -- route:list
                   bash tools/postgres-restore-drill.sh "$CI_POSTGRES_CONTAINER" laravel
                   cargo build --locked
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &

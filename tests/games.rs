@@ -35,3 +35,8 @@ async fn guest_can_open_every_discovered_game(app: Application) {
 async fn unknown_game_is_not_found(app: Application) {
     app.get("/play/unknown-game").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn unknown_web_mutation_is_not_found(app: Application) {
+    app.post("/missing-page").await.assert_not_found();
+}
