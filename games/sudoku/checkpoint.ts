@@ -1,12 +1,15 @@
 import type { Rules } from './wasm';
 
 const KEY = 'playroom.sudoku.checkpoint';
-const VERSION = 2;
+const VERSION = 3;
 const MAX_BYTES = 4096;
 const MAX_SECONDS = 31_536_000;
 
+export type GameMode = 'restore' | 'rush';
+export const RUSH_SECONDS = 240;
+
 export type Checkpoint = {
-    version: 2;
+    version: 3;
     seed: number;
     difficulty: number;
     hints: number;
@@ -14,6 +17,10 @@ export type Checkpoint = {
     selected: number;
     pencil: boolean;
     finished: boolean;
+    mode: GameMode;
+    rushLeft: number;
+    score: number;
+    bestCascade: number;
     cells: [number, number][];
 };
 
@@ -25,15 +32,19 @@ function valid(value: unknown): value is Checkpoint {
     if (typeof value !== 'object' || value === null) return false;
     const data = value as Partial<Checkpoint>;
     return (
-        Object.keys(data).length === 9 &&
+        Object.keys(data).length === 13 &&
         data.version === VERSION &&
         typeof data.finished === 'boolean' &&
+        typeof data.pencil === 'boolean' &&
+        (data.mode === 'restore' || data.mode === 'rush') &&
         integer(data.seed, 0xffffffff) &&
         integer(data.difficulty, 2) &&
         integer(data.hints, 3) &&
         integer(data.seconds, MAX_SECONDS) &&
         integer(data.selected, 80) &&
-        typeof data.pencil === 'boolean' &&
+        integer(data.rushLeft, RUSH_SECONDS) &&
+        integer(data.score, 1000000) &&
+        integer(data.bestCascade, 81) &&
         Array.isArray(data.cells) &&
         data.cells.length === 81 &&
         data.cells.every(
@@ -65,7 +76,12 @@ export function restore(rules: Rules): Checkpoint | null {
 
 export function save(data: Omit<Checkpoint, 'version'>) {
     try {
-        const checkpoint: Checkpoint = { ...data, version: VERSION, seconds: Math.min(MAX_SECONDS, data.seconds) };
+        const checkpoint: Checkpoint = {
+            ...data,
+            version: VERSION,
+            seconds: Math.min(MAX_SECONDS, data.seconds),
+            rushLeft: Math.min(RUSH_SECONDS, Math.max(0, data.rushLeft)),
+        };
         const raw = JSON.stringify(checkpoint);
         if (!valid(checkpoint) || raw.length > MAX_BYTES) return false;
         localStorage.setItem(KEY, raw);
