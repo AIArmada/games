@@ -1,19 +1,19 @@
 export type TimerMode = 'off' | 'end' | 'always';
 
 export type Preferences = {
-    version: 1;
-    quality: 'standard' | 'low';
+    version: 2;
     timer: TimerMode;
     reduceMotion: boolean;
     coachSeen: boolean;
+    sound: boolean;
 };
 
 const KEY = 'playroom.sudoku.preferences';
-const VERSION = 1;
+const VERSION = 2;
 
 export function defaultPreferences(): Preferences {
     const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    return { version: VERSION, quality: 'standard', timer: 'end', reduceMotion: reduced, coachSeen: false };
+    return { version: VERSION, timer: 'end', reduceMotion: reduced, coachSeen: false, sound: true };
 }
 
 function valid(value: unknown): value is Preferences {
@@ -22,10 +22,10 @@ function valid(value: unknown): value is Preferences {
     return (
         Object.keys(data).length === 5 &&
         data.version === VERSION &&
-        (data.quality === 'standard' || data.quality === 'low') &&
         (data.timer === 'off' || data.timer === 'end' || data.timer === 'always') &&
         typeof data.reduceMotion === 'boolean' &&
-        typeof data.coachSeen === 'boolean'
+        typeof data.coachSeen === 'boolean' &&
+        typeof data.sound === 'boolean'
     );
 }
 

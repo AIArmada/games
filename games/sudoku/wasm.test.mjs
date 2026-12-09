@@ -27,6 +27,24 @@ for (let difficulty = 0; difficulty < 3; difficulty++) {
     assert.equal(rules.value(blank), 0);
     assert.equal(rules.notes(blank), 2);
     assert.equal(rules.hints(), 2);
+    const peersOf = (a, b) =>
+        a !== b &&
+        (Math.floor(a / 9) === Math.floor(b / 9) ||
+            a % 9 === b % 9 ||
+            (Math.floor(a / 27) === Math.floor(b / 27) && Math.floor((a % 9) / 3) === Math.floor((b % 9) / 3)));
+    const peer = board.findIndex((value, index) => !value && peersOf(blank, index));
+    const outside = board.findIndex((value, index) => !value && index !== blank && !peersOf(blank, index));
+    assert.ok(peer >= 0 && outside >= 0);
+    assert.equal(rules.pencil(peer, 7), 1);
+    assert.equal(rules.pencil(outside, 7), 1);
+    assert.equal(rules.place(blank, 7), 1);
+    assert.equal(rules.notes(peer), 0, 'placing a digit prunes it from peer notes');
+    assert.equal(rules.notes(outside), 64, 'placing a digit leaves non-peer notes alone');
+    assert.equal(rules.undo(), blank + 1);
+    assert.equal(rules.value(blank), 0);
+    assert.equal(rules.notes(blank), 2);
+    assert.equal(rules.notes(peer), 64);
+    assert.equal(rules.notes(outside), 64);
     for (let index = 0; index < 81; index++) {
         if (!board[index]) assert.equal(rules.place(index, solution[index]), 1);
         assert.equal(rules.conflict(index), 0);
