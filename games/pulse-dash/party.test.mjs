@@ -79,7 +79,10 @@ export default async function verify({ page, guests, display, output }) {
     }
     assert.ok(framePositions.every((position) => Number.isFinite(position) && position >= 0 && position <= 200));
     assert.ok(new Set(framePositions).size >= 3, 'Steering renders multiple intermediate positions');
-    assert.ok(framePositions.some((position) => !Number.isInteger(position)), 'Movement projects fractional tick positions');
+    assert.ok(
+        framePositions.some((position) => !Number.isInteger(position)),
+        'Movement projects fractional tick positions',
+    );
     const throttled = guests[1];
     const inputRoute = '**/api/rooms/*/rounds/*/inputs/**';
     let attempts = 0;
