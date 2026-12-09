@@ -35,6 +35,7 @@ export async function readRoomFrames(
     signal: AbortSignal,
     onFrame: (snapshot: Snapshot) => void,
 ) {
+    if (signal.aborted) return;
     const controller = new AbortController();
     let idle: number | undefined;
     function resetIdle() {
@@ -54,7 +55,11 @@ export async function readRoomFrames(
                 signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(18000)]),
             },
         );
-        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body)
+        if (
+            !response.ok ||
+            response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'text/event-stream' ||
+            !response.body
+        )
             return;
         reader = response.body.getReader();
         let revision = -1;
