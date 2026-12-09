@@ -107,7 +107,7 @@ pub struct Snapshot {
     code: String,
     revision: u64,
     pub(super) expires_at: i64,
-    role: &'static str,
+    pub(super) role: &'static str,
     pub(super) channel: String,
     locked: bool,
     players: Vec<PlayerView>,
@@ -115,9 +115,9 @@ pub struct Snapshot {
     displays: Vec<DisplayView>,
     own_id: Option<String>,
     pair: Option<String>,
-    round: Option<RoundView>,
+    pub(super) round: Option<RoundView>,
     playlist: Option<PlaylistView>,
-    server_now_ms: i64,
+    pub(super) server_now_ms: i64,
     next_admission_expiry_at: Option<i64>,
 }
 

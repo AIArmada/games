@@ -218,6 +218,10 @@ impl Manifest {
         self.modes.contains_key(&Mode::Party)
     }
 
+    pub fn party_realtime(&self) -> bool {
+        self.modes.get(&Mode::Party).is_some_and(|mode| mode.timing == Timing::Realtime)
+    }
+
     pub fn party_relationship(&self) -> Option<Relationship> {
         self.modes.get(&Mode::Party).map(|mode| mode.relationship)
     }
