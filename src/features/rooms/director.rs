@@ -593,13 +593,13 @@ mod tests {
         assert_eq!(result.completed, 1);
         assert_eq!(result.ends_at, 18_500);
         assert_eq!(scores(&result)[0].points, 2);
-        let session = Session::Playlist(playlist);
-        let completed = session.completed_view(100_000).unwrap();
-        assert_eq!(completed.ends_at, 13_500);
-        assert_eq!(completed.game, "fast-tap");
         assert!(playlist.round_view(100_000, None).is_none());
         assert!(!playlist.input("p-1", "a", 1, 0, 21_000));
         assert!(!playlist.cancel(20_000));
+        let session = Session::Playlist(playlist);
+        let completed = session.completed_view(100_000).unwrap();
+        assert_eq!(completed.ends_at, 13_000);
+        assert_eq!(completed.game, "fast-tap");
         assert!(Playlist::build("p".into(), 0, 20_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).is_none());
         let options = PlaylistOptions {
             minutes: 5,
