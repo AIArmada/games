@@ -51,8 +51,8 @@ pg pg_restore -U postgres --exit-on-error --no-owner --no-privileges -d "$scratc
 stage=insert_synthetic_user
 email="restore-$suffix@example.invalid"
 pg psql -X -q -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -v email="$email" <<'SQL'
-INSERT INTO users (id, name, email, password, created_at, updated_at)
-VALUES (uuidv7(), 'Synthetic restore verification', :'email', 'not-a-real-password', now(), now());
+INSERT INTO users (id, name, email, email_verified_at, google_subject, created_at, updated_at)
+VALUES (uuidv7(), 'Synthetic restore verification', :'email', now(), :'email', now(), now());
 SQL
 user_id=$(pg psql -X -qAt -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -v email="$email" <<'SQL'
 SELECT id FROM users WHERE email = :'email' AND uuid_extract_version(id) = 7;
@@ -97,9 +97,16 @@ SELECT set_config('restore_drill.email', :'email', false);
 DO $$
 BEGIN
     BEGIN
-        INSERT INTO users (id, name, email, password, created_at, updated_at)
-        VALUES (uuidv7(), 'Duplicate verification', current_setting('restore_drill.email'), 'synthetic', now(), now());
+        INSERT INTO users (id, name, email, email_verified_at, google_subject, created_at, updated_at)
+        VALUES (uuidv7(), 'Duplicate verification', current_setting('restore_drill.email'), now(), 'different-subject', now(), now());
         RAISE EXCEPTION 'Restored unique email constraint did not reject duplicate';
+    EXCEPTION WHEN unique_violation THEN
+        NULL;
+    END;
+    BEGIN
+        INSERT INTO users (id, name, email, email_verified_at, google_subject, created_at, updated_at)
+        VALUES (uuidv7(), 'Duplicate subject', 'different@example.invalid', now(), current_setting('restore_drill.email'), now(), now());
+        RAISE EXCEPTION 'Restored unique Google subject constraint did not reject duplicate';
     EXCEPTION WHEN unique_violation THEN
         NULL;
     END;

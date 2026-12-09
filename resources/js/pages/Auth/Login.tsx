@@ -14,7 +14,7 @@ export default function Login() {
               : null;
 
     return (
-        <PortalLayout locale={locale} onLocaleChange={setLocale}>
+        <PortalLayout locale={locale} onLocaleChange={setLocale} hideAccount>
             <Head title={copy.signIn} />
             <section className="mx-auto mt-8 max-w-md rounded-3xl border border-[#e5ddcd] bg-white p-6 sm:p-8">
                 <h1 className="text-3xl font-black">{copy.signIn}</h1>

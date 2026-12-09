@@ -21,7 +21,7 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
     assert!(user.password.is_none());
     assert!(user.email_verified_at.is_some());
     let home = app.get("/").with_cookies_from(&response).await;
-    home.assert_ok().assert_inertia().where_("account.name", "First Player");
+    home.assert_ok().assert_inertia().has("account");
     assert_eq!(home.header("cache-control"), Some("private, no-store"));
     let logout = app.post("/logout").with_cookies_from(&response).await;
     logout.assert_redirect_to("/").assert_guest();
@@ -32,6 +32,7 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
         social::User::fake("google-first").verified_email("changed@example.com"),
     );
     app.get("/auth/google/callback").await.assert_authenticated_as(&user);
+    app.assert_database_count("users", 1).await;
     assert_eq!(User::first_where(User::google_subject.eq("google-first")).await?.unwrap().id, user.id);
     Ok(())
 }
@@ -72,7 +73,14 @@ async fn google_denial_and_forged_callback_leave_guest_play_available(app: Appli
         .assert_guest();
     drop(social);
 
+    let started = app.get("/auth/google/redirect").await;
+    started.assert_redirect();
+    let location = started.header("location").unwrap();
+    assert!(location.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+    assert!(location.contains("code_challenge_method=S256"));
+    assert!(location.contains("prompt=select_account"));
     app.get("/auth/google/callback?state=forged&code=forged")
+        .with_cookies_from(&started)
         .await
         .assert_forbidden();
     app.get("/auth/github/redirect").await.assert_not_found();

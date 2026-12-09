@@ -11,3 +11,5 @@ Create a Web application OAuth client in Google Cloud Console (https://console.c
 ## Verify
 
 Native social fake tests cover first signup, repeat subject, email collision, missing/unverified identity, denial, forged callback, authenticated session and logout. Test real provider redirect/state using the built-in flow; fake tests are not evidence of real Google availability. Full CI on PostgreSQL 19, browser guest journeys, packaged release and explicit approved staging Google round trip are required. Do not create live test users or use actual OAuth credentials in CI. Remaining account policy and staging gates must be satisfied before enabling public registration.
+
+Restore rehearsal now seeds synthetic Google-only identity and tests both unique email and unique subject constraints after restoration. Release preflight requires private/no-store pages, and actual browser acceptance traverses login and guest continuation without contacting Google. Real provider activation remains separate.

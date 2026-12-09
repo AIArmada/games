@@ -199,6 +199,7 @@ export async function verifyRelease(origin, local, integration = false) {
     async function verifyPage(path, component, props) {
         const html = await get(path);
         verifyPageHeaders(html.headers, local);
+        assert.equal(html.headers.get('cache-control'), 'private, no-store');
         verifyInertiaHeaders(html.headers, false);
         const initial = initialInertiaPage(await html.text());
         verifyInertiaPage(initial, path, component, props);
@@ -218,6 +219,7 @@ export async function verifyRelease(origin, local, integration = false) {
         assert.equal(response.status, 200, path);
         verifyInertiaHeaders(response.headers, true);
         verifyPageHeaders(response.headers, local);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
         const page = await response.json();
         verifyInertiaPage(page, path, component, props);
         if (component === 'Party/Index') {
@@ -231,7 +233,8 @@ export async function verifyRelease(origin, local, integration = false) {
     const health = await get('/up');
     await health.arrayBuffer();
     const sortedGames = [...games].sort((a, b) => a.id.localeCompare(b.id));
-    await verifyPage('/', 'Games/Index', { games: sortedGames });
+    await verifyPage('/', 'Games/Index', { games: sortedGames, account: null });
+    await verifyPage('/login', 'Auth/Login', { account: null });
     const outdated = await fetch(origin + '/', {
         headers: {
             Accept: 'text/html, application/xhtml+xml',

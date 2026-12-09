@@ -15,6 +15,7 @@ interface Props {
     appFrame?: boolean;
     gameTitle?: string;
     gameDescription?: string;
+    hideAccount?: boolean;
 }
 
 export default function PortalLayout({
@@ -25,6 +26,7 @@ export default function PortalLayout({
     appFrame = false,
     gameTitle,
     gameDescription,
+    hideAccount = false,
 }: Props) {
     const copy = messages[locale];
 
@@ -46,7 +48,7 @@ export default function PortalLayout({
                     <Link href="/party" className="rounded-xl bg-[#196f62] px-4 py-3 text-sm font-bold text-white">
                         {copy.party}
                     </Link>
-                    <AccountControls locale={locale} />
+                    {!hideAccount && <AccountControls locale={locale} />}
                     <label className="flex items-center gap-2 text-sm font-semibold">
                         {copy.language}
                         <select

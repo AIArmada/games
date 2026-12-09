@@ -83,6 +83,16 @@ try {
     assert.equal(blockedInlineScript, true, 'An actual browser must block inline executable scripts');
     await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     await verifySkipToContent(page);
+    await page.getByRole('link', { name: 'Sign in / Sign up', exact: true }).click();
+    await page.getByRole('heading', { name: 'Sign in / Sign up', exact: true }).waitFor();
+    const google = page.getByRole('link', { name: 'Continue with Google', exact: true });
+    const unavailable = page.getByText('Google sign-in is not configured yet. You can still play as a guest.', {
+        exact: true,
+    });
+    await google.or(unavailable).waitFor();
+    if (await google.isVisible()) assert.equal(await google.getAttribute('href'), '/auth/google/redirect');
+    await page.getByRole('link', { name: 'Continue as a guest', exact: true }).click();
+    await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     for (const { manifest } of selected) {
         await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
     }
