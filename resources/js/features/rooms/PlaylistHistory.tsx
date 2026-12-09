@@ -19,6 +19,8 @@ export default function PlaylistHistory({ room, games, locale }: Props) {
     const [results, setResults] = useState<CompletedRound[] | null>(null);
     const [failed, setFailed] = useState(false);
     const { channel, code } = room;
+    const terminalId = room.completed_round?.id;
+    const expectedCount = room.playlist?.completed;
 
     useEffect(() => {
         if (!open) return;
@@ -27,14 +29,19 @@ export default function PlaylistHistory({ room, games, locale }: Props) {
         setResults(null);
         void roomRequest<CompletedRound[]>('/' + code + '/results', 'GET', channel, controller.signal).then(
             (rounds) => {
-                if (!controller.signal.aborted) setResults(rounds);
+                if (controller.signal.aborted) return;
+                if (rounds.length !== expectedCount || rounds.at(-1)?.id !== terminalId) {
+                    setFailed(true);
+                    return;
+                }
+                setResults(rounds);
             },
             () => {
                 if (!controller.signal.aborted) setFailed(true);
             },
         );
         return () => controller.abort();
-    }, [open, attempt, channel, code]);
+    }, [open, attempt, channel, code, terminalId, expectedCount]);
 
     return (
         <details

@@ -1,3 +1,12 @@
+import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogClose,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+} from '@ui-sdk/react/alert-dialog';
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import type { GameProps, Locale } from '../../resources/js/features/games/contracts';
@@ -1184,15 +1193,14 @@ export default function Game({ locale }: GameProps) {
 
     function keyboard(event: KeyboardEvent<HTMLElement>) {
         const target = event.target as HTMLElement;
+        if (target.closest('[role="dialog"], [role="alertdialog"]') || settingsOpen || confirmReset !== null) return;
         if (event.key === 'Escape') {
-            if (settingsOpen) setSettingsOpen(false);
-            else if (confirmReset !== null) setConfirmReset(null);
-            else if (paused) setPaused(false);
+            if (paused) setPaused(false);
             else if (hint) setHint(null);
             else if (visionDigit) setVisionDigit(null);
             return;
         }
-        if (target.closest('input, select, textarea, [contenteditable="true"], [role="dialog"]')) return;
+        if (target.closest('input, select, textarea, [contenteditable="true"]')) return;
         if (!board || status !== 'playing' || finished || selected < 0) return;
         if ((event.key === 'Enter' || event.key === ' ') && target.closest('button')) return;
         if (inputBlocked) return;
@@ -1936,142 +1944,133 @@ export default function Game({ locale }: GameProps) {
             <output ref={stats} data-testid="sudoku-night-stats" className="sr-only" aria-hidden="true">
                 {JSON.stringify({ unitsDone, gardensDone, score, bestCascade })}
             </output>
-            {settingsOpen && (
-                <div
-                    className="fixed inset-0 z-50 grid place-items-center bg-[#06101f]/70 p-4"
-                    role="presentation"
-                    onClick={(event) => {
-                        if (event.target === event.currentTarget) setSettingsOpen(false);
-                    }}
+            <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+                <DialogBackdrop className="fixed inset-0 z-50 bg-[#06101f]/70" />
+                <DialogContent
+                    initialFocus='[data-testid="sudoku-settings-close"]'
+                    finalFocus={confirmReset === null ? 'trigger' : 'none'}
+                    className="fixed inset-0 z-50 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-3xl bg-[#10233c] p-5 text-teal-50 shadow-2xl"
                 >
-                    <div
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="sudoku-settings-title"
-                        className="w-full max-w-md rounded-3xl bg-[#10233c] p-5 text-teal-50 shadow-2xl"
-                    >
-                        <div className="flex items-center justify-between gap-2">
-                            <h3 id="sudoku-settings-title" className="text-xl font-black">
-                                {copy.settings}
-                            </h3>
-                            <button
-                                type="button"
-                                autoFocus
-                                aria-label={copy.close}
-                                onClick={() => setSettingsOpen(false)}
-                                className="grid size-9 place-items-center rounded-full border border-white/15 bg-white/10 font-black"
-                            >
-                                ×
-                            </button>
-                        </div>
-                        <div className="mt-4 grid gap-3">
-                            <label className="grid gap-1 text-xs font-bold">
-                                {copy.difficulty}
-                                <select
-                                    value={difficulty}
-                                    onChange={(event) => requestReset(Number(event.target.value), mode)}
-                                    className="rounded-xl border border-white/15 bg-[#0b1626] px-3 py-3 text-sm"
-                                >
-                                    <option value={0}>{copy.calm}</option>
-                                    <option value={1}>{copy.flow}</option>
-                                    <option value={2}>{copy.master}</option>
-                                </select>
-                            </label>
-                            <label className="grid gap-1 text-xs font-bold">
-                                {copy.mode}
-                                <select
-                                    value={mode}
-                                    onChange={(event) => requestReset(difficulty, event.target.value as GameMode)}
-                                    className="rounded-xl border border-white/15 bg-[#0b1626] px-3 py-3 text-sm"
-                                >
-                                    <option value="restore">{copy.restoreMode}</option>
-                                    <option value="rush">{copy.rushMode}</option>
-                                </select>
-                            </label>
-                            <label className="grid gap-1 text-xs font-bold">
-                                {copy.timer}
-                                <select
-                                    value={preferences.timer}
-                                    onChange={(event) => updatePreferences({ timer: event.target.value as TimerMode })}
-                                    className="rounded-xl border border-white/15 bg-[#0b1626] px-3 py-3 text-sm"
-                                >
-                                    <option value="off">{copy.timerOff}</option>
-                                    <option value="end">{copy.timerEnd}</option>
-                                    <option value="always">{copy.timerAlways}</option>
-                                </select>
-                            </label>
-                            <label className="flex items-center gap-2 text-sm font-bold">
-                                <input
-                                    type="checkbox"
-                                    checked={preferences.sound}
-                                    onChange={(event) => updatePreferences({ sound: event.target.checked })}
-                                    className="size-5 accent-amber-400"
-                                />
-                                {copy.sound}
-                            </label>
-                            <label className="flex items-center gap-2 text-sm font-bold">
-                                <input
-                                    type="checkbox"
-                                    checked={preferences.reduceMotion}
-                                    onChange={(event) => updatePreferences({ reduceMotion: event.target.checked })}
-                                    className="size-5 accent-amber-400"
-                                />
-                                {copy.reduceMotion}
-                            </label>
-                            <p className="rounded-xl bg-white/5 p-3 text-xs leading-relaxed text-teal-100/70">
-                                {copy.instructions}
-                            </p>
-                            <p className="rounded-xl bg-white/5 p-3 text-xs text-teal-100/70">
-                                {copy.sanctuary}:{' '}
-                                {format(copy.sanctuaryLine, { puzzles: sanctuary.puzzles, gardens: sanctuary.gardens })}
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setSettingsOpen(false);
-                                requestReset(difficulty, mode);
-                            }}
-                            className="mt-4 w-full rounded-xl bg-amber-400 px-4 py-3 font-black text-teal-950"
+                    <div className="flex items-center justify-between gap-2">
+                        <DialogTitle className="text-xl font-black">{copy.settings}</DialogTitle>
+                        <DialogClose
+                            aria-label={copy.close}
+                            data-testid="sudoku-settings-close"
+                            className="grid size-9 place-items-center rounded-full border border-white/15 bg-white/10 font-black"
                         >
-                            {copy.newPuzzle}
-                        </button>
+                            ×
+                        </DialogClose>
                     </div>
-                </div>
-            )}
-
-            {confirmReset !== null && (
-                <div className="fixed inset-0 z-50 grid place-items-center bg-[#06101f]/70 p-4">
-                    <div
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="sudoku-confirm-title"
-                        className="w-full max-w-sm rounded-3xl bg-[#10233c] p-5 text-teal-50 shadow-2xl"
+                    <div className="mt-4 grid gap-3">
+                        <label className="grid gap-1 text-xs font-bold">
+                            {copy.difficulty}
+                            <select
+                                value={difficulty}
+                                onChange={(event) => requestReset(Number(event.target.value), mode)}
+                                className="rounded-xl border border-white/15 bg-[#0b1626] px-3 py-3 text-sm"
+                            >
+                                <option value={0}>{copy.calm}</option>
+                                <option value={1}>{copy.flow}</option>
+                                <option value={2}>{copy.master}</option>
+                            </select>
+                        </label>
+                        <label className="grid gap-1 text-xs font-bold">
+                            {copy.mode}
+                            <select
+                                value={mode}
+                                onChange={(event) => requestReset(difficulty, event.target.value as GameMode)}
+                                className="rounded-xl border border-white/15 bg-[#0b1626] px-3 py-3 text-sm"
+                            >
+                                <option value="restore">{copy.restoreMode}</option>
+                                <option value="rush">{copy.rushMode}</option>
+                            </select>
+                        </label>
+                        <label className="grid gap-1 text-xs font-bold">
+                            {copy.timer}
+                            <select
+                                value={preferences.timer}
+                                onChange={(event) => updatePreferences({ timer: event.target.value as TimerMode })}
+                                className="rounded-xl border border-white/15 bg-[#0b1626] px-3 py-3 text-sm"
+                            >
+                                <option value="off">{copy.timerOff}</option>
+                                <option value="end">{copy.timerEnd}</option>
+                                <option value="always">{copy.timerAlways}</option>
+                            </select>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm font-bold">
+                            <input
+                                type="checkbox"
+                                checked={preferences.sound}
+                                onChange={(event) => updatePreferences({ sound: event.target.checked })}
+                                className="size-5 accent-amber-400"
+                            />
+                            {copy.sound}
+                        </label>
+                        <label className="flex items-center gap-2 text-sm font-bold">
+                            <input
+                                type="checkbox"
+                                checked={preferences.reduceMotion}
+                                onChange={(event) => updatePreferences({ reduceMotion: event.target.checked })}
+                                className="size-5 accent-amber-400"
+                            />
+                            {copy.reduceMotion}
+                        </label>
+                        <p className="rounded-xl bg-white/5 p-3 text-xs leading-relaxed text-teal-100/70">
+                            {copy.instructions}
+                        </p>
+                        <p className="rounded-xl bg-white/5 p-3 text-xs text-teal-100/70">
+                            {copy.sanctuary}:{' '}
+                            {format(copy.sanctuaryLine, { puzzles: sanctuary.puzzles, gardens: sanctuary.gardens })}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setSettingsOpen(false);
+                            requestReset(difficulty, mode);
+                        }}
+                        className="mt-4 w-full rounded-xl bg-amber-400 px-4 py-3 font-black text-teal-950"
                     >
-                        <h3 id="sudoku-confirm-title" className="text-xl font-black">
-                            {copy.confirmTitle}
-                        </h3>
-                        <p className="mt-2 text-sm text-teal-100/70">{copy.confirmBody}</p>
-                        <div className="mt-5 grid grid-cols-2 gap-2">
-                            <button
-                                type="button"
-                                autoFocus
-                                onClick={() => setConfirmReset(null)}
-                                className={controlClass}
-                            >
-                                {copy.cancel}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => reset(confirmReset.level, confirmReset.mode)}
-                                className="rounded-xl bg-amber-400 px-4 py-3 font-black text-teal-950"
-                            >
-                                {copy.confirmStart}
-                            </button>
-                        </div>
+                        {copy.newPuzzle}
+                    </button>
+                </DialogContent>
+            </Dialog>
+
+            <AlertDialog
+                open={confirmReset !== null}
+                dismissible
+                onOpenChange={(open, details) => {
+                    if (!open) {
+                        if (details.returnValue === 'confirm' && confirmReset !== null) {
+                            reset(confirmReset.level, confirmReset.mode);
+                        } else {
+                            setConfirmReset(null);
+                        }
+                    }
+                }}
+            >
+                <AlertDialogBackdrop className="fixed inset-0 z-50 bg-[#06101f]/70" />
+                <AlertDialogContent
+                    initialFocus='[data-testid="sudoku-confirm-cancel"]'
+                    className="fixed inset-0 z-50 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl bg-[#10233c] p-5 text-teal-50 shadow-2xl"
+                >
+                    <AlertDialogTitle className="text-xl font-black">{copy.confirmTitle}</AlertDialogTitle>
+                    <AlertDialogDescription className="mt-2 text-sm text-teal-100/70">
+                        {copy.confirmBody}
+                    </AlertDialogDescription>
+                    <div className="mt-5 grid grid-cols-2 gap-2">
+                        <AlertDialogClose value="cancel" data-testid="sudoku-confirm-cancel" className={controlClass}>
+                            {copy.cancel}
+                        </AlertDialogClose>
+                        <AlertDialogClose
+                            value="confirm"
+                            className="rounded-xl bg-amber-400 px-4 py-3 font-black text-teal-950"
+                        >
+                            {copy.confirmStart}
+                        </AlertDialogClose>
                     </div>
-                </div>
-            )}
+                </AlertDialogContent>
+            </AlertDialog>
 
             {summary && finished && (
                 <div

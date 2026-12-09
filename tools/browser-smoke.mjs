@@ -606,14 +606,21 @@ try {
             }
             await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
             await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
+            const stoppedResponse = page.waitForResponse(
+                (response) => response.request().method() === 'DELETE' && response.url().endsWith('/api/rooms/' + roomCode + '/playlist'),
+            );
             await page.getByRole('button', { name: 'Stop playlist' }).click();
+            const stopped = await stoppedResponse;
+            assert.ok(stopped.ok());
+            const completedCount = (await stopped.json()).playlist.completed;
+            assert.ok(completedCount > 0);
             await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             for (const participant of [page, guest, display]) {
                 const history = participant.getByTestId('playlist-history');
                 await history.locator('summary').click();
                 await history.getByTestId('round-scoreboard').first().waitFor();
-                assert.equal(await history.getByTestId('round-scoreboard').count(), 1);
+                assert.equal(await history.getByTestId('round-scoreboard').count(), completedCount);
             }
             await expandRoster(2);
             const fastTap = partyGames.find(({ manifest }) => manifest.id === 'fast-tap');
