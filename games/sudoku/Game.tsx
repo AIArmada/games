@@ -1384,7 +1384,10 @@ export default function Game({ locale }: GameProps) {
             </div>
 
             <div
-                className="mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm"
+                className={
+                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm' +
+                    (coach ? ' sm:hidden' : '')
+                }
                 role="status"
                 aria-live="polite"
             >
