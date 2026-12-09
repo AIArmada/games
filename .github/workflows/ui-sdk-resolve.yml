@@ -1,0 +1,27 @@
+name: Resolve UI SDK lock (temporary)
+on:
+    push:
+        branches: [feat/ui-sdk-foundation]
+permissions:
+    contents: read
+jobs:
+    resolve:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: Resolve exact registry releases
+              run: |
+                  npm install --package-lock-only --ignore-scripts --save-exact @ui-sdk/react @ui-sdk/core
+                  git hash-object package.json package-lock.json
+                  git diff -- package.json package-lock.json
+            - name: Read installed documentation and verify peer resolution
+              run: |
+                  npm ci --ignore-scripts
+                  npm ls @ui-sdk/core @ui-sdk/react react react-dom
+                  cat node_modules/@ui-sdk/react/docs/llms.txt
+                  cat node_modules/@ui-sdk/react/docs/components/dialog.md
+                  find node_modules/@ui-sdk/core/skills/ui-sdk -type f -exec git hash-object {} \;
+                  npm run types:check

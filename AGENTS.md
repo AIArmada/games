@@ -4,7 +4,7 @@ Start every task by reading [docs/README.md](docs/README.md), [docs/HANDOVER.md]
 
 # Laravel for Rust Application
 
-This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
+This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend. UI SDK (`@ui-sdk/core` and `@ui-sdk/react`) is the shared interactive UI foundation. Before using UI SDK, follow the `.agents/skills/ui-sdk/SKILL.md` skill and read `node_modules/@ui-sdk/react/docs/llms.txt` plus the relevant installed component pages. Use public component subpath imports, not a parallel component library or hand-written modal/selection behaviors. Keep native game renderers and domain-specific gameplay controls. Do not expose agent actions, WebMCP, or room credentials without separate authorization and safety review.
 
 ## Official framework references
 
