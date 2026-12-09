@@ -219,7 +219,9 @@ impl Manifest {
     }
 
     pub fn party_realtime(&self) -> bool {
-        self.modes.get(&Mode::Party).is_some_and(|mode| mode.timing == Timing::Realtime)
+        self.modes
+            .get(&Mode::Party)
+            .is_some_and(|mode| mode.timing == Timing::Realtime)
     }
 
     pub fn party_relationship(&self) -> Option<Relationship> {

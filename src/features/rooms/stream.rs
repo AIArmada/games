@@ -66,9 +66,14 @@ struct Frames {
 
 pub(super) async fn open(code: &str, id: String, credential: Credential) -> laravel::Result<EventStream> {
     let key = storage::key(code)?;
-    let initial = authorized_snapshot(&key, &credential).await?.ok_or_else(|| laravel::abort(404))?;
+    let initial = authorized_snapshot(&key, &credential)
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
     if !current_round(&initial, &id)
-        || initial.round.as_ref().is_none_or(|round| initial.server_now_ms >= round.ends_at)
+        || initial
+            .round
+            .as_ref()
+            .is_none_or(|round| initial.server_now_ms >= round.ends_at)
     {
         return Err(laravel::abort(404));
     }
@@ -108,7 +113,10 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
         if Instant::now() >= state.deadline || !current_round(&snapshot, &state.id) {
             return None;
         }
-        state.finished = snapshot.round.as_ref().is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
+        state.finished = snapshot
+            .round
+            .as_ref()
+            .is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
         state.next = (started + FRAME_PERIOD).max(Instant::now());
         Some((Json(snapshot), state))
     }))

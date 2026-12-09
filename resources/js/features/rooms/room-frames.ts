@@ -44,14 +44,18 @@ export async function readRoomFrames(
     resetIdle();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
-        const response = await fetch('/api/rooms/' + credentials.code + '/rounds/' + encodeURIComponent(round) + '/frames', {
-            headers: { Accept: 'text/event-stream', 'X-Party-Admission': credentials.channel },
-            credentials: 'same-origin',
-            cache: 'no-store',
-            redirect: 'error',
-            signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(18000)]),
-        });
-        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) return;
+        const response = await fetch(
+            '/api/rooms/' + credentials.code + '/rounds/' + encodeURIComponent(round) + '/frames',
+            {
+                headers: { Accept: 'text/event-stream', 'X-Party-Admission': credentials.channel },
+                credentials: 'same-origin',
+                cache: 'no-store',
+                redirect: 'error',
+                signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(18000)]),
+            },
+        );
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body)
+            return;
         reader = response.body.getReader();
         let revision = -1;
         let serverTime = -Infinity;

@@ -30,7 +30,11 @@ export default async function verify({ page, guests, display, output }) {
                     const start = performance.now();
                     let last = -1;
                     function sample() {
-                        const tick = Number(document.querySelector('[data-testid="pulse-authoritative-frame"]')?.getAttribute('data-tick'));
+                        const tick = Number(
+                            document
+                                .querySelector('[data-testid="pulse-authoritative-frame"]')
+                                ?.getAttribute('data-tick'),
+                        );
                         if (Number.isInteger(tick) && tick !== last) {
                             samples.push({ tick, at: performance.now() });
                             last = tick;
