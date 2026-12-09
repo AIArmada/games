@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use laravel::http::Json;
 use laravel::http::sse::EventStream;
 use laravel::redis;
-use laravel::stream;
+use laravel::stream::stream;
 
 use super::{credential::Credential, limits::Action, now_ms, state::Snapshot, storage};
 
@@ -55,15 +55,6 @@ async fn authorized_snapshot(key: &str, credential: &Credential) -> laravel::Res
     Ok(Some(room.snapshot(role, now)))
 }
 
-struct Frames {
-    key: String,
-    id: String,
-    credential: Credential,
-    deadline: Instant,
-    next: Instant,
-    finished: bool,
-}
-
 pub(super) async fn open(code: &str, id: String, credential: Credential) -> laravel::Result<EventStream> {
     let key = storage::key(code)?;
     let initial = authorized_snapshot(&key, &credential)
@@ -80,45 +71,41 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
     Action::Read.enforce(&initial.channel).await?;
     let now = Instant::now();
     reserve(&initial.channel, &id).await?;
-    let frames = Frames {
-        key,
-        id,
-        credential,
-        deadline: now + MAX_LIFETIME,
-        next: now,
-        finished: false,
-    };
-    Ok(EventStream::new(stream::unfold(frames, |mut state| async move {
-        if state.finished || state.next >= state.deadline {
-            return None;
-        }
-        tokio::time::sleep_until(state.next.into()).await;
-        if Instant::now() >= state.deadline {
-            return None;
-        }
-        let started = Instant::now();
-        let snapshot = match tokio::time::timeout(
-            Duration::from_millis(250),
-            authorized_snapshot(&state.key, &state.credential),
-        )
-        .await
-        {
-            Ok(Ok(Some(snapshot))) => snapshot,
-            Ok(Err(error)) => {
-                laravel::report(error);
-                return None;
+    let deadline = now + MAX_LIFETIME;
+    Ok(EventStream::new(stream! {
+        let mut next = now;
+        while next < deadline {
+            tokio::time::sleep_until(next.into()).await;
+            if Instant::now() >= deadline {
+                break;
             }
-            _ => return None,
-        };
-        if Instant::now() >= state.deadline || !current_round(&snapshot, &state.id) {
-            return None;
+            let started = Instant::now();
+            let snapshot = match tokio::time::timeout(
+                Duration::from_millis(250),
+                authorized_snapshot(&key, &credential),
+            )
+            .await
+            {
+                Ok(Ok(Some(snapshot))) => snapshot,
+                Ok(Err(error)) => {
+                    laravel::report(error);
+                    break;
+                }
+                _ => break,
+            };
+            if Instant::now() >= deadline || !current_round(&snapshot, &id) {
+                break;
+            }
+            let finished = snapshot
+                .round
+                .as_ref()
+                .is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
+            next = (started + FRAME_PERIOD).max(Instant::now());
+            yield Json(snapshot);
+            if finished {
+                break;
+            }
         }
-        state.finished = snapshot
-            .round
-            .as_ref()
-            .is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
-        state.next = (started + FRAME_PERIOD).max(Instant::now());
-        Some((Json(snapshot), state))
-    }))
+    })
     .without_end_event())
 }
