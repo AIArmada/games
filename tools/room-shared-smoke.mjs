@@ -478,6 +478,8 @@ async function observeFrames(base, code, round, observer, signal) {
     let frames = 0;
     let firstFrameMs = null;
     const activeTicks = new Set();
+    let firstActiveAt = null;
+    let lastActiveAt = null;
     const intervals = [];
     let receivedAt = null;
     const decoder = createFrameDecoder((snapshot) => {
@@ -504,7 +506,11 @@ async function observeFrames(base, code, round, observer, signal) {
         } else {
             firstFrameMs = Math.round(now - began);
         }
-        if (snapshot.server_now_ms >= round.starts_at) activeTicks.add(tick);
+        if (snapshot.server_now_ms >= round.starts_at) {
+            activeTicks.add(tick);
+            firstActiveAt ??= now;
+            lastActiveAt = now;
+        }
         receivedAt = now;
         last = snapshot;
         assert.ok(++frames <= 400, 'Bounded frame stream must not exceed its lifetime/cadence');
@@ -530,6 +536,8 @@ async function observeFrames(base, code, round, observer, signal) {
                 firstFrameMs,
                 frames,
                 distinctActiveTicks: activeTicks.size,
+                firstActiveAtMs: Math.round(firstActiveAt),
+                lastActiveAtMs: Math.round(lastActiveAt),
                 frameIntervalMs: latencySummary(intervals),
             },
         };
@@ -568,7 +576,6 @@ async function continuousNetworkQualification(displayCount = 0) {
             assert.equal(snapshot.own_id, null);
             assert.deepEqual(snapshot.pending, []);
             assert.deepEqual(snapshot.displays, []);
-            await request(peer, path + '/rounds/' + started.round.id + '/inputs/1/1', 'POST', display.auth, 409);
         }
         assert.equal(started.round.data.tick_ms, 50);
         assert.equal(started.round.data.lease_ticks, 8);
@@ -587,6 +594,14 @@ async function continuousNetworkQualification(displayCount = 0) {
                 observeFrames(index % 2 ? peer : primary, host.code, started.round, observer, signal),
             ),
         );
+        if (displays.length) {
+            await delay(Math.max(0, start - performance.now()));
+            const active = await request(primary, path, 'GET', host.auth);
+            assert.ok(active.server_now_ms >= active.round.starts_at && active.server_now_ms < active.round.ends_at);
+            for (const display of displays) {
+                await request(peer, path + '/rounds/' + started.round.id + '/inputs/1/1', 'POST', display.auth, 409);
+            }
+        }
         const reports = await Promise.all(
             guests.map((guest, index) =>
                 paceInputs({
@@ -713,8 +728,13 @@ if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
     const observers = reports.flatMap((report) => report.concurrentFrameStreams);
     assert.equal(observers.length, 18);
     assert.equal(observers.filter((observer) => observer.role === 'display').length, 8);
+    const overlapMs =
+        Math.min(...observers.map((observer) => observer.lastActiveAtMs)) -
+        Math.max(...observers.map((observer) => observer.firstActiveAtMs));
+    assert.ok(overlapMs >= 8000, 'All 18 streams must overlap during active gameplay');
     const report = {
         profile: 'sustained',
+        activeStreamOverlapMs: overlapMs,
         rooms: reports,
         observers: observers.length,
         elapsedMs: Math.round(performance.now() - began),
