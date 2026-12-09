@@ -607,7 +607,9 @@ try {
             await page.screenshot({ path: output + '/party-director-host.png', fullPage: true });
             await guest.screenshot({ path: output + '/party-director-player.png', fullPage: true });
             const stoppedResponse = page.waitForResponse(
-                (response) => response.request().method() === 'DELETE' && response.url().endsWith('/api/rooms/' + roomCode + '/playlist'),
+                (response) =>
+                    response.request().method() === 'DELETE' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/playlist'),
             );
             await page.getByRole('button', { name: 'Stop playlist' }).click();
             const stopped = await stoppedResponse;
