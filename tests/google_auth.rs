@@ -10,12 +10,18 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
             .name("First Player")
             .verified_email("FIRST@example.com"),
     );
-    app.get("/login").await.assert_ok().assert_inertia().component("Auth/Login");
+    app.get("/login")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Auth/Login");
     app.get("/auth/google/redirect").await.assert_redirect();
     social.assert_redirected(Provider::GOOGLE);
     let response = app.get("/auth/google/callback").await;
     response.assert_redirect_to("/").assert_authenticated();
-    let user = User::first_where(User::google_subject.eq("google-first")).await?.unwrap();
+    let user = User::first_where(User::google_subject.eq("google-first"))
+        .await?
+        .unwrap();
     assert_eq!(user.id.to_string().as_bytes()[14], b'7');
     assert_eq!(user.email, "first@example.com");
     assert!(user.password.is_none());
@@ -33,7 +39,13 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
     );
     app.get("/auth/google/callback").await.assert_authenticated_as(&user);
     app.assert_database_count("users", 1).await;
-    assert_eq!(User::first_where(User::google_subject.eq("google-first")).await?.unwrap().id, user.id);
+    assert_eq!(
+        User::first_where(User::google_subject.eq("google-first"))
+            .await?
+            .unwrap()
+            .id,
+        user.id
+    );
     Ok(())
 }
 
@@ -51,7 +63,11 @@ async fn google_rejects_unverified_identity_and_email_collision(app: Application
         ("unverified-subject", "other@example.com", false),
     ] {
         let profile = social::User::fake(subject);
-        let profile = if verified { profile.verified_email(email) } else { profile.unverified_email(email) };
+        let profile = if verified {
+            profile.verified_email(email)
+        } else {
+            profile.unverified_email(email)
+        };
         let _social = social::fake().with(Provider::GOOGLE, profile);
         app.get("/auth/google/callback")
             .await

@@ -36,9 +36,11 @@ export const messages = {
         signOut: 'Sign out',
         signedIn: 'Signed in as',
         googleUnavailable: 'Google sign-in is not configured yet. You can still play as a guest.',
-        googleIntro: 'Use your Google account to sign in or create an account. Your game history stays private on this device.',
+        googleIntro:
+            'Use your Google account to sign in or create an account. Your game history stays private on this device.',
         googleCancelled: 'Sign-in cancelled. You can try again.',
-        googleIdentityRejected: 'We could not confirm your Google identity. Try another account or continue as a guest.',
+        googleIdentityRejected:
+            'We could not confirm your Google identity. Try another account or continue as a guest.',
         continueGuest: 'Continue as a guest',
         appLeaderboardBody: 'Public rankings are not live yet. Solo scores are practice only and stay on this device.',
         appClose: 'Close',
