@@ -7,3 +7,8 @@ export function snapshotRefreshDelay(room: Snapshot | null, games: GameManifest[
     const timing = games.find((game) => game.id === round.game)?.modes.party?.timing;
     return timing === 'realtime' ? 250 : 500;
 }
+
+export function snapshotWaitMs(cadence: number, lastStartedAt: number, now: number, blockedUntil: number): number {
+    const wait = cadence === 250 ? lastStartedAt + cadence - now : cadence;
+    return Math.max(0, wait, blockedUntil - now);
+}

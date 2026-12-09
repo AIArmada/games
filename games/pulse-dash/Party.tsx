@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
+import { createContinuousInput } from '../../resources/js/features/rooms/continuous-input';
 import { projectPosition } from './motion';
 
 interface PulseView {
@@ -39,11 +40,8 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const roundId = round?.id;
     const own = round?.scores.find((score) => score.id === room.own_id);
     const playing = Boolean(round && own && room.role === 'player' && now >= round.starts_at && now < round.ends_at);
-    const wanted = useRef(neutral);
-    const pending = useRef(false);
     const sequence = useRef(0);
-    const lastSent = useRef(neutral);
-    const blockedUntil = useRef(0);
+    const commands = useRef<ReturnType<typeof createContinuousInput> | null>(null);
     const latest = useRef({ onInput, sequence: own?.sequence ?? 0 });
 
     useEffect(() => {
@@ -53,45 +51,28 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     useEffect(() => {
         if (!playing || !roundId) return;
         const id = roundId;
-        const stop = () => {
-            wanted.current = neutral;
-        };
-        async function send() {
-            if (
-                pending.current ||
-                performance.now() < blockedUntil.current ||
-                (wanted.current === neutral && lastSent.current === neutral)
-            ) {
-                return;
-            }
-            const value = wanted.current;
-            pending.current = true;
-            lastSent.current = value;
-            sequence.current = Math.max(sequence.current, latest.current.sequence) + 1;
-            try {
-                const result = await latest.current.onInput(id, sequence.current, value);
-                if (!result.accepted) {
-                    blockedUntil.current = performance.now() + result.retryAfterMs;
-                    wanted.current = neutral;
-                    lastSent.current = neutral;
-                }
-            } finally {
-                pending.current = false;
-            }
-        }
-        const timer = window.setInterval(() => {
-            if (document.hidden || !navigator.onLine) stop();
-            void send();
-        }, 50);
+        const input = createContinuousInput({
+            neutral,
+            now: () => performance.now(),
+            schedule: (callback, delay) => window.setTimeout(callback, delay),
+            cancel: (timer) => window.clearTimeout(timer),
+            canSend: () => !document.hidden && navigator.onLine,
+            send: (value) => {
+                sequence.current = Math.max(sequence.current, latest.current.sequence) + 1;
+                return latest.current.onInput(id, sequence.current, value);
+            },
+        });
+        commands.current = input;
+        const stop = () => input.release();
         window.addEventListener('blur', stop);
         document.addEventListener('visibilitychange', stop);
         window.addEventListener('offline', stop);
         return () => {
-            window.clearInterval(timer);
+            input.dispose();
+            commands.current = null;
             window.removeEventListener('blur', stop);
             document.removeEventListener('visibilitychange', stop);
             window.removeEventListener('offline', stop);
-            stop();
         };
     }, [playing, roundId]);
 
@@ -105,11 +86,11 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const lane = (data.offset + Math.floor(Math.max(0, tick - 1) / 20)) % 3;
 
     function press(value: number) {
-        if (performance.now() >= blockedUntil.current) wanted.current = value;
+        commands.current?.press(value);
     }
 
     function release(value: number) {
-        if (wanted.current === value) wanted.current = neutral;
+        commands.current?.release(value);
     }
 
     return (
