@@ -9,6 +9,7 @@ const levelSelect = (page) => page.getByLabel(/Puzzle level|Tahap teka-teki/);
 
 async function boardValues(page) {
     await cell(page, 80).waitFor();
+    await page.locator('[data-testid^="sudoku-cell-"][data-given="true"]').first().waitFor();
     return page
         .locator('[data-testid^="sudoku-cell-"]')
         .evaluateAll((elements) => elements.map((element) => Number(element.dataset.value)));
