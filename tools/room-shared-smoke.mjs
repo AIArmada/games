@@ -33,6 +33,12 @@ async function request(base, path, method = 'GET', auth, expected = 200) {
     }
 }
 
+async function openFrames(base, suffix, admission, signal = AbortSignal.timeout(10000)) {
+    const headers = { Accept: 'text/event-stream' };
+    if (admission) Object.assign(headers, { 'X-Party-Admission': admission.channel, Cookie: admission.cookie });
+    return fetch(base + '/api/rooms' + suffix, { headers, signal });
+}
+
 async function authorize(base, channel, auth, expected) {
     const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
     if (auth) Object.assign(headers, { 'X-Party-Admission': auth.channel, Cookie: auth.cookie });
@@ -238,11 +244,6 @@ try {
     console.log('Paced input baseline: ' + JSON.stringify(rapidMetrics));
 
     const framePath = path + '/rounds/' + rapid.round.id + '/frames';
-    async function openFrames(base, suffix, admission) {
-        const headers = { Accept: 'text/event-stream' };
-        if (admission) Object.assign(headers, { 'X-Party-Admission': admission.channel, Cookie: admission.cookie });
-        return fetch(base + '/api/rooms' + suffix, { headers, signal: AbortSignal.timeout(10000) });
-    }
     const deniedFrame = await openFrames(primary, framePath);
     assert.equal(deniedFrame.status, 404);
     await deniedFrame.arrayBuffer();
@@ -464,10 +465,81 @@ async function multiRoomPlaylists() {
     }
 }
 
+async function observeFrames(base, code, round, observer, signal) {
+    const began = performance.now();
+    const response = await openFrames(base, '/' + code + '/rounds/' + round.id + '/frames', observer.auth, signal);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream(?:;|$)/);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.equal(response.headers.get('x-accel-buffering'), 'no');
+    const reader = response.body.getReader();
+    const utf8 = new TextDecoder('utf-8', { fatal: true });
+    let last = null;
+    let frames = 0;
+    let firstFrameMs = null;
+    const activeTicks = new Set();
+    const intervals = [];
+    let receivedAt = null;
+    const decoder = createFrameDecoder((snapshot) => {
+        const now = performance.now();
+        assert.equal(snapshot.code, code);
+        assert.equal(snapshot.channel, observer.auth.channel);
+        assert.equal(snapshot.role, observer.role);
+        assert.equal(snapshot.round.id, round.id);
+        assert.equal(snapshot.round.game, 'pulse-dash');
+        assert.ok(Number.isSafeInteger(snapshot.revision));
+        assert.ok(Number.isSafeInteger(snapshot.server_now_ms));
+        const tick = snapshot.round.data.tick;
+        assert.ok(Number.isSafeInteger(tick) && tick >= 0 && tick <= snapshot.round.data.ticks);
+        if (observer.role !== 'host') assert.deepEqual(snapshot.pending, []);
+        if (last) {
+            assert.ok(snapshot.revision >= last.revision);
+            assert.ok(snapshot.server_now_ms >= last.server_now_ms);
+            assert.ok(tick >= last.round.data.tick);
+            intervals.push(now - receivedAt);
+        } else {
+            firstFrameMs = Math.round(now - began);
+        }
+        if (snapshot.server_now_ms >= round.starts_at) activeTicks.add(tick);
+        receivedAt = now;
+        last = snapshot;
+        assert.ok(++frames <= 400, 'Bounded frame stream must not exceed its lifetime/cadence');
+    });
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+                decoder.push(utf8.decode());
+                decoder.finish();
+                break;
+            }
+            decoder.push(utf8.decode(value, { stream: true }));
+        }
+        assert.ok(last && last.server_now_ms >= round.ends_at, 'Stream must deliver the final authoritative frame');
+        assert.equal(last.round.data.tick, last.round.data.ticks);
+        assert.ok(activeTicks.size >= 100, 'Concurrent delivery must exceed the four-Hz fallback cadence');
+        return {
+            finalScores: last.round.scores,
+            metrics: {
+                role: observer.role,
+                server: base === primary ? 'primary' : 'peer',
+                firstFrameMs,
+                frames,
+                distinctActiveTicks: activeTicks.size,
+                frameIntervalMs: latencySummary(intervals),
+            },
+        };
+    } finally {
+        await reader.cancel().catch(() => {});
+    }
+}
+
 async function continuousNetworkQualification() {
     const host = await request(primary, '', 'POST');
     const path = '/' + host.code;
     const profiles = [0, 40, 80, 150];
+    const controller = new AbortController();
+    let streams;
     try {
         const guests = [];
         for (const [index, delayMs] of profiles.entries()) {
@@ -478,9 +550,21 @@ async function continuousNetworkQualification() {
         }
         const started = await request(peer, path + '/rounds/pulse-dash', 'POST', host.auth);
         assert.equal(started.round.data.tick_ms, 50);
+        assert.equal(started.round.data.lease_ticks, 8);
+        const leaseTicks = started.round.data.lease_ticks;
         const offset = started.round.data.offset;
         const start = performance.now() + Math.max(0, started.round.starts_at - started.server_now_ms) + 150;
         const ticks = 120;
+        const observers = [
+            { auth: host.auth, role: 'host' },
+            ...guests.map((guest) => ({ auth: guest.auth, role: 'player' })),
+        ];
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
+        streams = Promise.allSettled(
+            observers.map((observer, index) =>
+                observeFrames(index % 2 ? peer : primary, host.code, started.round, observer, signal),
+            ),
+        );
         const reports = await Promise.all(
             guests.map((guest, index) =>
                 paceInputs({
@@ -536,6 +620,12 @@ async function continuousNetworkQualification() {
         const final = await request(peer, path, 'GET', host.auth);
         assert.ok(final.server_now_ms >= final.round.ends_at);
         assert.equal(final.round.data.tick, final.round.data.ticks);
+        const delivery = await streams;
+        const frameMeasurements = delivery.map((result) => {
+            if (result.status === 'rejected') throw result.reason;
+            assert.deepEqual(result.value.finalScores, final.round.scores);
+            return result.value.metrics;
+        });
         const measurements = [];
         for (const [index, report] of reports.entries()) {
             const guest = guests[index];
@@ -544,7 +634,7 @@ async function continuousNetworkQualification() {
             const score = final.round.scores.find((entry) => entry.id === guest.room.own_id);
             assert.equal(score.sequence, report.latest.sequence);
             assert.ok(score.score >= report.latest.score && score.score <= final.round.data.ticks);
-            assert.ok(score.score - report.latest.score <= 6, 'Expired steering lease cannot keep scoring');
+            assert.ok(score.score - report.latest.score <= leaseTicks, 'Expired steering lease cannot keep scoring');
             const personal = await request(primary, path, 'GET', guest.auth);
             assert.deepEqual(personal.round.scores, final.round.scores);
             await request(
@@ -573,13 +663,17 @@ async function continuousNetworkQualification() {
             workload: 'Four simultaneous Pulse Dash players following the same lane schedule, two hosted app processes',
             offeredHz: 20,
             syntheticDelay: true,
+            leaseMs: leaseTicks * started.round.data.tick_ms,
             leaseExpiryVerified: true,
             finalConvergenceVerified: true,
             profiles: measurements,
+            concurrentFrameStreams: frameMeasurements,
         };
         await writeFile(join(output, 'pulse-network-qualification.json'), JSON.stringify(report, null, 2) + '\n');
         console.log('Pulse Dash network qualification: ' + JSON.stringify(report));
     } finally {
+        controller.abort();
+        await streams;
         await request(primary, path, 'DELETE', host.auth);
     }
 }
