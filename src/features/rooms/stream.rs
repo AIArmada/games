@@ -40,7 +40,9 @@ async fn reserve(channel: &str, round: &str) -> laravel::Result<()> {
 fn current_round(snapshot: &Snapshot, id: &str) -> bool {
     snapshot.role != "pending"
         && snapshot.round.as_ref().is_some_and(|round| {
-            round.id == id && crate::features::catalog::find(round.game).is_some_and(|game| game.party_realtime())
+            round.id == id
+                && crate::features::catalog::find(round.game)
+                    .is_some_and(|game| game.party_timing() == Some(crate::features::catalog::Timing::Realtime))
         })
 }
 

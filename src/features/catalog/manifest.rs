@@ -54,9 +54,9 @@ enum Display {
     Split,
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
-enum Timing {
+pub enum Timing {
     TurnBased,
     Realtime,
     TimedRound,
@@ -215,13 +215,11 @@ impl Manifest {
     }
 
     pub fn supports_party(&self) -> bool {
-        self.modes.contains_key(&Mode::Party)
+        self.party_timing().is_some()
     }
 
-    pub fn party_realtime(&self) -> bool {
-        self.modes
-            .get(&Mode::Party)
-            .is_some_and(|mode| mode.timing == Timing::Realtime)
+    pub fn party_timing(&self) -> Option<Timing> {
+        self.modes.get(&Mode::Party).map(|mode| mode.timing)
     }
 
     pub fn party_relationship(&self) -> Option<Relationship> {
