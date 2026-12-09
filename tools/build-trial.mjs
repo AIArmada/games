@@ -52,6 +52,7 @@ const output = await build({
         minify: true,
         sourcemap: false,
         cssCodeSplit: false,
+        rolldownOptions: { output: { codeSplitting: false } },
         assetsInlineLimit: () => true,
         lib: { entry, name: 'PlayroomTrial', formats: ['iife'], fileName: 'trial' },
     },
@@ -60,7 +61,8 @@ const files = (Array.isArray(output) ? output : [output]).flatMap((result) => re
 const chunks = files.filter((file) => file.type === 'chunk');
 const assets = files.filter((file) => file.type === 'asset');
 if (chunks.length !== 1 || chunks[0].imports.length || chunks[0].dynamicImports.length) {
-    throw new Error('Portable trial must contain exactly one self-contained script');
+    const details = chunks.map(({ fileName, imports, dynamicImports }) => ({ fileName, imports, dynamicImports }));
+    throw new Error('Portable trial must contain exactly one self-contained script: ' + JSON.stringify(details));
 }
 if (assets.length !== 1 || !assets[0].fileName.endsWith('.css')) {
     throw new Error('Portable trial must inline every asset except its single stylesheet');
