@@ -2,7 +2,7 @@
 
 ## Local sequence
 
-Use actual repository and version-matched framework docs; check git status, branch and SHA. Install Rust >=1.99 with rustfmt, clippy, wasm32-unknown-unknown and compatible Node (package.json), PostgreSQL and Redis/Valkey, npm ci. Room HTTP tests use isolated random namespaces against real Redis; no flush or in-memory room substitute. Configure .env without secrets committed; migrate test DB.
+Use actual repository and version-matched framework docs; check git status, branch and SHA. Install Rust >=1.99 with rustfmt, clippy, wasm32-unknown-unknown and compatible Node (package.json), PostgreSQL 19 and Redis 8, npm ci. Room HTTP tests use isolated random namespaces against real Redis; no flush or in-memory room substitute. Configure .env without secrets committed; migrate test DB.
 
 ```sh
 cargo fmt
@@ -18,7 +18,7 @@ npm run check
 npm run build
 ```
 
-Run formatter before committing; never weaken checks to avoid a failure. A green run belongs to its exact tested commit. CI .github/workflows/ci.yml uses PostgreSQL 18 and Ubuntu 24.04 for Rust/browser due Playwright compatibility, separate frontend job; main CI performs formatting, Clippy, native/HTTP tests, WASM, TS, frontend checks, build and real Chromium. Engine probe is separate path-filtered workflow with its own crate. Pushes to same PR cancel previous runs; do not spam commits while an expensive useful run is executing. Use targeted tests then one coherent commit. For independent work use a separate worktree and branch, not separate PR for each file.
+Run formatter before committing; never weaken checks to avoid a failure. A green run belongs to its exact tested commit. CI .github/workflows/ci.yml uses PostgreSQL 19 and Ubuntu 24.04 for Rust/browser due Playwright compatibility, separate frontend job; both native and packaged-release jobs verify actual PostgreSQL 19 and Redis 8 service versions before testing; main CI performs formatting, Clippy, native/HTTP tests, WASM, TS, frontend checks, build and real Chromium. Engine probe is separate path-filtered workflow with its own crate. Pushes to same PR cancel previous runs; do not spam commits while an expensive useful run is executing. Use targeted tests then one coherent commit. For independent work use a separate worktree and branch, not separate PR for each file.
 
 ## Harness
 

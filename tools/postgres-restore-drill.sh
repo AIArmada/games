@@ -38,6 +38,10 @@ cleanup() {
 trap cleanup EXIT
 
 # Copy the real migrated CI schema and its migration history, not a hand-written substitute.
+stage=verify_postgres_major
+server_version=$(pg psql -X -U postgres -d "$source_database" -At -v ON_ERROR_STOP=1 -c 'SHOW server_version_num')
+[[ "$server_version" =~ ^19[0-9]{4}$ ]]
+
 stage=copy_migrated_schema
 pg pg_dump -U postgres -Fc --no-owner --no-privileges "$source_database" > "$work/baseline.dump"
 pg createdb -U postgres "$scratch"

@@ -2,20 +2,20 @@
 
 ## Current topology
 
-Laravel Rust 0.2 (edition 2024, Rust >=1.99, exact dependencies in Cargo.lock), PostgreSQL, Laravel cache, React/Inertia/TypeScript/Tailwind/Vite Plus existing portal adapter. Browser games currently compile standalone Rust rules to wasm32-unknown-unknown using rustc. The browser shell lazy-loads game entrypoints. React is not the mandated engine. Rust is the default shared logic and backend, not an artificial prohibition on JS or other tools. Bevy is the first substantial 3D candidate; compare Three.js and others by evidence.
+Laravel Rust 0.3 (edition 2024, Rust >=1.99, exact dependencies in Cargo.lock), PostgreSQL 19, Redis 8, Laravel cache, React/Inertia/TypeScript/Tailwind/Vite Plus existing portal adapter. Browser games currently compile standalone Rust rules to wasm32-unknown-unknown using rustc. The browser shell lazy-loads game entrypoints. React is not the mandated engine. Rust is the default shared logic and backend, not an artificial prohibition on JS or other tools. Bevy is the first substantial 3D candidate; compare Three.js and others by evidence.
 
 ```text
 Browser portal / play page / party page
     -> Inertia pages + lazy cartridge
     -> local WASM rules (solo)
     -> HTTP room commands and snapshots (party)
-    -> Reverb private admission invalidations (party)
+    -> Reverb private admission invalidations and authorized SSE frames (party)
 Laravel Rust
     -> routes -> feature-owned operations -> pure state transition
     -> build-generated catalog (read only)
     -> room cache (temporary state, locks, TTL)
     -> native Reverb broadcaster (minimal invalidations after mutations)
-    -> PostgreSQL (starter users/cache/jobs; no game results yet)
+    -> PostgreSQL 19 (users/cache/jobs; no durable game results yet)
 Independent benchmark crate (Bevy; not server-linked)
 ```
 
@@ -43,9 +43,9 @@ The existing Laravel paths are intentional; do not move them to branded architec
 
 ## Target architecture (not implemented)
 
-Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Native Reverb for low-frequency authorized events; dedicated Rust WebSocket/authoritative simulation for high-frequency games if needed. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. Public leaderboard projection consumes authorized authoritative results; first-party analytics owns separate bounded aggregate dimensions, never identity or leaderboard records. See [competition and analytics policy](../product/competition-and-analytics.md) for staged implementation and activation gates. No per-frame PostgreSQL writes.
+Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Native Reverb for authorized invalidation events and the existing native SSE frame stream for bounded high-frequency rounds; qualify more demanding simulation before extending the shared transport. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. Public leaderboard projection consumes authorized authoritative results; first-party analytics owns separate bounded aggregate dimensions, never identity or leaderboard records. See [competition and analytics policy](../product/competition-and-analytics.md) for staged implementation and activation gates. No per-frame PostgreSQL writes.
 
-Persistent PostgreSQL only, UUIDv7 model identifiers (framework-generated), matching UUID foreign keys, UTC timestamp storage via Laravel Rust's Timestamp API, JSONB for genuinely flexible data, normalized relational references and purposeful indexes. Valkey/Redis for transient room snapshots with exact-value atomic compare-and-commit and absolute TTL; no expiring write lease. Prove cross-process failure semantics before scale. The generic framework cache remains available independently. Asset hashes/CDN, lazy runtime and content chunks, no global 3D dependency. Multiple locales/regions can coexist in one room.
+Persistent PostgreSQL 19 only, UUIDv7 model identifiers (framework-generated), matching UUID foreign keys, UTC timestamp storage via Laravel Rust's Timestamp API, JSONB for genuinely flexible data, normalized relational references and purposeful indexes. Valkey/Redis for transient room snapshots with exact-value atomic compare-and-commit and absolute TTL; no expiring write lease. Prove cross-process failure semantics before scale. The generic framework cache remains available independently. Asset hashes/CDN, lazy runtime and content chunks, no global 3D dependency. Multiple locales/regions can coexist in one room.
 
 Proposed future tables only when implementing their feature: families, family_members, games/game_versions if durable catalog publication becomes necessary, game_sessions, game_results, parties/party_rounds, achievements/player_achievements, characters/cosmetics, content_packs, entitlements/orders, consent records. Do not create speculative schema or duplicate manifest authority. No legacy, compatibility shims, dead code, unnecessary backfills. In greenfield fold changes into canonical migrations; once real data exists, do not rewrite history destructively without reviewed safe plan.
 
