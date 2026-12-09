@@ -112,7 +112,12 @@ fn completed_scores(scores: Vec<Score>) -> Vec<CompletedScore> {
             rank: 0,
         })
         .collect();
-    rank_scores(&mut entries, |entry| entry.score, |entry| entry.number, |entry, rank| entry.rank = rank);
+    rank_scores(
+        &mut entries,
+        |entry| entry.score,
+        |entry| entry.number,
+        |entry, rank| entry.rank = rank,
+    );
     entries
 }
 
@@ -168,7 +173,12 @@ mod contract_tests {
     #[test]
     fn competition_ranks_share_ties_and_keep_stable_player_order() {
         let mut scores = vec![(3, 20, 0), (4, 0, 0), (1, 20, 0), (2, 10, 0)];
-        rank_scores(&mut scores, |entry| entry.1, |entry| entry.0, |entry, rank| entry.2 = rank);
+        rank_scores(
+            &mut scores,
+            |entry| entry.1,
+            |entry| entry.0,
+            |entry, rank| entry.2 = rank,
+        );
         assert_eq!(scores, vec![(1, 20, 1), (3, 20, 1), (2, 10, 3), (4, 0, 4)]);
     }
 

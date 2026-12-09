@@ -13,7 +13,9 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
                 <>
                     <div className="min-w-0">
                         {expanded && <p className="text-sm text-[#51645e]">{copy.signedIn}</p>}
-                        <Link href="/account" className="block max-w-48 truncate font-bold underline">{account.name}</Link>
+                        <Link href="/account" className="block max-w-48 truncate font-bold underline">
+                            {account.name}
+                        </Link>
                         {expanded && <p className="break-all text-sm">{account.email}</p>}
                     </div>
                     <Link

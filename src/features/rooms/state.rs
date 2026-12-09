@@ -568,7 +568,13 @@ mod tests {
         assert_eq!(host_result["outcome"]["scores"][0]["score"], 1);
         assert!(host_result.get("data").is_none());
         let pending = room
-            .join("pending".into(), "PEND01".into(), &token('x'), AdmissionKind::Player, terminal)
+            .join(
+                "pending".into(),
+                "PEND01".into(),
+                &token('x'),
+                AdmissionKind::Player,
+                terminal,
+            )
             .unwrap();
         assert!(room.snapshot(pending, terminal).completed_round.is_none());
         room.remove("screen").unwrap();

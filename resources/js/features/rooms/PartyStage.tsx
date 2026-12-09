@@ -233,7 +233,12 @@ export default function PartyStage({
                 </CartridgeBoundary>
             )}
             {room.completed_round && (
-                <RoundScoreboard result={room.completed_round} title={title(room.completed_round.game)} ownId={room.own_id} locale={locale} />
+                <RoundScoreboard
+                    result={room.completed_round}
+                    title={title(room.completed_round.game)}
+                    ownId={room.own_id}
+                    locale={locale}
+                />
             )}
             {room.role === 'host' && !playlistActive && (!round || now >= round.ends_at) && (
                 <section className="grid gap-3 rounded-2xl bg-[#f2f6f3] p-4">

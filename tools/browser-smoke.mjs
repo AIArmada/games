@@ -489,7 +489,10 @@ try {
                     board.evaluate((element) => (element.textContent ?? '').replaceAll(' · You', '')),
                 ),
             );
-            assert.ok(outcomes.every((outcome) => outcome === outcomes[0]), 'All roles see the same final result');
+            assert.ok(
+                outcomes.every((outcome) => outcome === outcomes[0]),
+                'All roles see the same final result',
+            );
             if (game.manifest.modes.party.relationship === 'competitive') {
                 const ranks = await boards[0].locator('tbody tr td:first-child').allTextContents();
                 assert.equal(ranks.length, guests.length);

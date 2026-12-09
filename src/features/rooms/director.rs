@@ -157,7 +157,11 @@ impl Session {
                 if playlist.cancelled_at.is_none() {
                     round.round.completed_result(cutoff)
                 } else {
-                    playlist.rounds.iter().rev().find_map(|round| round.round.completed_result(cutoff))
+                    playlist
+                        .rounds
+                        .iter()
+                        .rev()
+                        .find_map(|round| round.round.completed_result(cutoff))
                 }
             }
         }
@@ -420,7 +424,12 @@ impl Playlist {
             count += 1;
         }
         if let Standings::Competitive { scores } = &mut standings {
-            rank_scores(scores, |entry| entry.points, |entry| entry.number, |entry, rank| entry.rank = rank);
+            rank_scores(
+                scores,
+                |entry| entry.points,
+                |entry| entry.number,
+                |entry, rank| entry.rank = rank,
+            );
         }
         PlaylistView {
             current: self.index(cutoff) + 1,

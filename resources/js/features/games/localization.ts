@@ -37,7 +37,8 @@ export const messages = {
         signedIn: 'Signed in as',
         myAccount: 'My account',
         privatePlay: 'Play a private multiplayer game',
-        accountResults: 'Scores in private rooms remain temporary. Personal saved results and public rankings are not available yet.',
+        accountResults:
+            'Scores in private rooms remain temporary. Personal saved results and public rankings are not available yet.',
         googleUnavailable: 'Google sign-in is not configured yet. You can still play as a guest.',
         googleIntro:
             'Use your Google account to sign in or create an account. Your game history stays private on this device.',
@@ -85,7 +86,8 @@ export const messages = {
         signedIn: 'Log masuk sebagai',
         myAccount: 'Akaun saya',
         privatePlay: 'Main permainan berbilang pemain peribadi',
-        accountResults: 'Skor dalam bilik peribadi adalah sementara. Keputusan tersimpan peribadi dan kedudukan awam belum tersedia.',
+        accountResults:
+            'Skor dalam bilik peribadi adalah sementara. Keputusan tersimpan peribadi dan kedudukan awam belum tersedia.',
         googleUnavailable: 'Log masuk Google belum dikonfigurasi. Anda masih boleh bermain sebagai tetamu.',
         googleIntro: 'Gunakan akaun Google untuk log masuk atau mendaftar. Sejarah permainan kekal pada peranti ini.',
         googleCancelled: 'Log masuk dibatalkan. Anda boleh cuba lagi.',

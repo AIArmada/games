@@ -16,9 +16,20 @@ export default function Account() {
                     <p className="break-all text-sm">{account.email}</p>
                 </div>
                 <p>{copy.accountResults}</p>
-                <Link href="/party" className="rounded-xl bg-[#196f62] p-3 text-center font-bold text-white">{copy.privatePlay}</Link>
-                <Link href="/" className="text-center font-bold text-[#196f62] underline">{copy.home}</Link>
-                <Link href="/logout" method="post" as="button" className="rounded-xl border border-[#196f62] p-3 font-bold text-[#196f62]">{copy.signOut}</Link>
+                <Link href="/party" className="rounded-xl bg-[#196f62] p-3 text-center font-bold text-white">
+                    {copy.privatePlay}
+                </Link>
+                <Link href="/" className="text-center font-bold text-[#196f62] underline">
+                    {copy.home}
+                </Link>
+                <Link
+                    href="/logout"
+                    method="post"
+                    as="button"
+                    className="rounded-xl border border-[#196f62] p-3 font-bold text-[#196f62]"
+                >
+                    {copy.signOut}
+                </Link>
             </section>
         </PortalLayout>
     );
