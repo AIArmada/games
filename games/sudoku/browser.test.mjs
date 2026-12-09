@@ -205,7 +205,8 @@ async function verifyRushAndVision(page) {
     const board = await boardValues(page);
     const solution = solve(board);
     const blanks = board.flatMap((value, index) => (value ? [] : [index]));
-    const first = blanks.find((index) => blanks.some((other) => other !== index && solution[other] === solution[index]));
+    const hasTwin = (index) => blanks.some((other) => other !== index && solution[other] === solution[index]);
+    const first = blanks.find(hasTwin);
     assert.notEqual(first, undefined);
     const second = blanks.find((index) => index !== first && solution[index] === solution[first]);
     const number = solution[first];
@@ -213,7 +214,8 @@ async function verifyRushAndVision(page) {
     await digit(page, number).hover();
     await page.mouse.down();
     try {
-        await page.getByText('Showing homes for ' + number + '. Tap or sweep the glowing tiles.', { exact: true }).waitFor();
+        const instruction = 'Showing homes for ' + number + '. Tap or sweep the glowing tiles.';
+        await page.getByText(instruction, { exact: true }).waitFor();
     } finally {
         await page.mouse.up();
     }
