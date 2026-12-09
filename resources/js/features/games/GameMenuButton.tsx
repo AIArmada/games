@@ -1,4 +1,5 @@
-import { useId, useRef } from 'react';
+import { DialogClose } from '@ui-sdk/react/dialog';
+import AppSheet from './AppSheet';
 import type { Locale } from './contracts';
 import { useGameMenu } from './gameMenu';
 import type { GameMenuIcon } from './gameMenu';
@@ -72,66 +73,33 @@ function GameMenuItemIcon({ icon }: { icon?: GameMenuIcon }) {
 
 export default function GameMenuButton({ locale, className }: { locale: Locale; className: string }) {
     const menu = useGameMenu();
-    const dialog = useRef<HTMLDialogElement>(null);
-    const id = useId();
     const copy = messages[locale];
 
     if (!menu || menu.items.length === 0) return null;
 
     return (
-        <>
-            <button
-                type="button"
-                aria-label={copy.gameMenu}
-                aria-haspopup="dialog"
-                aria-controls={id}
-                data-testid="appbar-game-menu"
-                onClick={() => dialog.current?.showModal()}
-                className={'grid size-10 shrink-0 place-items-center rounded-full focus-visible:outline-2 ' + className}
-            >
-                <GameMenuItemIcon />
-            </button>
-            <dialog
-                ref={dialog}
-                id={id}
-                aria-labelledby={id + '-title'}
-                className="fixed inset-x-0 top-auto bottom-0 mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-[#fff8ee] p-0 text-[#182b29] shadow-2xl backdrop:bg-[#182b29]/50"
-                onClick={(event) => {
-                    if (event.target === event.currentTarget) dialog.current?.close();
-                }}
-            >
-                <div className="relative px-6 pt-6 pb-8">
-                    <h2 id={id + '-title'} className="pr-12 text-2xl font-black tracking-tight">
-                        {copy.gameMenu}
-                    </h2>
-                    <button
-                        type="button"
-                        autoFocus
-                        aria-label={copy.appClose}
-                        onClick={() => dialog.current?.close()}
-                        className="absolute top-4 right-4 grid size-10 place-items-center rounded-full bg-[#196f62]/10 hover:bg-[#196f62]/20"
+        <AppSheet
+            trigger={<GameMenuItemIcon />}
+            triggerLabel={copy.gameMenu}
+            triggerTestId="appbar-game-menu"
+            triggerClassName={className}
+            title={copy.gameMenu}
+            closeLabel={copy.appClose}
+            onSelect={(id) => menu.dispatch(id)}
+        >
+            <div className="mt-4 flex flex-col gap-1">
+                {menu.items.map((item) => (
+                    <DialogClose
+                        key={item.id}
+                        value={item.id}
+                        disabled={item.disabled}
+                        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-bold hover:bg-[#196f62]/10 disabled:opacity-40 focus-visible:outline-2"
                     >
-                        ×
-                    </button>
-                    <div className="mt-4 flex flex-col gap-1">
-                        {menu.items.map((item) => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                disabled={item.disabled}
-                                onClick={() => {
-                                    dialog.current?.close();
-                                    menu.dispatch(item.id);
-                                }}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-bold hover:bg-[#196f62]/10 disabled:opacity-40"
-                            >
-                                <GameMenuItemIcon icon={item.icon} />
-                                <span>{item.label}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </dialog>
-        </>
+                        <GameMenuItemIcon icon={item.icon} />
+                        <span>{item.label}</span>
+                    </DialogClose>
+                ))}
+            </div>
+        </AppSheet>
     );
 }

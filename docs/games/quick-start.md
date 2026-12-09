@@ -8,12 +8,15 @@ Use a separate branch/worktree from current main, one game slug per PR. Check wh
 
 ## 2. Choose a real reference
 
+First read the mandatory [platform capability map](platform-capabilities.md). Record your capability selection in the game brief and PR: which existing modes, transports, inputs, renderers, storage and services improve this game; where they are used; why alternatives are unnecessary; which gaps require a platform PR; and the verification for each chosen capability. Read the current manifests and contracts before claiming support. This map distinguishes current usable interfaces from framework extensions and blocked features.
+
 | Assignment | Read actual source first | Skill |
 |---|---|---|
 | Lightweight reaction or puzzle | [Fast Tap](../../games/fast-tap), [Number Trail](../../games/number-trail), [Memory Match](../../games/memory-match) | [develop-2d-game](../../.agents/skills/develop-2d-game/SKILL.md) |
 | 3D exploration | [Treasure Island](../../games/treasure-island) | [develop-3d-game](../../.agents/skills/develop-3d-game/SKILL.md) |
 | 3D racing/action | [Skyline Sprint](../../games/skyline-sprint) | [develop-3d-game](../../.agents/skills/develop-3d-game/SKILL.md) |
 | 3D puzzle or accessible board | [Sudoku Prism](../../games/sudoku) | [develop-3d-game](../../.agents/skills/develop-3d-game/SKILL.md) |
+| Continuous steering and high-frequency frames | [Pulse Dash](../../games/pulse-dash) | [develop-multiplayer-game](../../.agents/skills/develop-multiplayer-game/SKILL.md) |
 | Server-authoritative party game | [Fast Tap](../../games/fast-tap), [Brain Battle](../../games/brain-battle) | [develop-multiplayer-game](../../.agents/skills/develop-multiplayer-game/SKILL.md) |
 | Offline distributable solo trial | [Skyline Sprint](../../games/skyline-sprint), [Sudoku Prism](../../games/sudoku) | [test-game](../../.agents/skills/test-game/SKILL.md) |
 
@@ -27,7 +30,7 @@ Use [design-game](../../.agents/skills/design-game/SKILL.md): one clear player g
 
 ## 4. Set up and build
 
-Follow [operations](../engineering/operations.md) for the actual environment; install Rust >=1.99 with rustfmt/clippy, wasm32 target, compatible Node per package.json, PostgreSQL and Redis/Valkey. Use an isolated DB, unique Redis namespace/cache prefix and local ports per worktree. No shared or production services. In a clean checkout:
+Follow [operations](../engineering/operations.md) for the actual environment; install Rust >=1.99 with rustfmt/clippy, wasm32 target, compatible Node per package.json, PostgreSQL 19 and Redis 8. Use an isolated DB, unique Redis namespace/cache prefix and local ports per worktree. No shared or production services. In a clean checkout:
 
 ```sh
 rustup component add rustfmt clippy

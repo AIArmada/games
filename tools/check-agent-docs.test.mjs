@@ -62,6 +62,33 @@ await test('onboarding entrypoints, declared skills, npm commands and tools reso
     }
 });
 
+await test('every game design and onboarding route requires the canonical capability map', () => {
+    const map = 'docs/games/platform-capabilities.md';
+    const required = [
+        'AGENTS.md',
+        'README.md',
+        '.agents/rules/platform.md',
+        '.agents/rules/games.md',
+        '.agents/skills/create-game/SKILL.md',
+        '.agents/skills/design-game/SKILL.md',
+        '.agents/skills/develop-multiplayer-game/SKILL.md',
+        'docs/README.md',
+        'docs/games/quick-start.md',
+        'docs/games/submission.md',
+    ];
+    function hasMap(path, content) {
+        return [...content.matchAll(/\]\(([^)]+)\)/g)].some(
+            (match) => posix.normalize(posix.join(dirname(path), match[1])) === map,
+        );
+    }
+    assert.ok(existsSync(map));
+    for (const path of required) {
+        const content = readFileSync(path, 'utf8');
+        assert.ok(hasMap(path, content), path + ': missing mandatory platform capability map');
+        assert.equal(hasMap(path, content.replaceAll(/\]\([^)]*platform-capabilities\.md\)/g, ']()')), false);
+    }
+});
+
 await test('rejects broken onboarding links and obsolete command names', () => {
     const scripts = { 'games:verify': 'node tools/verify-game.mjs' };
     const exists = (path) => ['docs/games/submission.md', 'tools/verify-game.mjs'].includes(path);

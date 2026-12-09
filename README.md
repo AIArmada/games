@@ -10,7 +10,7 @@ Official framework references: [Laravel Rust](https://laravel.com/rust), [instal
 
 ## Local development
 
-Requires Rust 1.99+, Node supported by package.json, PostgreSQL, Redis/Valkey for party and Laravel Rust CLI (or equivalent Cargo commands). Use isolated local services; see operations.
+Requires Rust 1.99+, Node supported by package.json, PostgreSQL 19, Redis 8 for party and Laravel Rust CLI (or equivalent Cargo commands). Use isolated local services; see operations.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -21,7 +21,7 @@ laravel migrate
 npm run dev
 ```
 
-Configure DATABASE_URL for your local PostgreSQL instance before migrating. Open the application URL and select any discovered solo game. `npm run games:list` lists the actual catalog. Each is available at /play/<slug>. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
+Configure DATABASE_URL for your isolated PostgreSQL 19 instance before migrating. Verify the actual server major (not the client binary) using the [operations guide](docs/engineering/operations.md). Read the [game platform capability map](docs/games/platform-capabilities.md) before designing any cartridge. Open the application URL and select any discovered solo game. `npm run games:list` lists the actual catalog. Each is available at /play/<slug>. The public catalog is also available at /api/games. No account is needed. Playroom is a working title, not a finalized brand. Fast Tap's best score is stored locally, not submitted to any server.
 
 ## Verification
 

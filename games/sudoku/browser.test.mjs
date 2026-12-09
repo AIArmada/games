@@ -9,6 +9,7 @@ const levelSelect = (page) => page.getByLabel(/Puzzle level|Tahap teka-teki/);
 
 async function boardValues(page) {
     await cell(page, 80).waitFor();
+    await page.locator('[data-testid^="sudoku-cell-"][data-given="true"]').first().waitFor();
     return page
         .locator('[data-testid^="sudoku-cell-"]')
         .evaluateAll((elements) => elements.map((element) => Number(element.dataset.value)));
@@ -36,6 +37,7 @@ export async function verifyMobileMenu(page) {
     await page.getByRole('dialog').waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'appbar-game-menu');
     await openSettings(page);
     await closeButton(page).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -438,10 +440,19 @@ export default async function verify({ page, browser, base, output, errors }) {
         assert.ok(await cell(mobile, 0).boundingBox(), 'sudoku-cell-0 remains mounted while the account sheet is open');
         await mobile.getByTestId('app-sheet-close').click();
         await mobile.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
+        await mobile.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'appbar-account');
+        await mobile.getByTestId('appbar-leaderboard').click();
+        await mobile.getByRole('dialog').waitFor();
+        await mobile.keyboard.press('Escape');
+        await mobile.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
+        await mobile.waitForFunction(
+            () => document.activeElement?.getAttribute('data-testid') === 'appbar-leaderboard',
+        );
         await mobile.getByTestId('appbar-info').click();
         await mobile.getByRole('dialog').waitFor();
         await mobile.keyboard.press('Escape');
         await mobile.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
+        await mobile.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'appbar-info');
         await openSettings(mobile);
         const sound = mobile.getByLabel('Sound');
         const soundOn = await sound.isChecked();

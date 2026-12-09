@@ -8,6 +8,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { cartridges } from './cartridges.mjs';
 import { thirdPartyNotices } from './third-party-notices.mjs';
+import { verifyPortableOutput } from './portable-output.mjs';
 
 const id = process.argv[2];
 if (!id || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Error('Usage: npm run games:trial -- <slug>');
@@ -52,25 +53,19 @@ const output = await build({
         minify: true,
         sourcemap: false,
         cssCodeSplit: false,
+        rolldownOptions: { output: { codeSplitting: false } },
         assetsInlineLimit: () => true,
         lib: { entry, name: 'PlayroomTrial', formats: ['iife'], fileName: 'trial' },
     },
 });
 const files = (Array.isArray(output) ? output : [output]).flatMap((result) => result.output);
-const chunks = files.filter((file) => file.type === 'chunk');
-const assets = files.filter((file) => file.type === 'asset');
-if (chunks.length !== 1 || chunks[0].imports.length || chunks[0].dynamicImports.length) {
-    throw new Error('Portable trial must contain exactly one self-contained script');
-}
-if (assets.length !== 1 || !assets[0].fileName.endsWith('.css')) {
-    throw new Error('Portable trial must inline every asset except its single stylesheet');
-}
+const { chunk, stylesheet } = verifyPortableOutput(files);
 function escapeHtml(value) {
     return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-const script = chunks[0].code.replace(/<\/script/gi, '<\\/script');
-const css = Buffer.from(assets[0].source)
+const script = chunk.code.replace(/<\/script/gi, '<\\/script');
+const css = Buffer.from(stylesheet.source)
     .toString('utf8')
     .replace(/<\/style/gi, '<\\/style');
 const hash = createHash('sha256').update(script).digest('base64');
@@ -85,7 +80,7 @@ const csp = [
     "form-action 'none'",
 ].join('; ');
 const title = escapeHtml(manifest.translations.en.title);
-const notices = escapeHtml(await thirdPartyNotices(root, chunks[0].modules));
+const notices = escapeHtml(await thirdPartyNotices(root, chunk.modules));
 const html =
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
