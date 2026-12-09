@@ -54,10 +54,10 @@ function harness() {
 
 await test('slow acknowledgements wake the latest intent without catch-up or extra timer delay', async () => {
     const h = harness();
-    h.input.press(1);
+    h.input.press(1, 'key:1');
     h.advance(0);
-    h.input.press(0);
-    h.input.press(2);
+    h.input.press(0, 'key:0');
+    h.input.press(2, 'key:2');
     h.advance(137);
     assert.equal(h.requests.length, 1);
     await h.accept(0);
@@ -68,14 +68,14 @@ await test('slow acknowledgements wake the latest intent without catch-up or ext
             [2, 137],
         ],
     );
-    h.input.release(0);
+    h.input.release('key:0');
     h.advance(140);
     await h.accept(1);
     h.advance(186);
     assert.equal(h.requests.length, 2);
     h.advance(187);
     assert.equal(h.requests[2].value, 2);
-    h.input.release(2);
+    h.input.release('key:2');
     h.advance(290);
     await h.accept(2);
     assert.equal(h.requests[3].value, 3);
@@ -88,14 +88,14 @@ await test('slow acknowledgements wake the latest intent without catch-up or ext
 
 await test('rejected held input is discarded and only a fresh press after cooldown resumes', async () => {
     const h = harness();
-    h.input.press(0);
+    h.input.press(0, 'key:0');
     h.advance(0);
     await h.accept(0, { accepted: false, retryAfterMs: 1500 });
     h.advance(1000);
-    h.input.press(2);
+    h.input.press(2, 'key:2');
     h.advance(1500);
     assert.equal(h.requests.length, 1);
-    h.input.press(2);
+    h.input.press(2, 'key:2');
     h.advance(1500);
     assert.equal(h.requests[1].value, 2);
     h.offline();
@@ -103,14 +103,14 @@ await test('rejected held input is discarded and only a fresh press after cooldo
     await h.accept(1);
     assert.equal(h.requests.length, 2);
     assert.equal(h.timers.size, 0);
-    h.input.press(1);
+    h.input.press(1, 'key:1');
     h.advance(2000);
     assert.equal(h.requests.length, 2);
 });
 
 await test('disposal cancels scheduled commands and late completions cannot restart them', async () => {
     const h = harness();
-    h.input.press(1);
+    h.input.press(1, 'key:1');
     h.advance(0);
     h.input.dispose();
     await h.accept(0);
@@ -118,8 +118,48 @@ await test('disposal cancels scheduled commands and late completions cannot rest
     assert.equal(h.requests.length, 1);
     assert.equal(h.timers.size, 0);
     const other = harness();
-    other.input.press(1);
+    other.input.press(1, 'key:1');
     other.input.dispose();
     other.advance(1000);
     assert.equal(other.requests.length, 0);
+});
+
+await test('the latest physical source owns steering even when another source held the same lane', async () => {
+    const h = harness();
+    h.input.press(1, 'key:Space');
+    h.advance(0);
+    h.input.press(1, 'pointer:7');
+    h.input.release('key:Space');
+    h.advance(100);
+    await h.accept(0);
+    assert.equal(h.requests[1].value, 1);
+    h.input.press(2, 'pointer:8');
+    h.input.release('pointer:7');
+    h.advance(150);
+    await h.accept(1);
+    assert.equal(h.requests[2].value, 2);
+    h.input.release('pointer:8');
+    h.advance(200);
+    await h.accept(2);
+    assert.equal(h.requests[3].value, 3);
+    await h.accept(3);
+    h.advance(1000);
+    assert.equal(h.requests.length, 4);
+    assert.equal(h.timers.size, 0);
+});
+
+await test('releasing a superseded source cannot resume it after the current owner ends', async () => {
+    const h = harness();
+    h.input.press(0, 'pointer:1');
+    h.advance(0);
+    h.input.press(2, 'pointer:2');
+    h.input.release('pointer:2');
+    h.advance(50);
+    await h.accept(0);
+    assert.equal(h.requests[1].value, 3);
+    h.input.release('pointer:1');
+    await h.accept(1);
+    h.advance(1000);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.timers.size, 0);
 });

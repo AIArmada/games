@@ -85,12 +85,12 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const tick = Math.floor(projectedTick);
     const lane = (data.offset + Math.floor(Math.max(0, tick - 1) / 20)) % 3;
 
-    function press(value: number) {
-        commands.current?.press(value);
+    function press(value: number, source: string) {
+        commands.current?.press(value, source);
     }
 
-    function release(value: number) {
-        commands.current?.release(value);
+    function release(source?: string) {
+        commands.current?.release(source);
     }
 
     return (
@@ -155,23 +155,30 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                             data-testid={'pulse-steer-' + value}
                             className="touch-none select-none rounded-xl bg-amber-300 p-4 font-black text-slate-900 focus-visible:outline-4 focus-visible:outline-white"
                             onPointerDown={(event) => {
-                                event.currentTarget.setPointerCapture(event.pointerId);
-                                press(value);
+                                if (event.button !== 0) return;
+                                event.preventDefault();
+                                try {
+                                    event.currentTarget.setPointerCapture(event.pointerId);
+                                    press(value, 'pointer:' + event.pointerId);
+                                } catch {
+                                    release('pointer:' + event.pointerId);
+                                }
                             }}
-                            onPointerUp={() => release(value)}
-                            onPointerCancel={() => release(value)}
-                            onLostPointerCapture={() => release(value)}
-                            onBlur={() => release(value)}
+                            onPointerUp={(event) => release('pointer:' + event.pointerId)}
+                            onPointerCancel={(event) => release('pointer:' + event.pointerId)}
+                            onLostPointerCapture={(event) => release('pointer:' + event.pointerId)}
+                            onBlur={() => release()}
                             onKeyDown={(event) => {
+                                if (event.altKey || event.ctrlKey || event.metaKey) return;
                                 if (event.key === ' ' || event.key === 'Enter') {
                                     event.preventDefault();
-                                    if (!event.repeat) press(value);
+                                    if (!event.repeat) press(value, 'key:' + event.code);
                                 }
                             }}
                             onKeyUp={(event) => {
                                 if (event.key === ' ' || event.key === 'Enter') {
                                     event.preventDefault();
-                                    release(value);
+                                    release('key:' + event.code);
                                 }
                             }}
                         >

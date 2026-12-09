@@ -11,6 +11,7 @@ interface Options {
 
 export function createContinuousInput({ neutral, now, schedule, cancel, canSend, send }: Options) {
     let wanted = neutral;
+    let owner: string | undefined;
     let lastSent = neutral;
     let lastStartedAt = -Infinity;
     let blockedUntil = 0;
@@ -23,10 +24,15 @@ export function createContinuousInput({ neutral, now, schedule, cancel, canSend,
         timer = undefined;
     }
 
+    function clearIntent() {
+        wanted = neutral;
+        owner = undefined;
+    }
+
     function wake() {
         if (!active || pending || timer !== undefined) return;
         if (!canSend()) {
-            wanted = neutral;
+            clearIntent();
             lastSent = neutral;
             return;
         }
@@ -42,14 +48,14 @@ export function createContinuousInput({ neutral, now, schedule, cancel, canSend,
 
     function reject(delay: number) {
         blockedUntil = now() + Math.max(1000, delay);
-        wanted = neutral;
+        clearIntent();
         lastSent = neutral;
     }
 
     async function submit() {
         if (!active || pending) return;
         if (!canSend()) {
-            wanted = neutral;
+            clearIntent();
             lastSent = neutral;
             return;
         }
@@ -74,20 +80,21 @@ export function createContinuousInput({ neutral, now, schedule, cancel, canSend,
     }
 
     return {
-        press(value: number) {
+        press(value: number, source: string) {
             if (!active || !canSend() || now() < blockedUntil) return;
             wanted = value;
+            owner = source;
             wake();
         },
-        release(value?: number) {
-            if (!active || (value !== undefined && value !== wanted)) return;
-            wanted = neutral;
+        release(source?: string) {
+            if (!active || (source !== undefined && source !== owner)) return;
+            clearIntent();
             clearTimer();
             wake();
         },
         dispose() {
             active = false;
-            wanted = neutral;
+            clearIntent();
             clearTimer();
         },
     };
