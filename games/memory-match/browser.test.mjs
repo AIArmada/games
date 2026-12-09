@@ -48,5 +48,7 @@ export default async function verify({ page, output }) {
     await page.getByRole('button', { name: 'Permainan baharu' }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: output + '/memory-mobile-ms.png', fullPage: true });
+    await page.getByTestId('appbar-account').click();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await page.getByTestId('app-sheet-close').click();
 }
