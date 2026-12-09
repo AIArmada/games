@@ -1,0 +1,25 @@
+name: Resolve framework lock
+on:
+    pull_request:
+        branches: [main]
+permissions:
+    contents: read
+jobs:
+    resolve:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - name: Resolve exact framework
+              run: |
+                  cargo update -p laravel-rust --precise 0.3.0
+                  cargo pkgid --locked laravel-rust
+                  sha256sum Cargo.lock
+                  echo LOCKFILE_BEGIN
+                  cat Cargo.lock
+                  echo LOCKFILE_END
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: framework-lock
+                  path: Cargo.lock
+                  if-no-files-found: error
