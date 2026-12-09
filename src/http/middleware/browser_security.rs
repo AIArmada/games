@@ -10,6 +10,7 @@ pub async fn secure_browser(request: Request, next: Next) -> Response {
     let mut response = next
         .run(request)
         .await
+        .with_header("cache-control", "private, no-store")
         .with_header("referrer-policy", "no-referrer")
         .with_header("x-frame-options", "DENY");
     if !development_assets {

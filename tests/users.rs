@@ -7,7 +7,7 @@ async fn user_creation_generates_uuid_v7_and_supports_authenticated_requests(app
     let user = create!(User {
         name: "Test User",
         email: "uuid-test@example.com",
-        password: "test-password",
+        google_subject: "uuid-test-google-subject",
     })
     .await?;
     assert_eq!(user.id.to_string().as_bytes()[14], b'7');

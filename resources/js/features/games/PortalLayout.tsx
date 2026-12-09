@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import AccountControls from './AccountControls';
 import type { ReactNode } from 'react';
 import type { Locale } from './contracts';
 import AppSheet from './AppSheet';
@@ -45,6 +46,7 @@ export default function PortalLayout({
                     <Link href="/party" className="rounded-xl bg-[#196f62] px-4 py-3 text-sm font-bold text-white">
                         {copy.party}
                     </Link>
+                    <AccountControls locale={locale} />
                     <label className="flex items-center gap-2 text-sm font-semibold">
                         {copy.language}
                         <select
@@ -138,7 +140,7 @@ export default function PortalLayout({
                             title={copy.appAccount}
                             closeLabel={copy.appClose}
                         >
-                            <p className="mt-3 text-[#51645e]">{copy.appAccountBody}</p>
+                            <AccountControls locale={locale} expanded />
                             <label className="mt-5 flex items-center gap-2 text-sm font-semibold">
                                 {copy.language}
                                 <select
