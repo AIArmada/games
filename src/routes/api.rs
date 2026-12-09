@@ -31,6 +31,9 @@ pub fn routes(route: &mut Router) {
             .get("/rooms/{code}", rooms::show)
             .middleware(Throttle::per_second(72).bucket("room-read"));
         route
+            .get("/rooms/{code}/rounds/{id}/frames", rooms::frames)
+            .middleware(Throttle::per_minute(108).bucket("room-stream"));
+        route
             .post("/rooms/{code}/members/{id}/approval", rooms::approve)
             .middleware(Throttle::per_minute(180).bucket("room-manage"));
         route
@@ -66,6 +69,4 @@ pub fn routes(route: &mut Router) {
             .post("/rooms/{code}/rounds/{id}/inputs/{sequence}/{value}", rooms::input)
             .middleware(Throttle::per_second(320).bucket("room-input"));
     });
-
-    route.fallback(async || laravel::abort(404));
 }

@@ -2,7 +2,7 @@ mod manifest;
 
 use std::sync::OnceLock;
 
-pub use manifest::{Manifest, Relationship};
+pub use manifest::{Manifest, Relationship, Timing};
 
 static CATALOG: OnceLock<Vec<Manifest>> = OnceLock::new();
 

@@ -127,6 +127,14 @@ pub async fn show(Params(code): Params<String>, request: Request) -> laravel::Re
     Ok(Json(json!(rooms::snapshot(&code, &credential).await?)))
 }
 
+pub async fn frames(
+    Params((code, id)): Params<(String, String)>,
+    request: Request,
+) -> laravel::Result<laravel::http::sse::EventStream> {
+    let credential = Credential::from_request(&request).ok_or_else(|| laravel::abort(404))?;
+    rooms::stream::open(&code, id, credential).await
+}
+
 pub async fn approve(Params((code, id)): Params<(String, String)>, request: Request) -> laravel::Result<Json<Value>> {
     manage(&code, &request, HostAction::Approve(id)).await
 }

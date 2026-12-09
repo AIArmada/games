@@ -94,7 +94,11 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     }
 
     return (
-        <section className="grid gap-4 rounded-3xl bg-[#123e55] p-5 text-white">
+        <section
+            data-testid="pulse-authoritative-frame"
+            data-tick={data.tick}
+            className="grid gap-4 rounded-3xl bg-[#123e55] p-5 text-white"
+        >
             <h3 className="text-2xl font-black">{text.title}</h3>
             <p role="status" className="font-bold">
                 {finished ? text.results : ready ? text.ready : text.play}
