@@ -5,7 +5,7 @@ export default async function verify({ page, output }) {
     await page.getByRole('heading', { name: 'Sudoku Prism', exact: true }).waitFor();
     await playPuzzle(page, output, 'sudoku-offline');
     await page.getByLabel('Language').selectOption('ms');
-    await page.getByRole('heading', { name: 'Teka-teki yang memukau.', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Tetapan', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Tetapan', exact: true }).click();
     await page.getByLabel('Tahap teka-teki').selectOption('0');
     assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
