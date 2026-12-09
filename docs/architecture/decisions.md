@@ -8,7 +8,7 @@ Decisions below are adopted direction unless marked proposed or pending. Revisit
 | A-002 | Rust backbone, technology-agnostic presentation | Reusable Rust/WASM rules/server, engine per game/device; no zero-JS dogma |
 | A-003 | Laravel Rust 0.3 native framework, React/Inertia shell | Preserve verified foundation; Rust UI framework not benchmarked, no mandatory React rendering inside all games |
 | A-004 | Conventional feature ownership; no branded directory | Single state owner, pure contracts, discovery; no speculative framework or compatibility shims |
-| A-005 | PostgreSQL only, shared transient cache | Current starter DB and room-cache design; future UUIDv7/UTC/JSONB as appropriate, production Redis semantics need evidence |
+| A-005 | PostgreSQL 19 only, shared Redis 8 transient authority | Owner-selected baseline; native UUIDv7/UTC/JSONB where appropriate, actual service version gates in CI and independent production qualification |
 | A-006 | Guest-first, private rooms with host approval | Code locator not authentication, bounded state and no public chat |
 | A-007 | Manifest-discovered independent lazy cartridges | No hand-maintained catalog/test list; no global engine bundle |
 | A-008 | First Fast Tap HTTP party | Demonstrated server-authoritative flow; latency fairness not certified; realtime transport pending |

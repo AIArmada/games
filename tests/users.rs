@@ -14,3 +14,13 @@ async fn user_creation_generates_uuid_v7_and_supports_authenticated_requests(app
     app.get("/").acting_as(&user).await.assert_ok();
     Ok(())
 }
+
+#[laravel::test]
+async fn configured_database_is_postgresql_19(_app: Application) -> laravel::Result<()> {
+    let version = laravel::db::query!("SELECT current_setting('server_version_num')::integer")
+        .scalar::<i32>()
+        .await?
+        .expect("PostgreSQL server version");
+    assert!((190000..200000).contains(&version), "PostgreSQL 19 required, found {version}");
+    Ok(())
+}

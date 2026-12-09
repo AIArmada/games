@@ -302,7 +302,9 @@ jobs:
                   targets: wasm32-unknown-unknown
 
             - name: Verify agent documentation entrypoints and commands
-              run: npm run docs:check
+              run: |
+                  npm run docs:check
+                  node --test tools/service-versions.test.mjs
 
             - name: Verify cartridge import ownership
               run: npm run games:boundaries
