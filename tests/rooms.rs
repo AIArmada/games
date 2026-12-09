@@ -877,7 +877,10 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
     assert!(pending_view.json()["playlist"].is_null());
     assert!(pending_view.json()["round"].is_null());
     app.get(format!("{path}/results")).await.assert_not_found();
-    app.get(format!("{path}/results")).party(&other).await.assert_not_found();
+    app.get(format!("{path}/results"))
+        .party(&other)
+        .await
+        .assert_not_found();
     let before = app.get(format!("{path}/results")).party(&host).await;
     before.assert_ok();
     assert_eq!(before.json(), serde_json::json!([]));
