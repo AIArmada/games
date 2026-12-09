@@ -11,6 +11,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Architecture](architecture/system.md) | Current repository map, ownership, future platform boundaries |
 | [Status](architecture/status.md) | Implemented and unimplemented capabilities |
 | [Decisions](architecture/decisions.md) | Adopted decisions and unresolved tradeoffs |
+| [Game platform capabilities](games/platform-capabilities.md) | Mandatory technical capability selection before any game design; actual ownership, examples and limitations |
 | [Game developer quick start](games/quick-start.md) | Ordered independent-agent workflow, commands, references and handoff prompt |
 | [Game submission checklist](games/submission.md) | Definition of done and evidence fields |
 | [Game development](games/cartridge.md) | End-to-end cartridge implementation and asset/content contract |

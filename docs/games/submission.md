@@ -4,6 +4,8 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 ## Identity and scope
 
+- [ ] Read [platform capability map](platform-capabilities.md), inspect actual contracts and current versions, and document capability selection (used/excluded/shared gap, reason, implementation owner and evidence). Do not create duplicate services or treat optional infrastructure as activated.
+
 - [ ] Unique slug, version, concept, per-mode player ranges, runtime, renderer, actual inputs, topology, display, timing, relationship, authority and result eligibility match the typed manifest. Existing cartridges with changed runtime files or manifest metadata must increase their version (`npm run games:versions -- origin/main HEAD` after committing).
 - [ ] One owned cartridge and optional game-specific documentation; no unrelated edits, manual registry, duplicate room/runtime code, hidden placeholders, shims or stale generated artifacts.
 - [ ] EN/MS interface, instructions, game feedback, results/replay and error states; direct play needs no account.
@@ -34,6 +36,8 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 Game slug / version / branch / base / exact head:
 
 Concept and supported modes / inputs / device requirements:
+
+Capability selection (used, excluded, shared gaps, ownership and verification):
 
 Changed paths and scope exceptions (approved shared PR links if needed):
 
