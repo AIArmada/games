@@ -17,6 +17,7 @@ import type { Admission, Credentials, InputResult, Snapshot } from '../../featur
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
+import { readRoomFrames } from '../../features/rooms/room-frames';
 import { snapshotRefreshDelay, snapshotWaitMs } from '../../features/rooms/snapshot-refresh';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
@@ -46,6 +47,8 @@ export default function Index({
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
     const refreshDelay = useRef(500);
+    const frameAt = useRef(-Infinity);
+    const frameGeneration = useRef(0);
     useEffect(() => {
         refreshDelay.current = snapshotRefreshDelay(room, games);
     }, [room, games]);
@@ -191,9 +194,16 @@ export default function Index({
         document.addEventListener('visibilitychange', visible);
         window.addEventListener('online', invalidate);
         invalidateRef.current = invalidate;
-        const unsubscribe = subscribe(credentials, realtime, invalidate, (value) => {
-            if (active()) setConnected(value);
-        });
+        const unsubscribe = subscribe(
+            credentials,
+            realtime,
+            () => {
+                if (performance.now() - frameAt.current > 500) invalidate();
+            },
+            (value) => {
+                if (active()) setConnected(value);
+            },
+        );
         void refresh();
         return () => {
             controller.abort();
@@ -205,6 +215,49 @@ export default function Index({
             setConnected(false);
         };
     }, [credentials, connectionAttempt, realtime]);
+
+    const frameRound =
+        room?.role !== 'pending' &&
+        room?.round &&
+        room.server_now_ms < room.round.ends_at &&
+        games.some((game) => game.id === room.round?.game && game.modes.party?.timing === 'realtime')
+            ? room.round.id
+            : null;
+
+    useEffect(() => {
+        if (!credentials || !frameRound) return;
+        const current = generation.current;
+        const stream = ++frameGeneration.current;
+        const controller = new AbortController();
+        const active = () =>
+            current === generation.current && stream === frameGeneration.current && !controller.signal.aborted;
+        function stop() {
+            controller.abort();
+        }
+        function visibility() {
+            if (document.hidden) stop();
+        }
+        if (document.hidden || !navigator.onLine) return;
+        document.addEventListener('visibilitychange', visibility);
+        window.addEventListener('offline', stop);
+        void readRoomFrames(credentials, frameRound, controller.signal, (next) => {
+            if (!active()) return;
+            frameAt.current = performance.now();
+            setRoom((previous) => newestSnapshot(previous, next));
+            setSnapshotUnavailable(false);
+        }).finally(() => {
+            if (current !== generation.current || stream !== frameGeneration.current) return;
+            frameAt.current = -Infinity;
+            invalidateRef.current?.();
+        });
+        return () => {
+            frameGeneration.current++;
+            stop();
+            frameAt.current = -Infinity;
+            document.removeEventListener('visibilitychange', visibility);
+            window.removeEventListener('offline', stop);
+        };
+    }, [credentials, frameRound]);
 
     useEffect(() => {
         if (!room) return;
