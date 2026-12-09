@@ -8,3 +8,5 @@ The owner requested continued account, multiplayer scoreboard and leaderboard de
 - Decisions remain in #58, #61, #62; no dormant tables or fake public leaderboard. Exact tests for ownership, concurrent saves, tie/period, withdrawal and retention will gate durable/public activation. Native Google configuration/staging is separately required.
 
 Acceptance: native ranking ties, stable ordering, terminal projection and identical host/player/display outcome, pending isolation, cancellation and playlist semantics; frontend, actual browser private scoreboards, protected account access and full CI. Preserve existing gameplay rules, room authorization and server-owned score calculations.
+
+Browser acceptance checks every discovered party cartridge, all admitted roles and scoreboards after completion, with exact text equality except the viewer's own label. Competitive results must start at rank 1 and match the frozen roster size. No scoreboard is published outside the room.

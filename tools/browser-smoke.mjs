@@ -482,6 +482,19 @@ try {
             await page
                 .getByRole('button', { name: 'Start ' + game.manifest.translations.en.title, exact: true })
                 .waitFor();
+            const boards = [page, ...guests, display].map((participant) => participant.getByTestId('round-scoreboard'));
+            for (const board of boards) await board.waitFor();
+            const outcomes = await Promise.all(
+                boards.map((board) =>
+                    board.evaluate((element) => (element.textContent ?? '').replaceAll(' · You', '')),
+                ),
+            );
+            assert.ok(outcomes.every((outcome) => outcome === outcomes[0]), 'All roles see the same final result');
+            if (game.manifest.modes.party.relationship === 'competitive') {
+                const ranks = await boards[0].locator('tbody tr td:first-child').allTextContents();
+                assert.equal(ranks.length, guests.length);
+                assert.equal(ranks[0], '1');
+            }
             console.log('Browser party journey passed: ' + game.manifest.id + ' (' + guests.length + ' players)');
             const relationship = game.manifest.modes.party.relationship;
             if (!process.argv[2] && relationship !== 'competitive') {
