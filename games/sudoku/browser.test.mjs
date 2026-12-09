@@ -43,7 +43,10 @@ export async function verifyMobileMenu(page) {
     await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]') != null);
     for (let step = 0; step < 8; step++) {
         await page.keyboard.press('Tab');
-        assert.ok(await settings.evaluate((element) => element.contains(document.activeElement)), 'Settings traps focus');
+        assert.ok(
+            await settings.evaluate((element) => element.contains(document.activeElement)),
+            'Settings traps focus',
+        );
     }
     await closeButton(page).click();
     await settings.waitFor({ state: 'hidden' });

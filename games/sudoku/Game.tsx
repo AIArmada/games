@@ -1952,9 +1952,7 @@ export default function Game({ locale }: GameProps) {
                     className="fixed inset-0 z-50 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-3xl bg-[#10233c] p-5 text-teal-50 shadow-2xl"
                 >
                     <div className="flex items-center justify-between gap-2">
-                        <DialogTitle className="text-xl font-black">
-                            {copy.settings}
-                        </DialogTitle>
+                        <DialogTitle className="text-xl font-black">{copy.settings}</DialogTitle>
                         <DialogClose
                             aria-label={copy.close}
                             data-testid="sudoku-settings-close"
