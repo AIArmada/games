@@ -15,7 +15,12 @@ async function boardValues(page) {
 }
 
 async function openSettings(page) {
-    await settingsButton(page).click();
+    if (await page.getByTestId('appbar-game-menu').isVisible()) {
+        await page.getByTestId('appbar-game-menu').click();
+        await page.getByRole('button', { name: /^(Settings|Tetapan)$/ }).click();
+    } else {
+        await settingsButton(page).click();
+    }
     await page.getByRole('dialog').waitFor();
 }
 
@@ -278,6 +283,7 @@ export default async function verify({ page, browser, base, output, errors }) {
             'sudoku-cell-80 ends above sudoku-mode-toggle-restore (board does not overlap the tray top)',
         );
         assert.ok(await mobile.getByTestId('appbar-account').isVisible(), 'appbar-account is visible on mobile');
+        assert.ok(await mobile.getByTestId('appbar-game-menu').isVisible(), 'appbar-game-menu is visible on mobile');
         const notesBox = await mobile.getByRole('button', { name: 'Notes', exact: true }).boundingBox();
         assert.ok(notesBox, 'Notes button has a bounding box');
         assert.ok(notesBox.y >= 0, 'Notes button starts within the viewport');
