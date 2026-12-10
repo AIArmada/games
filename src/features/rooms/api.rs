@@ -32,20 +32,20 @@ pub struct Snapshot {
 }
 
 #[derive(Serialize)]
-pub structPlayerView {
+pub struct PlayerView {
     pub id: String,
     pub number: u32,
 }
 
 #[derive(Serialize)]
-pub structPendingView {
+pub struct PendingView {
     pub id: String,
     pub pair: String,
     pub kind: AdmissionKind,
 }
 
 #[derive(Serialize)]
-pub structDisplayView {
+pub struct DisplayView {
     pub id: String,
 }
 
@@ -136,14 +136,14 @@ pub struct PlaylistView {
 
 #[derive(Serialize)]
 #[serde(tag = "relationship", rename_all = "kebab-case")]
-pub enumStandings {
+pub enum Standings {
     Competitive { scores: Vec<PlaylistScore> },
     Cooperative { goals_completed: u32 },
     Team { teams: [PlaylistTeam; 2], draws: u32 },
 }
 
 #[derive(Serialize)]
-pub structPlaylistTeam {
+pub struct PlaylistTeam {
     pub number: u32,
     pub players: Vec<CompletedParticipant>,
     pub wins: u32,
@@ -157,7 +157,7 @@ pub struct PlaylistScore {
     pub rank: u32,
 }
 
-pub structAdmission {
+pub struct Admission {
     pub code: String,
     pub token: String,
     pub room: Snapshot,
