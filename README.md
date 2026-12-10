@@ -8,6 +8,10 @@ Start with [docs/README.md](docs/README.md), [docs/HANDOVER.md](docs/HANDOVER.md
 
 Official framework references: [Laravel Rust](https://laravel.com/rust), [installation](https://laravel.com/rust/docs/installation), [development](https://laravel.com/rust/docs/development). See [version-matched framework workflow](docs/engineering/laravel-rust.md) for the mandatory agent procedure.
 
+## Development governance
+
+Install the pinned standalone Dune Rust CLI and run its managed-context, architecture and canonical CI gates. See [Dune Rust adoption](docs/engineering/dune.md). Dune is not linked to the production application.
+
 ## Local development
 
 Requires Rust 1.99+, Node supported by package.json, PostgreSQL 19, Redis 8 for party and Laravel Rust CLI (or equivalent Cargo commands). Use isolated local services; see operations.

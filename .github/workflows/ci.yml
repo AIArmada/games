@@ -21,6 +21,81 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    dune:
+        name: Dune governance
+        runs-on: ubuntu-24.04
+        services:
+            postgres:
+                image: postgres:19.0-bookworm
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            REDIS_URL: redis://127.0.0.1:6379
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt, clippy
+            - name: Verify PostgreSQL 19 and Redis 8 service baseline
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  cache-on-failure: true
+            - name: Install pinned Dune Rust CLI
+              run: cargo install --locked --git https://github.com/AIArmada/dune-rust --rev "$(cat .dune/revision)" aiarmada-dune
+            - name: Verify installer and managed context
+              run: |
+                  cargo dune install --dry-run
+                  cargo dune install
+                  cargo dune doctor
+                  git diff --exit-code -- AGENTS.md .agents/skills/dune-development .dune
+                  test -z "$(git status --porcelain --untracked-files=all -- AGENTS.md .agents/skills/dune-development .dune)"
+            - name: Verify production dependency isolation
+              run: |
+                  cargo tree --locked --edges normal,build > "$RUNNER_TEMP/dune-production-graph.txt"
+                  if grep -Eq 'aiarmada-dune v' "$RUNNER_TEMP/dune-production-graph.txt"; then exit 1; fi
+            - name: Record context-aware architecture diagnostics
+              run: |
+                  mkdir -p target/dune
+                  status=0
+                  cargo dune diagnose --json > target/dune/diagnostics.json || status=$?
+                  cat target/dune/diagnostics.json
+                  echo "Diagnostic exit status: $status"
+                  test -s target/dune/diagnostics.json
+            - name: Enforce canonical Dune CI
+              run: cargo dune ci
+            - name: Dune diagnostic evidence
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: dune-diagnostics
+                  path: target/dune/diagnostics.json
+                  if-no-files-found: ignore
+
     rust:
         name: Rust
         runs-on: ubuntu-24.04
@@ -356,7 +431,7 @@ jobs:
     release:
         name: Release artifact
         if: github.event_name != 'pull_request' || needs.frontend.outputs.release_qualification == 'true'
-        needs: [rust, frontend]
+        needs: [dune, rust, frontend]
         runs-on: ubuntu-24.04
         services:
             postgres:

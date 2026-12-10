@@ -32,6 +32,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Private competition and accounts](engineering/private-competition.md) | Authoritative private rankings, account access, future durable results gates |
 | [Google authentication](engineering/google-auth.md) | Native Google sign-in, account ownership and deployment requirements |
 | [UI SDK foundation](engineering/ui-sdk.md) | Shared headless React interaction behavior, version-matched skill and adoption gates |
+| [Dune Rust adoption](engineering/dune.md) | Pinned development CLI, managed resources, governance gate and conversion boundary |
 | [Agent workflow](engineering/agents.md) | Parallel work, task ownership, correction loop and handoff |
 
 Normative repository instructions: [AGENTS.md](../AGENTS.md), [.agents/rules/platform.md](../.agents/rules/platform.md), [.agents/rules/games.md](../.agents/rules/games.md). Framework and project-specific skills are under [.agents/skills](../.agents/skills). Assigned game agents follow the quick start and record evidence in their own PR; platform lead maintains shared trackers. Read installed version-matched Laravel Rust docs before changing framework calls. This handbook documents current behavior separately from planned behavior. Do not implement every roadmap item in one PR, invent missing tooling or treat targets as measured results.
