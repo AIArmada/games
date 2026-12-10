@@ -26,7 +26,7 @@ async fn authorized_snapshot(key: &str, credential: &Credential) -> laravel::Res
 }
 
 pub(super) async fn open(code: &str, id: String, credential: Credential) -> laravel::Result<FrameSession> {
-    let key = super::persistence::key(code)?;
+    let key = super::persistence::room_key(code)?;
     let initial = authorized_snapshot(&key, &credential)
         .await?
         .ok_or_else(|| laravel::abort(404))?;

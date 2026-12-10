@@ -265,7 +265,7 @@ pub async fn leave(code: &str, credential: &Credential) -> Result<(), RoomFailur
 
 pub async fn is_live(credential: &Credential) -> Result<bool, RoomFailure> {
     let code = &credential.channel()[6..10];
-    let room = super::persistence::read(&super::persistence::key(code)?).await?;
+    let room = super::persistence::read(&super::persistence::room_key(code)?).await?;
     Ok(room.is_some_and(|room| credential.role(&room, super::now_ms()).is_some()))
 }
 
