@@ -44,7 +44,10 @@ async function installPresentationWakeProbe(page) {
                             }
                         },
                     };
-                    if (probe.delay) return new Promise((resolve) => { probe.resolve = () => resolve(sentinel); });
+                    if (probe.delay)
+                        return new Promise((resolve) => {
+                            probe.resolve = () => resolve(sentinel);
+                        });
                     return sentinel;
                 },
             },
@@ -271,7 +274,9 @@ try {
         await page.evaluate(() =>
             Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false }),
         );
-        await page.evaluate(() => { window.presentationWakeProbe.delay = true; });
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = true;
+        });
         await presentation.getByRole('button', { name: 'Present on big screen' }).click();
         await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
         await page.waitForFunction(() => window.presentationWakeProbe.requests === 3);
