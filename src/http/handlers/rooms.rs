@@ -112,7 +112,10 @@ async fn admit(code: &str, request: Request, kind: AdmissionKind) -> laravel::Re
     if budget.full() {
         return Ok(full_browser(budget));
     }
-    Ok(budget.clean(admission_response(rooms::join(code, kind, permit).await?, request.is_secure())))
+    Ok(budget.clean(admission_response(
+        rooms::join(code, kind, permit).await?,
+        request.is_secure(),
+    )))
 }
 
 pub async fn show(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
@@ -135,7 +138,8 @@ pub async fn frames(
         while let Some(snapshot) = frames.next_frame().await {
             yield Json(snapshot);
         }
-    }).without_end_event())
+    })
+    .without_end_event())
 }
 
 pub async fn approve(Params((code, id)): Params<(String, String)>, request: Request) -> laravel::Result<Json<Value>> {

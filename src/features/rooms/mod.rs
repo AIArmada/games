@@ -1,6 +1,6 @@
+pub mod api;
 mod credential;
 mod director;
-pub mod api;
 mod error;
 mod limits;
 mod persistence;
@@ -162,13 +162,7 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
     Ok(snapshot)
 }
 
-async fn input(
-    code: &str,
-    credential: &Credential,
-    id: &str,
-    sequence: u32,
-    value: u32,
-) -> laravel::Result<Snapshot> {
+async fn input(code: &str, credential: &Credential, id: &str, sequence: u32, value: u32) -> laravel::Result<Snapshot> {
     let key = persistence::room_key(code)?;
     let current = load(&key).await?;
     let role = credential.role(&current, now_ms()).ok_or_else(|| laravel::abort(404))?;

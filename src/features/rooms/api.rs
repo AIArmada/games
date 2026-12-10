@@ -219,7 +219,10 @@ pub enum RoomFailure {
     Unavailable,
     Capacity,
     Throttled(Box<dyn std::error::Error + Send + Sync>),
-    Unexpected { status: u16, cause: Box<dyn std::error::Error + Send + Sync> },
+    Unexpected {
+        status: u16,
+        cause: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 pub struct CreatePermit(());
@@ -255,7 +258,13 @@ pub async fn manage(code: &str, credential: &Credential, action: HostAction) -> 
     Ok(super::manage(code, credential, action).await?)
 }
 
-pub async fn input(code: &str, credential: &Credential, id: &str, sequence: u32, value: u32) -> Result<Snapshot, RoomFailure> {
+pub async fn input(
+    code: &str,
+    credential: &Credential,
+    id: &str,
+    sequence: u32,
+    value: u32,
+) -> Result<Snapshot, RoomFailure> {
     Ok(super::input(code, credential, id, sequence, value).await?)
 }
 
@@ -269,7 +278,12 @@ pub async fn is_live(credential: &Credential) -> Result<bool, RoomFailure> {
     Ok(room.is_some_and(|room| credential.role(&room, super::now_ms()).is_some()))
 }
 
-pub async fn authorize_channel(code: &str, instance: &str, admission: &str, credential: &Credential) -> Result<bool, RoomFailure> {
+pub async fn authorize_channel(
+    code: &str,
+    instance: &str,
+    admission: &str,
+    credential: &Credential,
+) -> Result<bool, RoomFailure> {
     Ok(super::realtime::authorize(code, instance, admission, credential).await?)
 }
 
@@ -289,9 +303,15 @@ pub fn playlist_limits() -> PlaylistLimits {
         max_selection_bytes: super::director::MAX_SELECTION_BYTES,
         min_rounds: super::director::MIN_ROUNDS,
         max_rounds: super::director::MAX_ROUNDS,
-        durations_ms: crate::features::catalog::api::games().iter()
+        durations_ms: crate::features::catalog::api::games()
+            .iter()
             .filter(|game| game.supports_party())
-            .map(|game| (game.id.as_str(), super::rounds::PartyRound::duration(&game.id).expect("party duration")))
+            .map(|game| {
+                (
+                    game.id.as_str(),
+                    super::rounds::PartyRound::duration(&game.id).expect("party duration"),
+                )
+            })
             .collect(),
     }
 }

@@ -79,7 +79,8 @@ impl Budget {
             secure,
         };
         for channel in channels {
-            let credential = request.cookie(&cookie_name(&channel, secure))
+            let credential = request
+                .cookie(&cookie_name(&channel, secure))
                 .and_then(|token| Credential::new(channel.clone(), token));
             let live = if let Some(credential) = credential {
                 rooms::is_live(&credential).await?

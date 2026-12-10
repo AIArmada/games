@@ -1,4 +1,6 @@
-use super::api::{CompletedOutcome, CompletedParticipant, CompletedRound, CompletedScore, CompletedTeam, RoundView, Score};
+use super::api::{
+    CompletedOutcome, CompletedParticipant, CompletedRound, CompletedScore, CompletedTeam, RoundView, Score,
+};
 
 use crate::features::catalog::api as catalog;
 use crate::shared::catalog::Relationship;

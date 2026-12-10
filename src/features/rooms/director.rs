@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use super::api::{CompletedOutcome, CompletedRound, PlaylistOptions, PlaylistScore, PlaylistTeam, PlaylistView, RoundView, Standings};
+use super::api::{
+    CompletedOutcome, CompletedRound, PlaylistOptions, PlaylistScore, PlaylistTeam, PlaylistView, RoundView, Standings,
+};
 use super::rounds::{PartyRound, rank_scores, team_participants, valid_roster};
 use crate::shared::catalog::Relationship;
 

@@ -6,5 +6,4 @@ impl Credential {
         room.role(&self.token, now)
             .filter(|role| room.channel(*role) == self.channel)
     }
-
 }

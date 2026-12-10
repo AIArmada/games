@@ -23,7 +23,12 @@ pub async fn notify(mut channels: Vec<String>) {
     }
 }
 
-pub(super) async fn authorize(code: &str, instance: &str, admission: &str, credential: &Credential) -> laravel::Result<bool> {
+pub(super) async fn authorize(
+    code: &str,
+    instance: &str,
+    admission: &str,
+    credential: &Credential,
+) -> laravel::Result<bool> {
     let Ok(key) = super::persistence::room_key(code) else {
         return Ok(false);
     };

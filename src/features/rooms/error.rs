@@ -12,7 +12,10 @@ impl From<laravel::Error> for RoomFailure {
             409 => Self::Conflict,
             429 => Self::Capacity,
             503 => Self::Unavailable,
-            status => Self::Unexpected { status, cause: error.into() },
+            status => Self::Unexpected {
+                status,
+                cause: error.into(),
+            },
         }
     }
 }

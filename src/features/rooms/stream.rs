@@ -1,6 +1,10 @@
 use std::time::{Duration, Instant};
 
-use super::{api::{Credential, FrameSession, Snapshot}, limits::Action, now_ms};
+use super::{
+    api::{Credential, FrameSession, Snapshot},
+    limits::Action,
+    now_ms,
+};
 
 const FRAME_PERIOD: Duration = Duration::from_millis(50);
 const MAX_LIFETIME: Duration = Duration::from_secs(16);
@@ -64,7 +68,9 @@ pub(super) async fn next_frame(session: &mut FrameSession) -> Option<Snapshot> {
     let snapshot = match tokio::time::timeout(
         Duration::from_millis(250),
         authorized_snapshot(&session.key, &session.credential),
-    ).await {
+    )
+    .await
+    {
         Ok(Ok(Some(snapshot))) => snapshot,
         Ok(Err(error)) => {
             laravel::report(error);
@@ -80,7 +86,9 @@ pub(super) async fn next_frame(session: &mut FrameSession) -> Option<Snapshot> {
         session.finished = true;
         return None;
     }
-    session.finished = snapshot.round.as_ref()
+    session.finished = snapshot
+        .round
+        .as_ref()
         .is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
     session.next = (started + FRAME_PERIOD).max(Instant::now());
     Some(snapshot)

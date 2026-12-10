@@ -223,7 +223,9 @@ mod tests {
     }
 
     fn invalid_namespace() -> laravel::Application {
-        crate::testing::configure().with_env("ROOM_REDIS_NAMESPACE", "foreign:prefix").create()
+        crate::testing::configure()
+            .with_env("ROOM_REDIS_NAMESPACE", "foreign:prefix")
+            .create()
     }
 
     #[laravel::test(app = invalid_namespace)]
