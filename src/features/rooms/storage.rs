@@ -176,6 +176,28 @@ mod tests {
         crate::testing::configure().with_env("ROOM_MAX_ACTIVE", "1").create()
     }
 
+    #[laravel::test(app = crate::testing::create)]
+    async fn independent_redis_namespace_cannot_read_or_mutate_another_room() -> laravel::Result<()> {
+        let own = key("TEST")?;
+        let foreign = format!("other-{}:party:room:TEST", str::random(24));
+        let original = room("TEST");
+        assert!(create(&own, &original).await?);
+        let raw: String = redis::get(&own).await?.unwrap();
+        let _: String = redis::default_connection()?
+            .command("SET")
+            .arg(&foreign)
+            .arg(&raw)
+            .arg("EX")
+            .arg(60)
+            .await?;
+        let stored = version(&own).await?.unwrap();
+        assert!(delete(&own, &stored).await?);
+        assert!(read(&own).await?.is_none());
+        assert_eq!(redis::get(&foreign).await?.as_deref(), Some(raw.as_str()));
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&foreign).await?;
+        Ok(())
+    }
+
     #[laravel::test(app = tiny_capacity)]
     async fn room_capacity_recovers_after_actual_redis_expiry() -> laravel::Result<()> {
         let first = key("TEST")?;

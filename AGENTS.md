@@ -77,3 +77,6 @@ Read .agents/rules/platform.md and .agents/rules/games.md before game or platfor
 - Use coherent commits and isolated worktrees. GitHub issues and PRs are the task tracker. No architecture-branded directory.
 
 The initial portal uses the existing Inertia shell as a delivery adapter, not a mandatory engine for future games. See [docs/architecture/status.md](docs/architecture/status.md) for implemented safeguards and [docs/HANDOVER.md](docs/HANDOVER.md) for resumption.
+<!-- dune-rust:start -->
+Dune governs Laravel Rust applications, packages and Cargo workspaces only. Prefer native Laravel Rust behavior, local feature code and explicit public surfaces. Run cargo dune inventory, feature:context, diagnose and explain before editing. Confirmed violations must be corrected; unknown evidence requires behavioral verification, not speculative rewrites. No legacy, compatibility, leftovers, backfills, runtime Dune dependency or suppression. Independently review source comments. Consumer owns CI and formatting; run cargo dune check and ci.
+<!-- dune-rust:end -->
