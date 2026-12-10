@@ -6,7 +6,7 @@ use super::{MAX_ROOM_AGE, now_ms, state::Room};
 
 #[derive(Clone, Section)]
 struct RoomStorage {
-    #[env("ROOM_REDIS_NAMESPACE", default = "playroom")]
+    #[env("ROOM_REDIS_NAMESPACE", default = "default")]
     namespace: String,
     #[env("ROOM_MAX_ACTIVE", default = 512)]
     max_active: u32,
@@ -54,16 +54,31 @@ pub enum Change<T> {
     Delete(T),
 }
 
-pub(super) fn namespace() -> String {
-    laravel::config().section::<RoomStorage>().namespace.clone()
+fn namespace() -> laravel::Result<String> {
+    let value = laravel::config().section::<RoomStorage>().namespace.clone();
+    if value.is_empty()
+        || value.len() > 64
+        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(laravel::abort(503));
+    }
+    Ok(value)
 }
 
-fn capacity_key() -> String {
-    format!("{}:party:active", namespace())
+fn capacity_key() -> laravel::Result<String> {
+    Ok(format!("playroom:{}:party:active", namespace()?))
 }
 
-fn creation_pause_key() -> String {
-    format!("{}:party:creation-paused", namespace())
+fn creation_pause_key() -> laravel::Result<String> {
+    Ok(format!("playroom:{}:party:creation-paused", namespace()?))
+}
+
+pub(super) fn frame_reservations_key() -> laravel::Result<String> {
+    Ok(format!("playroom:{}:party:frame-reservations", namespace()?))
+}
+
+pub(super) fn admission_key(bucket: &str) -> laravel::Result<String> {
+    Ok(format!("playroom:{}:party:admission:{bucket}", namespace()?))
 }
 
 pub fn key(code: &str) -> laravel::Result<String> {
@@ -71,7 +86,7 @@ pub fn key(code: &str) -> laravel::Result<String> {
         return Err(laravel::abort(404));
     }
 
-    Ok(format!("{}:party:room:{code}", namespace()))
+    Ok(format!("playroom:{}:party:room:{code}", namespace()?))
 }
 
 async fn version(key: &str) -> laravel::Result<Option<Version>> {
@@ -102,8 +117,8 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
     let result: i64 = redis::default_connection()?
         .eval(CREATE)
         .key(key)
-        .key(capacity_key())
-        .key(creation_pause_key())
+        .key(capacity_key()?)
+        .key(creation_pause_key()?)
         .arg(serde_json::to_string(room)?)
         .arg(remaining)
         .arg(max_active)
@@ -130,7 +145,7 @@ async fn delete(key: &str, stored: &Version) -> laravel::Result<bool> {
     let changed: i64 = redis::default_connection()?
         .eval(DELETE)
         .key(key)
-        .key(capacity_key())
+        .key(capacity_key()?)
         .arg(&stored.raw)
         .await?;
     Ok(changed == 1)
@@ -156,6 +171,34 @@ pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Res
     Err(laravel::abort(503))
 }
 
+pub(super) const MAX_STREAMS: u32 = 64;
+pub(super) const RESERVATION_MS: i64 = 20_000;
+const RESERVE: &str = r#"
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return 0 end
+redis.call('ZADD', KEYS[1], now + tonumber(ARGV[3]), ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+return 1
+"#;
+
+pub(super) async fn reserve(channel: &str, round: &str) -> laravel::Result<()> {
+    let key = frame_reservations_key()?;
+    let accepted: i64 = redis::default_connection()?
+        .eval(RESERVE)
+        .key(key)
+        .arg(format!("{channel}:{round}"))
+        .arg(MAX_STREAMS)
+        .arg(RESERVATION_MS)
+        .await?;
+    if accepted != 1 {
+        return Err(laravel::abort(429));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use laravel::str;
@@ -176,6 +219,31 @@ mod tests {
         crate::testing::configure().with_env("ROOM_MAX_ACTIVE", "1").create()
     }
 
+    fn invalid_namespace() -> laravel::Application {
+        crate::testing::configure().with_env("ROOM_REDIS_NAMESPACE", "foreign:prefix").create()
+    }
+
+    #[laravel::test(app = invalid_namespace)]
+    async fn invalid_scope_cannot_construct_a_room_key() {
+        assert!(key("TEST").is_err());
+        assert!(capacity_key().is_err());
+        assert!(creation_pause_key().is_err());
+        assert!(frame_reservations_key().is_err());
+        assert!(admission_key("create").is_err());
+    }
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn room_keys_remain_in_the_owned_top_level_namespace() -> laravel::Result<()> {
+        let room = key("TEST")?;
+        let expected = format!("playroom:{}:party:", namespace()?);
+        assert_eq!(room, format!("{expected}room:TEST"));
+        assert_eq!(capacity_key()?, format!("{expected}active"));
+        assert_eq!(creation_pause_key()?, format!("{expected}creation-paused"));
+        assert_eq!(frame_reservations_key()?, format!("{expected}frame-reservations"));
+        assert_eq!(admission_key("join")?, format!("{expected}admission:join"));
+        Ok(())
+    }
+
     #[laravel::test(app = tiny_capacity)]
     async fn room_capacity_recovers_after_actual_redis_expiry() -> laravel::Result<()> {
         let first = key("TEST")?;
@@ -193,14 +261,14 @@ mod tests {
         assert!(create(&second, &room("NEXT")).await?);
         let count: i64 = redis::default_connection()?
             .command("ZCARD")
-            .arg(capacity_key())
+            .arg(capacity_key()?)
             .await?;
         assert_eq!(count, 1);
         let stored = version(&second).await?.unwrap();
         assert!(delete(&second, &stored).await?);
         let count: i64 = redis::default_connection()?
             .command("ZCARD")
-            .arg(capacity_key())
+            .arg(capacity_key()?)
             .await?;
         assert_eq!(count, 0);
         Ok(())
@@ -213,14 +281,14 @@ mod tests {
         assert!(create(&first, &room("TEST")).await?);
         let _: String = redis::default_connection()?
             .command("SET")
-            .arg(creation_pause_key())
+            .arg(creation_pause_key()?)
             .arg("1")
             .await?;
         assert!(create(&second, &room("NEXT")).await.is_err());
         assert!(read(&second).await?.is_none());
         let count: i64 = redis::default_connection()?
             .command("ZCARD")
-            .arg(capacity_key())
+            .arg(capacity_key()?)
             .await?;
         assert_eq!(count, 1);
         let mut existing = version(&first).await?.unwrap();
@@ -231,7 +299,7 @@ mod tests {
         assert!(create(&second, &room("NEXT")).await.is_err());
         let removed: i64 = redis::default_connection()?
             .command("DEL")
-            .arg(creation_pause_key())
+            .arg(creation_pause_key()?)
             .await?;
         assert_eq!(removed, 1);
         assert!(create(&second, &room("NEXT")).await?);
@@ -265,7 +333,7 @@ mod tests {
         assert!(!delete(&key, &locked).await?);
         let count: i64 = redis::default_connection()?
             .command("ZCARD")
-            .arg(capacity_key())
+            .arg(capacity_key()?)
             .await?;
         assert_eq!(count, 1);
         let current = version(&key).await?.unwrap();

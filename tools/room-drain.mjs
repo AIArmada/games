@@ -2,12 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export function verifyRoomDrain(command, namespace) {
-    if (!/^[a-zA-Z0-9:_-]{1,128}$/.test(namespace ?? '')) throw new Error('Invalid room namespace');
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(namespace ?? '')) throw new Error('Invalid room namespace');
+    const prefix = 'playroom:' + prefix + '';
     const role = command('ROLE');
     if (!Array.isArray(role) || role[0] !== 'master') {
         throw new Error('Room drain requires the authoritative Redis primary');
     }
-    const pause = namespace + ':party:creation-paused';
+    const pause = prefix + 'creation-paused';
     if (command('PTTL', pause) !== -1) throw new Error('Redis room creation pause must exist without expiry');
     const time = command('TIME');
     if (!Array.isArray(time) || time.length !== 2 || !time.every((part) => /^\d+$/.test(part))) {
@@ -15,7 +16,7 @@ export function verifyRoomDrain(command, namespace) {
     }
     const now = Number(time[0]) * 1000 + Math.floor(Number(time[1]) / 1000);
     if (!Number.isSafeInteger(now)) throw new Error('Invalid Redis clock');
-    const active = command('ZCOUNT', namespace + ':party:active', '(' + now, '+inf');
+    const active = command('ZCOUNT', prefix + 'active', '(' + now, '+inf');
     if (!Number.isSafeInteger(active) || active < 0) throw new Error('Invalid active-room count');
     if (active > 0) throw new Error('Active room reservations remain');
 
@@ -23,7 +24,7 @@ export function verifyRoomDrain(command, namespace) {
     let cursor = '0';
     do {
         if (Date.now() >= deadline) throw new Error('Room drain scan exceeded its time budget');
-        const page = command('SCAN', cursor, 'MATCH', namespace + ':party:room:*', 'COUNT', '1000');
+        const page = command('SCAN', cursor, 'MATCH', prefix + 'room:*', 'COUNT', '1000');
         if (!Array.isArray(page) || page.length !== 2 || !/^\d+$/.test(page[0]) || !Array.isArray(page[1])) {
             throw new Error('Invalid Redis scan response');
         }

@@ -50,6 +50,9 @@ owns = []
 [package.metadata.dune.features.rooms]
 owns = ["redis-prefix:playroom"]
 
+[package.metadata.dune.features.rooms.writers]
+"redis-prefix:playroom" = ["src/features/rooms/persistence.rs#create", "src/features/rooms/persistence.rs#replace", "src/features/rooms/persistence.rs#delete", "src/features/rooms/persistence.rs#reserve"]
+
 [package.metadata.dune.dependencies]
 laravel-rust = "framework"
 mimalloc = "pure"

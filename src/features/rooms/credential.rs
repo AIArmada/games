@@ -4,7 +4,6 @@ use laravel::prelude::*;
 use super::{
     now_ms,
     state::{Role, Room},
-    storage,
 };
 use std::collections::BTreeSet;
 
@@ -104,7 +103,7 @@ impl Budget {
             });
             let code = &channel[6..10];
             let live = if let Some(credential) = credential {
-                storage::read(&storage::key(code)?)
+                super::persistence::read(&super::persistence::key(code)?)
                     .await?
                     .is_some_and(|room| credential.role(&room, now_ms()).is_some())
             } else {

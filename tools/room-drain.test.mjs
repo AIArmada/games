@@ -56,6 +56,7 @@ await test('checks every scan page and rejects active reservations or unindexed 
 
 await test('fails closed on wrong namespace, replica, malformed response or missing connection configuration', () => {
     assert.throws(() => verifyRoomDrain(fake(), '*'), /Invalid room namespace/);
+    assert.throws(() => verifyRoomDrain(fake(), 'foreign:prefix'), /Invalid room namespace/);
     assert.throws(() => verifyRoomDrain(fake({ role: ['slave'] }), 'test'), /primary/);
     assert.throws(() => verifyRoomDrain(fake({ active: '0' }), 'test'), /Invalid active-room count/);
     assert.throws(() => verifyRoomDrain(fake({ paused: [-2] }), 'test'), /without expiry/);
@@ -71,10 +72,10 @@ await test('real disposable Redis drain checks', { skip: !process.env.CI_REDIS_C
     assert.match(container, /^[a-f0-9]{12,64}$/);
     assert.equal(process.env.GITHUB_ACTIONS, 'true');
     const namespace = 'drain-test-' + randomUUID();
-    const index = namespace + ':party:active';
-    const pause = namespace + ':party:creation-paused';
-    const room = namespace + ':party:room:PLAY';
-    const other = namespace + '-other:party:room:PLAY';
+    const index = 'playroom:' + namespace + ':party:active';
+    const pause = 'playroom:' + namespace + ':party:creation-paused';
+    const room = 'playroom:' + namespace + ':party:room:PLAY';
+    const other = 'playroom:' + namespace + '-other:party:room:PLAY';
     const command = (...args) =>
         JSON.parse(
             execFileSync('docker', ['exec', container, 'redis-cli', '-e', '--json', ...args], { encoding: 'utf8' }),
