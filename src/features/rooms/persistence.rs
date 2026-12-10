@@ -58,7 +58,9 @@ fn namespace() -> laravel::Result<String> {
     let value = laravel::config().section::<RoomStorage>().namespace.clone();
     if value.is_empty()
         || value.len() > 64
-        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     {
         return Err(laravel::abort(503));
     }

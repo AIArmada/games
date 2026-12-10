@@ -42,7 +42,15 @@ owns = ["table:users"]
 "table:users" = ["src/features/accounts/persistence.rs#find_or_create"]
 
 [package.metadata.dune.features.infrastructure]
-owns = ["table:sessions", "table:cache", "table:cache_locks", "table:jobs", "table:failed_jobs", "table:job_batches", "table:job_batch_jobs"]
+owns = [
+    "table:sessions",
+    "table:cache",
+    "table:cache_locks",
+    "table:jobs",
+    "table:failed_jobs",
+    "table:job_batches",
+    "table:job_batch_jobs",
+]
 
 [package.metadata.dune.features.catalog]
 owns = []
@@ -51,7 +59,12 @@ owns = []
 owns = ["redis-prefix:playroom"]
 
 [package.metadata.dune.features.rooms.writers]
-"redis-prefix:playroom" = ["src/features/rooms/persistence.rs#create", "src/features/rooms/persistence.rs#replace", "src/features/rooms/persistence.rs#delete", "src/features/rooms/persistence.rs#reserve"]
+"redis-prefix:playroom" = [
+    "src/features/rooms/persistence.rs#create",
+    "src/features/rooms/persistence.rs#replace",
+    "src/features/rooms/persistence.rs#delete",
+    "src/features/rooms/persistence.rs#reserve",
+]
 
 [package.metadata.dune.dependencies]
 laravel-rust = "framework"

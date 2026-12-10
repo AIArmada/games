@@ -32,9 +32,9 @@ pub(super) async fn find_or_create(
             id: laravel::str::uuid7(),
             name: name,
             email: email,
-            email_verified_at: at,
+            email_verified_at: at.clone(),
             google_subject: subject,
-            created_at: at,
+            created_at: at.clone(),
             updated_at: at,
         }])
         .await?;
