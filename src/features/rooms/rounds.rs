@@ -1,14 +1,63 @@
-use super::api::{
-    CompletedOutcome, CompletedParticipant, CompletedRound, CompletedScore, CompletedTeam, RoundView, Score,
-};
+use serde::Serialize;
+use serde_json::Value;
 
-use crate::features::catalog::api as catalog;
-use crate::shared::catalog::Relationship;
+use crate::features::catalog::{self, Relationship};
+
+#[derive(Serialize)]
+pub struct RoundView {
+    pub game: &'static str,
+    pub id: String,
+    pub starts_at: i64,
+    pub ends_at: i64,
+    pub next_refresh_at: Option<i64>,
+    pub scores: Vec<Score>,
+    pub data: Value,
+}
+
+#[derive(Serialize)]
+pub struct Score {
+    pub id: String,
+    pub number: u32,
+    pub score: u32,
+    pub sequence: u32,
+}
 
 mod teams;
 mod turns;
 
 include!(concat!(env!("OUT_DIR"), "/party.rs"));
+
+#[derive(Serialize)]
+pub(super) struct CompletedRound {
+    pub game: &'static str,
+    pub game_version: &'static str,
+    pub id: String,
+    pub ends_at: i64,
+    pub outcome: CompletedOutcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "relationship", rename_all = "kebab-case")]
+pub(super) enum CompletedOutcome {
+    Competitive {
+        scores: Vec<CompletedScore>,
+    },
+    Cooperative {
+        players: Vec<CompletedParticipant>,
+        progress: u32,
+        goal: u32,
+    },
+    Team {
+        teams: [CompletedTeam; 2],
+        winner: Option<u32>,
+    },
+}
+
+#[derive(Serialize)]
+pub(super) struct CompletedParticipant {
+    pub id: String,
+    pub number: u32,
+}
 
 impl From<Score> for CompletedParticipant {
     fn from(score: Score) -> Self {
@@ -17,6 +66,21 @@ impl From<Score> for CompletedParticipant {
             number: score.number,
         }
     }
+}
+
+#[derive(Serialize)]
+pub(super) struct CompletedTeam {
+    pub number: u32,
+    pub players: Vec<CompletedParticipant>,
+    pub score: u32,
+}
+
+#[derive(Serialize)]
+pub(super) struct CompletedScore {
+    pub id: String,
+    pub number: u32,
+    pub score: u32,
+    pub rank: u32,
 }
 
 pub(super) fn rank_scores<T>(

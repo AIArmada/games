@@ -1,7 +1,7 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::features::catalog::api as catalog;
+use crate::features::catalog;
 
 pub async fn index() -> Page {
     inertia::render("Games/Index", props! { games => catalog::games() })

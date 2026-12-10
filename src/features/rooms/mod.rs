@@ -1,21 +1,26 @@
-pub mod api;
 mod credential;
 mod director;
-mod error;
+pub mod http;
 mod limits;
-mod persistence;
 mod realtime;
 mod rounds;
 mod state;
+mod storage;
 mod stream;
 
-use api::{Admission, AdmissionKind, CompletedRound, Credential, HostAction, Snapshot};
+use credential::Credential;
 use laravel::str;
 use limits::Action;
-use persistence::Change;
-use state::{Role, Room};
+use state::{AdmissionKind, Role, Room};
+use storage::{Change, key};
 
 const MAX_ROOM_AGE: i64 = 7_200;
+
+struct Admission {
+    code: String,
+    token: String,
+    room: state::Snapshot,
+}
 
 fn now() -> i64 {
     laravel::now().timestamp().as_second()
@@ -26,7 +31,7 @@ fn now_ms() -> i64 {
 }
 
 async fn load(key: &str) -> laravel::Result<Room> {
-    persistence::read(key).await?.ok_or_else(|| laravel::abort(404))
+    storage::read(key).await?.ok_or_else(|| laravel::abort(404))
 }
 
 async fn create() -> laravel::Result<Admission> {
@@ -43,8 +48,9 @@ async fn create() -> laravel::Result<Admission> {
             continue;
         }
 
+        let key = key(&code)?;
         let room = Room::new(code.clone(), str::uuid7().to_string(), &token, now() + MAX_ROOM_AGE);
-        if persistence::create(&code, &room).await? {
+        if storage::create(&key, &room).await? {
             return Ok(Admission {
                 code,
                 token,
@@ -57,12 +63,12 @@ async fn create() -> laravel::Result<Admission> {
 }
 
 async fn join(code: &str, kind: AdmissionKind) -> laravel::Result<Admission> {
-    let key = persistence::room_key(code)?;
+    let key = key(code)?;
     let current = load(&key).await?;
     let instance = current.channel(Role::Host);
     Action::Join.enforce(&instance).await?;
 
-    let (admission, channels) = persistence::change(code, |room, at| {
+    let (admission, channels) = storage::change(&key, |room, at| {
         if room.channel(Role::Host) != instance {
             return Err(laravel::abort(404));
         }
@@ -87,8 +93,8 @@ async fn join(code: &str, kind: AdmissionKind) -> laravel::Result<Admission> {
     Ok(admission)
 }
 
-async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<Snapshot> {
-    let key = persistence::room_key(code)?;
+async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state::Snapshot> {
+    let key = key(code)?;
     let room = load(&key).await?;
     let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
     Action::Read.enforce(&room.channel(role)).await?;
@@ -98,8 +104,8 @@ async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<Snapsh
     Ok(room.snapshot(role, at))
 }
 
-async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<CompletedRound>> {
-    let key = persistence::room_key(code)?;
+async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<rounds::CompletedRound>> {
+    let key = key(code)?;
     let room = load(&key).await?;
     let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
     Action::Read.enforce(&room.channel(role)).await?;
@@ -109,15 +115,25 @@ async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<Com
     room.completed_results(role, at).ok_or_else(|| laravel::abort(404))
 }
 
-async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<Snapshot>> {
-    let key = persistence::room_key(code)?;
+enum HostAction {
+    Approve(String),
+    Remove(String),
+    Lock(bool),
+    Close,
+    StartRound(String),
+    StartPlaylist(director::PlaylistOptions),
+    StopPlaylist,
+}
+
+async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
+    let key = key(code)?;
     let current = load(&key).await?;
     if credential.role(&current, now_ms()) != Some(Role::Host) {
         return Err(laravel::abort(404));
     }
     Action::Manage.enforce(&current.channel(Role::Host)).await?;
 
-    let (snapshot, channels) = persistence::change(code, |room, at| {
+    let (snapshot, channels) = storage::change(&key, |room, at| {
         if credential.role(room, at) != Some(Role::Host) {
             return Err(laravel::abort(404));
         }
@@ -162,13 +178,19 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
     Ok(snapshot)
 }
 
-async fn input(code: &str, credential: &Credential, id: &str, sequence: u32, value: u32) -> laravel::Result<Snapshot> {
-    let key = persistence::room_key(code)?;
+async fn input(
+    code: &str,
+    credential: &Credential,
+    id: &str,
+    sequence: u32,
+    value: u32,
+) -> laravel::Result<state::Snapshot> {
+    let key = key(code)?;
     let current = load(&key).await?;
     let role = credential.role(&current, now_ms()).ok_or_else(|| laravel::abort(404))?;
     Action::Input.enforce(&current.channel(role)).await?;
 
-    let (snapshot, channels) = persistence::change(code, |room, at| {
+    let (snapshot, channels) = storage::change(&key, |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
         if !room.input(role, id, sequence, value, at) {
@@ -183,7 +205,8 @@ async fn input(code: &str, credential: &Credential, id: &str, sequence: u32, val
 }
 
 async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
-    let channels = persistence::change(code, |room, at| {
+    let key = key(code)?;
+    let channels = storage::change(&key, |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
         match role {

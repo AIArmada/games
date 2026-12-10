@@ -2,7 +2,6 @@ use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
 use crate::config::browser::BrowserRealtime;
-use crate::features::infrastructure::api as infrastructure;
 
 #[middleware]
 pub async fn secure_browser(request: Request, next: Next) -> Response {
@@ -16,7 +15,7 @@ pub async fn secure_browser(request: Request, next: Next) -> Response {
         .with_header("x-frame-options", "DENY");
     if !development_assets {
         let mut connections = "'self'".to_owned();
-        let allow_insecure = infrastructure::permits_insecure_transport();
+        let allow_insecure = matches!(config.app.env.as_str(), "local" | "testing");
         if let Some(origin) = config.section::<BrowserRealtime>().websocket_origin(allow_insecure) {
             connections.push(' ');
             connections.push_str(&origin);

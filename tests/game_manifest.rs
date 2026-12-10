@@ -1,5 +1,4 @@
-use app::features::catalog::api as catalog;
-use app::shared::catalog::{Manifest, Relationship};
+use app::features::catalog::{self, Manifest, Relationship};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 

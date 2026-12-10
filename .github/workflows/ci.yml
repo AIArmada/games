@@ -54,6 +54,8 @@ jobs:
             REDIS_URL: redis://127.0.0.1:6379
         steps:
             - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
             - uses: dtolnay/rust-toolchain@stable
               with:
                   components: rustfmt, clippy
@@ -71,6 +73,7 @@ jobs:
               run: |
                   cargo dune install --dry-run
                   cargo dune install
+                  cargo dune sync
                   cargo dune doctor
                   git diff --exit-code -- AGENTS.md .agents/skills/dune-development .dune
                   test -z "$(git status --porcelain --untracked-files=all -- AGENTS.md .agents/skills/dune-development .dune)"
@@ -88,12 +91,37 @@ jobs:
                   test -s target/dune/diagnostics.json
             - name: Enforce canonical Dune CI
               run: cargo dune ci
+            - name: Compare native route and console contracts
+              if: github.event_name == 'pull_request'
+              env:
+                  BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  baseline="$RUNNER_TEMP/dune-baseline"
+                  git worktree add --detach "$baseline" "$BASE_REVISION"
+                  trap 'git worktree remove --force "$baseline"' EXIT
+                  export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
+                  mkdir -p target/dune
+                  (
+                      cd "$baseline"
+                      cp .env.example .env
+                      cargo run --locked -- key:generate
+                      cargo dune routes:snapshot target/routes-before.json --manifest-path Cargo.toml
+                      cargo dune commands:snapshot target/commands-before.txt --manifest-path Cargo.toml
+                  )
+                  cp "$baseline/target/routes-before.json" target/dune/routes-before.json
+                  cp "$baseline/target/commands-before.txt" target/dune/commands-before.txt
+                  cp .env.example .env
+                  cargo run --locked -- key:generate
+                  cargo dune routes:snapshot target/dune/routes-after.json --manifest-path Cargo.toml
+                  cargo dune commands:snapshot target/dune/commands-after.txt --manifest-path Cargo.toml
+                  cargo dune routes:compare target/dune/routes-before.json target/dune/routes-after.json --manifest-path Cargo.toml
+                  cargo dune commands:compare target/dune/commands-before.txt target/dune/commands-after.txt --manifest-path Cargo.toml
             - name: Dune diagnostic evidence
               if: always()
               uses: actions/upload-artifact@v4
               with:
                   name: dune-diagnostics
-                  path: target/dune/diagnostics.json
+                  path: target/dune/
                   if-no-files-found: ignore
 
     rust:

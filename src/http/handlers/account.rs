@@ -3,7 +3,7 @@ use laravel::auth::social::{self, Provider};
 use laravel::inertia::{self, Inertia, Page, props};
 use laravel::prelude::*;
 
-use crate::features::accounts::api as accounts;
+use crate::features::accounts::find_or_create;
 use crate::models::User;
 
 #[laravel::auth::page(login)]
@@ -28,10 +28,7 @@ pub async fn google_callback(auth: Auth<User>) -> laravel::Result<Redirect> {
         Err(error) => return Err(error.into()),
     };
 
-    if !accounts::ensure_google_account(&profile.id, profile.verified_email(), profile.name.as_deref()).await? {
-        return Ok(Redirect::to("/login").with("status", "google_identity_rejected"));
-    }
-    let Some(user) = User::first_where(User::google_subject.eq(&profile.id)).await? else {
+    let Some(user) = find_or_create(&profile).await? else {
         return Ok(Redirect::to("/login").with("status", "google_identity_rejected"));
     };
 

@@ -48,7 +48,7 @@ impl AdmissionAction {
         if maximum == 0 {
             return Err(laravel::abort(503));
         }
-        let key = super::persistence::admission_key(bucket)?;
+        let key = format!("{}:party:admission:{bucket}", super::storage::namespace());
         rate_limit::attempt(&key, Limit::per_minute(maximum)).await??;
         Ok(())
     }

@@ -2,8 +2,7 @@ use laravel::http::MiddlewareGroup;
 use laravel::http::middleware::{LimitBody, LimitUploads, Throttle};
 use laravel::prelude::*;
 
-use crate::features::catalog::api as catalog;
-use crate::http::handlers::rooms;
+use crate::features::{catalog, rooms::http as rooms};
 
 pub fn routes(route: &mut Router) {
     route.get("/games", async || Json(catalog::games()));

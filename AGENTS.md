@@ -78,9 +78,5 @@ Read .agents/rules/platform.md and .agents/rules/games.md before game or platfor
 
 The initial portal uses the existing Inertia shell as a delivery adapter, not a mandatory engine for future games. See [docs/architecture/status.md](docs/architecture/status.md) for implemented safeguards and [docs/HANDOVER.md](docs/HANDOVER.md) for resumption.
 <!-- dune-rust:start -->
-# Dune Rust
-
-Agent-first Laravel Rust development. Read the dune-development skill and all references. Keep native Laravel routes, handlers, models, config, migrations, queues, events and workflows. One canonical implementation per responsibility. No production Dune dependency, suppressions, compatibility shims or parallel implementations. Run cargo dune doctor, cargo dune check and cargo dune ci. Read installed version-matched Laravel docs and its official skills before framework changes.
-
-Scope: Laravel Rust applications, packages and their Cargo workspaces, never general Rust governance. Run cargo dune diagnose --json for context-aware findings and cargo dune explain <diagnostic-id> for the current finding. Resolve blocked checks first; filters never narrow analysis or acceptance. Preserve the actual Laravel Rust APIs, ownership, authorization and transaction semantics.
+Dune governs Laravel Rust applications, packages and Cargo workspaces only. Prefer native Laravel Rust behavior, local feature code and explicit public surfaces. Run cargo dune inventory, feature:context, diagnose and explain before editing. Confirmed violations must be corrected; unknown evidence requires behavioral verification, not speculative rewrites. No legacy, compatibility, leftovers, backfills, runtime Dune dependency or suppression. Independently review source comments. Consumer owns CI and formatting; run cargo dune check and ci.
 <!-- dune-rust:end -->

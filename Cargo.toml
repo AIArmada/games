@@ -30,49 +30,18 @@ debug = "line-tables-only"
 debug = false
 
 [package.metadata.dune]
-schema = 1
+schema = 2
 role = "application"
-build_script = true
 generated_sources = ["party.rs", "cartridge_rules.rs"]
 
 [package.metadata.dune.features.accounts]
 owns = ["table:users"]
-
-[package.metadata.dune.features.accounts.writers]
-"table:users" = ["src/features/accounts/persistence.rs#find_or_create"]
-
-[package.metadata.dune.features.infrastructure]
-owns = [
-    "table:sessions",
-    "table:cache",
-    "table:cache_locks",
-    "table:jobs",
-    "table:failed_jobs",
-    "table:job_batches",
-    "table:job_batch_jobs",
-]
+exports = ["mod.rs"]
 
 [package.metadata.dune.features.catalog]
 owns = []
+exports = ["mod.rs"]
 
 [package.metadata.dune.features.rooms]
 owns = ["redis-prefix:playroom"]
-
-[package.metadata.dune.features.rooms.writers]
-"redis-prefix:playroom" = [
-    "src/features/rooms/persistence.rs#create",
-    "src/features/rooms/persistence.rs#replace",
-    "src/features/rooms/persistence.rs#delete",
-    "src/features/rooms/persistence.rs#reserve",
-]
-
-[package.metadata.dune.dependencies]
-laravel-rust = "framework"
-mimalloc = "pure"
-serde = "pure"
-serde_json = "pure"
-sha2 = "pure"
-subtle = "pure"
-thiserror = "pure"
-tokio = "adapter"
-tracing = "adapter"
+exports = ["http.rs"]

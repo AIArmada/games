@@ -1,4 +1,4 @@
-use app::features::catalog::api as catalog;
+use app::features::catalog;
 use laravel::testing::prelude::*;
 
 #[laravel::test]

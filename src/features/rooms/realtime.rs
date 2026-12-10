@@ -1,7 +1,8 @@
-use laravel::broadcast::{Broadcast, Channel};
+use laravel::broadcast::{Broadcast, Channel, Channels};
 use laravel::event::Event;
+use laravel::prelude::*;
 
-use super::{api::Credential, limits::Action, now_ms};
+use super::{credential::Credential, limits::Action, now_ms, storage};
 
 #[derive(Event)]
 #[event(broadcast(immediately))]
@@ -23,16 +24,23 @@ pub async fn notify(mut channels: Vec<String>) {
     }
 }
 
-pub(super) async fn authorize(
-    code: &str,
-    instance: &str,
-    admission: &str,
-    credential: &Credential,
+pub fn channels() -> Channels {
+    let mut channels = Channels::default();
+    channels.private("rooms.{code}.{instance}.{admission}", authorize);
+    channels
+}
+
+async fn authorize(
+    Params((code, instance, admission)): Params<(String, String, String)>,
+    request: Request,
 ) -> laravel::Result<bool> {
-    let Ok(key) = super::persistence::room_key(code) else {
+    let Some(credential) = Credential::from_request(&request) else {
         return Ok(false);
     };
-    let Some(room) = super::persistence::read(&key).await? else {
+    let Ok(key) = storage::key(&code) else {
+        return Ok(false);
+    };
+    let Some(room) = storage::read(&key).await? else {
         return Ok(false);
     };
     let Some(role) = credential.role(&room, now_ms()) else {
@@ -44,7 +52,7 @@ pub(super) async fn authorize(
     }
 
     Action::Subscribe.enforce(&channel).await?;
-    let Some(room) = super::persistence::read(&key).await? else {
+    let Some(room) = storage::read(&key).await? else {
         return Ok(false);
     };
     Ok(credential.role(&room, now_ms()).is_some())

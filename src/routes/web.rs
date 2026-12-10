@@ -2,11 +2,12 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, games, rooms};
+use crate::features::rooms;
+use crate::http::handlers::{account, games};
 
 pub fn routes(route: &mut Router) {
     route.get("/", games::index);
-    route.get("/party", rooms::page);
+    route.get("/party", rooms::http::page);
     route.get("/play/{slug}", games::show);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
