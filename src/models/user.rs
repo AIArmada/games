@@ -12,7 +12,9 @@ pub struct User {
     pub email: String,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
-    pub password: PasswordHash,
+    pub password: Option<PasswordHash>,
+    #[serde(skip)]
+    pub google_subject: String,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
@@ -28,7 +30,7 @@ impl UserFactory {
             name: fake.name(),
             email: fake.unique().email(),
             email_verified_at: laravel::now(),
-            password: "password",
+            google_subject: laravel::str::random(40),
         })
     }
 

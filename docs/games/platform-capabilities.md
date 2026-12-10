@@ -47,7 +47,7 @@ Use [quick start](quick-start.md), [design skill](../../.agents/skills/design-ga
 
 | Service | How an approved shared feature may use it |
 |---|---|
-| Sessions, native auth, model policies, typed input | Shared identity, authorized ownership and validation; guest room admission already exists separately. No cartridge login or private auth. |
+| Sessions, native auth, model policies, typed input | Native Google OAuth/OIDC sign-in and registration for portal accounts; guest room admission stays separate. No cartridge login or private auth. See [Google authentication](../engineering/google-auth.md). |
 | Database/Redis queues, SQS, scheduler, durable workflows | Asynchronous notifications, expensive content processing and durable orchestration after a real requirement. Database queue default in template; CI sync; SQS/provider configuration retained, not proof of deployed workers. Do not queue simulation frames. |
 | File storage, mail, SMS and telemetry | Laravel local/cloud storage, configurable mail/SMS, tracing/OTel/Sentry hooks. Check installed features, configuration, permission, privacy and operational evidence. No new provider or background data collection by game agents. |
 | Inertia SSR, deployment and CDN | Existing supported build/release and configuration options, optional SSR requires actual qualification. Staging/production and regional performance remain gated. |

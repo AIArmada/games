@@ -21,6 +21,8 @@ pub fn configure() -> ApplicationBuilder {
             ("QUEUE_CONNECTION", "sync"),
             ("SEARCH_ENGINE", "database"),
             ("SESSION_DRIVER", "memory"),
+            ("GOOGLE_CLIENT_ID", "test-google-client"),
+            ("GOOGLE_CLIENT_SECRET", "test-google-secret"),
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
         ])
