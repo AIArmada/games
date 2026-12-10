@@ -1,6 +1,7 @@
 mod credential;
 mod director;
-pub mod http;
+pub mod api;
+mod error;
 mod limits;
 mod persistence;
 mod realtime;
@@ -8,19 +9,13 @@ mod rounds;
 mod state;
 mod stream;
 
-use credential::Credential;
+use api::{Admission, AdmissionKind, CompletedRound, Credential, HostAction, Snapshot};
 use laravel::str;
 use limits::Action;
-use state::{AdmissionKind, Role, Room};
 use persistence::Change;
+use state::{Role, Room};
 
 const MAX_ROOM_AGE: i64 = 7_200;
-
-struct Admission {
-    code: String,
-    token: String,
-    room: state::Snapshot,
-}
 
 fn now() -> i64 {
     laravel::now().timestamp().as_second()
@@ -93,7 +88,7 @@ async fn join(code: &str, kind: AdmissionKind) -> laravel::Result<Admission> {
     Ok(admission)
 }
 
-async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state::Snapshot> {
+async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<Snapshot> {
     let key = persistence::key(code)?;
     let room = load(&key).await?;
     let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
@@ -104,7 +99,7 @@ async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state:
     Ok(room.snapshot(role, at))
 }
 
-async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<rounds::CompletedRound>> {
+async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<CompletedRound>> {
     let key = persistence::key(code)?;
     let room = load(&key).await?;
     let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
@@ -115,17 +110,7 @@ async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<rou
     room.completed_results(role, at).ok_or_else(|| laravel::abort(404))
 }
 
-enum HostAction {
-    Approve(String),
-    Remove(String),
-    Lock(bool),
-    Close,
-    StartRound(String),
-    StartPlaylist(director::PlaylistOptions),
-    StopPlaylist,
-}
-
-async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
+async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<Snapshot>> {
     let key = persistence::key(code)?;
     let current = load(&key).await?;
     if credential.role(&current, now_ms()) != Some(Role::Host) {
@@ -184,7 +169,7 @@ async fn input(
     id: &str,
     sequence: u32,
     value: u32,
-) -> laravel::Result<state::Snapshot> {
+) -> laravel::Result<Snapshot> {
     let key = persistence::key(code)?;
     let current = load(&key).await?;
     let role = credential.role(&current, now_ms()).ok_or_else(|| laravel::abort(404))?;

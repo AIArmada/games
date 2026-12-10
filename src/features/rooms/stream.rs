@@ -1,13 +1,10 @@
 use std::time::{Duration, Instant};
 
-use laravel::http::Json;
-use laravel::http::sse::EventStream;
-use laravel::stream::stream;
-
-use super::{credential::Credential, limits::Action, now_ms, state::Snapshot};
+use super::{api::{Credential, FrameSession, Snapshot}, limits::Action, now_ms};
 
 const FRAME_PERIOD: Duration = Duration::from_millis(50);
 const MAX_LIFETIME: Duration = Duration::from_secs(16);
+
 fn current_round(snapshot: &Snapshot, id: &str) -> bool {
     snapshot.role != "pending"
         && snapshot.round.as_ref().is_some_and(|round| {
@@ -28,7 +25,7 @@ async fn authorized_snapshot(key: &str, credential: &Credential) -> laravel::Res
     Ok(Some(room.snapshot(role, now)))
 }
 
-pub(super) async fn open(code: &str, id: String, credential: Credential) -> laravel::Result<EventStream> {
+pub(super) async fn open(code: &str, id: String, credential: Credential) -> laravel::Result<FrameSession> {
     let key = super::persistence::key(code)?;
     let initial = authorized_snapshot(&key, &credential)
         .await?
@@ -44,50 +41,55 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
     Action::Read.enforce(&initial.channel).await?;
     let now = Instant::now();
     super::persistence::reserve(&initial.channel, &id).await?;
-    let deadline = now + MAX_LIFETIME;
-    Ok(EventStream::new(stream! {
-        let mut next = now;
-        while next < deadline {
-            tokio::time::sleep_until(next.into()).await;
-            if Instant::now() >= deadline {
-                break;
-            }
-            let started = Instant::now();
-            let snapshot = match tokio::time::timeout(
-                Duration::from_millis(250),
-                authorized_snapshot(&key, &credential),
-            )
-            .await
-            {
-                Ok(Ok(Some(snapshot))) => snapshot,
-                Ok(Err(error)) => {
-                    laravel::report(error);
-                    break;
-                }
-                _ => break,
-            };
-            if Instant::now() >= deadline || !current_round(&snapshot, &id) {
-                break;
-            }
-            let finished = snapshot
-                .round
-                .as_ref()
-                .is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
-            next = (started + FRAME_PERIOD).max(Instant::now());
-            yield Json(snapshot);
-            if finished {
-                break;
-            }
-        }
+    Ok(FrameSession {
+        key,
+        round: id,
+        credential,
+        deadline: now + MAX_LIFETIME,
+        next: now,
+        finished: false,
     })
-    .without_end_event())
+}
+
+pub(super) async fn next_frame(session: &mut FrameSession) -> Option<Snapshot> {
+    if session.finished || session.next >= session.deadline {
+        return None;
+    }
+    tokio::time::sleep_until(session.next.into()).await;
+    if Instant::now() >= session.deadline {
+        session.finished = true;
+        return None;
+    }
+    let started = Instant::now();
+    let snapshot = match tokio::time::timeout(
+        Duration::from_millis(250),
+        authorized_snapshot(&session.key, &session.credential),
+    ).await {
+        Ok(Ok(Some(snapshot))) => snapshot,
+        Ok(Err(error)) => {
+            laravel::report(error);
+            session.finished = true;
+            return None;
+        }
+        _ => {
+            session.finished = true;
+            return None;
+        }
+    };
+    if Instant::now() >= session.deadline || !current_round(&snapshot, &session.round) {
+        session.finished = true;
+        return None;
+    }
+    session.finished = snapshot.round.as_ref()
+        .is_some_and(|round| snapshot.server_now_ms >= round.ends_at);
+    session.next = (started + FRAME_PERIOD).max(Instant::now());
+    Some(snapshot)
 }
 
 #[cfg(test)]
 mod tests {
     use laravel::redis;
 
-    use super::*;
     use super::super::persistence::{MAX_STREAMS, RESERVATION_MS, frame_reservations_key, reserve};
 
     #[laravel::test(app = crate::testing::create)]

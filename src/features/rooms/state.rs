@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::director::{Playlist, PlaylistOptions, PlaylistView, Session};
-use super::rounds::{CompletedRound, PartyRound, RoundView};
+use super::api::{AdmissionKind, CompletedRound, DisplayView, PendingView, PlayerView, PlaylistOptions, Snapshot};
+use super::director::{Playlist, Session};
+use super::rounds::PartyRound;
 
 const MAX_PLAYERS: usize = 8;
 const MAX_DISPLAYS: usize = 4;
@@ -30,13 +31,6 @@ struct Member {
     id: String,
     credential: [u8; 32],
     admission: AdmissionState,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub(super) enum AdmissionKind {
-    Player,
-    Display,
 }
 
 impl AdmissionKind {
@@ -100,44 +94,6 @@ impl Member {
 pub enum Role {
     Host,
     Member(usize),
-}
-
-#[derive(Serialize)]
-pub struct Snapshot {
-    code: String,
-    revision: u64,
-    pub(super) expires_at: i64,
-    pub(super) role: &'static str,
-    pub(super) channel: String,
-    locked: bool,
-    players: Vec<PlayerView>,
-    pending: Vec<PendingView>,
-    displays: Vec<DisplayView>,
-    own_id: Option<String>,
-    pair: Option<String>,
-    pub(super) round: Option<RoundView>,
-    completed_round: Option<CompletedRound>,
-    playlist: Option<PlaylistView>,
-    pub(super) server_now_ms: i64,
-    next_admission_expiry_at: Option<i64>,
-}
-
-#[derive(Serialize)]
-struct PlayerView {
-    id: String,
-    number: u32,
-}
-
-#[derive(Serialize)]
-struct PendingView {
-    id: String,
-    pair: String,
-    kind: AdmissionKind,
-}
-
-#[derive(Serialize)]
-struct DisplayView {
-    id: String,
 }
 
 fn valid_token(token: &str) -> bool {

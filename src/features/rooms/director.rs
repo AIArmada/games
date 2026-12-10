@@ -1,21 +1,13 @@
 use serde::{Deserialize, Serialize};
 
-use super::rounds::{
-    CompletedOutcome, CompletedParticipant, CompletedRound, PartyRound, RoundView, rank_scores, team_participants,
-    valid_roster,
-};
+use super::api::{CompletedOutcome, CompletedRound, PlaylistOptions, PlaylistScore, PlaylistTeam, PlaylistView, RoundView, Standings};
+use super::rounds::{PartyRound, rank_scores, team_participants, valid_roster};
 use crate::shared::catalog::Relationship;
 
 pub(super) const MIN_ROUNDS: usize = 2;
 pub(super) const MAX_ROUNDS: usize = 16;
 pub(super) const MAX_SELECTED_GAMES: usize = 8;
 pub(super) const MAX_SELECTION_BYTES: usize = 512;
-
-pub struct PlaylistOptions {
-    pub minutes: u32,
-    pub break_seconds: u32,
-    pub games: String,
-}
 
 impl PlaylistOptions {
     fn selected(&self, eligible: &[&'static str]) -> Option<Vec<&'static str>> {
@@ -84,42 +76,6 @@ struct ScheduledRound {
     starts_at: i64,
     ends_at: i64,
     round: PartyRound,
-}
-
-#[derive(Serialize)]
-pub struct PlaylistView {
-    pub current: usize,
-    pub completed: usize,
-    pub games: Vec<&'static str>,
-    pub ends_at: i64,
-    pub next_round_at: Option<i64>,
-    pub finished: bool,
-    pub cancelled: bool,
-    #[serde(flatten)]
-    standings: Standings,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "relationship", rename_all = "kebab-case")]
-enum Standings {
-    Competitive { scores: Vec<PlaylistScore> },
-    Cooperative { goals_completed: u32 },
-    Team { teams: [PlaylistTeam; 2], draws: u32 },
-}
-
-#[derive(Serialize)]
-struct PlaylistTeam {
-    number: u32,
-    players: Vec<CompletedParticipant>,
-    wins: u32,
-}
-
-#[derive(Serialize)]
-pub struct PlaylistScore {
-    pub id: String,
-    pub number: u32,
-    pub points: u32,
-    pub rank: u32,
 }
 
 impl Session {
