@@ -34,7 +34,7 @@ export const messages = {
         signIn: 'Sign in / Sign up',
         googleContinue: 'Continue with Google',
         signOut: 'Sign out',
-        signedIn: 'Signed in as',
+        signedIn: 'Signed in',
         myAccount: 'My account',
         privatePlay: 'Play a private multiplayer game',
         accountResults:
@@ -83,7 +83,7 @@ export const messages = {
         signIn: 'Log masuk / Daftar',
         googleContinue: 'Teruskan dengan Google',
         signOut: 'Log keluar',
-        signedIn: 'Log masuk sebagai',
+        signedIn: 'Sudah log masuk',
         myAccount: 'Akaun saya',
         privatePlay: 'Main permainan berbilang pemain peribadi',
         accountResults:
