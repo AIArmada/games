@@ -11,6 +11,10 @@ pub async fn show() -> Page {
     inertia::render("Auth/Login", props! {})
 }
 
+pub async fn dashboard() -> Page {
+    inertia::render("Account/Index", props! {})
+}
+
 pub async fn google_redirect() -> laravel::Result<Redirect> {
     social::provider(Provider::GOOGLE)
         .with([("prompt", "select_account")])

@@ -31,6 +31,9 @@ pub fn routes(route: &mut Router) {
             .get("/rooms/{code}", rooms::show)
             .middleware(Throttle::per_second(72).bucket("room-read"));
         route
+            .get("/rooms/{code}/results", rooms::results)
+            .middleware(Throttle::per_minute(30).bucket("room-results"));
+        route
             .get("/rooms/{code}/rounds/{id}/frames", rooms::frames)
             .middleware(Throttle::per_minute(108).bucket("room-stream"));
         route

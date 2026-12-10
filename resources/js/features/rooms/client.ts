@@ -13,6 +13,21 @@ export interface PartyRound {
     scores: { id: string; number: number; score: number; sequence: number }[];
 }
 
+export interface CompletedRound {
+    game: string;
+    game_version: string;
+    id: string;
+    ends_at: number;
+    outcome:
+        | { relationship: 'competitive'; scores: { id: string; number: number; score: number; rank: number }[] }
+        | { relationship: 'cooperative'; players: { id: string; number: number }[]; progress: number; goal: number }
+        | {
+              relationship: 'team';
+              teams: { number: number; players: { id: string; number: number }[]; score: number }[];
+              winner: number | null;
+          };
+}
+
 interface PlaylistSchedule {
     current: number;
     completed: number;
@@ -25,7 +40,7 @@ interface PlaylistSchedule {
 
 export type Playlist = PlaylistSchedule &
     (
-        | { relationship: 'competitive'; scores: { id: string; number: number; points: number }[] }
+        | { relationship: 'competitive'; scores: { id: string; number: number; points: number; rank: number }[] }
         | { relationship: 'cooperative'; goals_completed: number }
         | {
               relationship: 'team';
@@ -47,6 +62,7 @@ export interface Snapshot {
     own_id: string | null;
     pair: string | null;
     round: PartyRound | null;
+    completed_round: CompletedRound | null;
     playlist: Playlist | null;
     server_now_ms: number;
     next_admission_expiry_at: number | null;

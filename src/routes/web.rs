@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
             .get("/auth/google/callback", account::google_callback)
             .middleware(Throttle::per_minute(20).bucket("google-callback"));
     });
+    route.get("/account", account::dashboard).middleware(Authenticate);
     route.post("/logout", account::logout).middleware(Authenticate);
 
     route.fallback(async || laravel::abort(404));

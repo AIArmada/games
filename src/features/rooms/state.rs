@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use super::director::{Playlist, PlaylistOptions, PlaylistView, Session};
-use super::rounds::{PartyRound, RoundView};
+use super::rounds::{CompletedRound, PartyRound, RoundView};
 
 const MAX_PLAYERS: usize = 8;
 const MAX_DISPLAYS: usize = 4;
@@ -116,6 +116,7 @@ pub struct Snapshot {
     own_id: Option<String>,
     pair: Option<String>,
     pub(super) round: Option<RoundView>,
+    completed_round: Option<CompletedRound>,
     playlist: Option<PlaylistView>,
     pub(super) server_now_ms: i64,
     next_admission_expiry_at: Option<i64>,
@@ -407,6 +408,17 @@ impl Room {
         accepted
     }
 
+    pub(super) fn completed_results(&self, role: Role, now: i64) -> Option<Vec<CompletedRound>> {
+        if matches!(role, Role::Member(index) if !self.members[index].approved()) {
+            return None;
+        }
+        Some(
+            self.session
+                .as_ref()
+                .map_or_else(Vec::new, |session| session.completed_results(now)),
+        )
+    }
+
     pub fn snapshot(&self, role: Role, now: i64) -> Snapshot {
         let (name, own_id, pair, next_admission_expiry_at) = match role {
             Role::Host => (
@@ -501,6 +513,11 @@ impl Room {
                     )
                 })
             },
+            completed_round: if name == "pending" {
+                None
+            } else {
+                self.session.as_ref().and_then(|session| session.completed_view(now))
+            },
             playlist: if name == "pending" {
                 None
             } else {
@@ -551,6 +568,26 @@ mod tests {
         let visible = room.snapshot(display, 3_000).round.unwrap();
         assert_eq!(visible.scores.len(), 1);
         assert_eq!(visible.scores[0].score, 1);
+        assert!(room.snapshot(display, 3_000).completed_round.is_none());
+        let terminal = visible.ends_at;
+        let host_result = serde_json::to_value(room.snapshot(Role::Host, terminal).completed_round).unwrap();
+        let player_result = serde_json::to_value(room.snapshot(player, terminal).completed_round).unwrap();
+        let display_result = serde_json::to_value(room.snapshot(display, terminal).completed_round).unwrap();
+        assert_eq!(host_result, player_result);
+        assert_eq!(host_result, display_result);
+        assert_eq!(host_result["outcome"]["scores"][0]["rank"], 1);
+        assert_eq!(host_result["outcome"]["scores"][0]["score"], 1);
+        assert!(host_result.get("data").is_none());
+        let pending = room
+            .join(
+                "pending".into(),
+                "PEND01".into(),
+                &token('x'),
+                AdmissionKind::Player,
+                terminal,
+            )
+            .unwrap();
+        assert!(room.snapshot(pending, terminal).completed_round.is_none());
         room.remove("screen").unwrap();
         assert!(room.role(&token('d'), 3_000).is_none());
         assert!(room.role(&token('p'), 3_000).is_some());

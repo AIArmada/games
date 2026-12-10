@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use super::rounds::{CompletedOutcome, CompletedParticipant, PartyRound, RoundView, team_participants, valid_roster};
+use super::rounds::{
+    CompletedOutcome, CompletedParticipant, CompletedRound, PartyRound, RoundView, rank_scores, team_participants,
+    valid_roster,
+};
 use crate::features::catalog::Relationship;
 
 pub(super) const MIN_ROUNDS: usize = 2;
@@ -116,6 +119,7 @@ pub struct PlaylistScore {
     pub id: String,
     pub number: u32,
     pub points: u32,
+    pub rank: u32,
 }
 
 impl Session {
@@ -141,6 +145,32 @@ impl Session {
         match self {
             Self::Single(round) => Some(round.view(now, viewer)),
             Self::Playlist(playlist) => playlist.round_view(now, viewer),
+        }
+    }
+
+    pub(super) fn completed_view(&self, now: i64) -> Option<CompletedRound> {
+        match self {
+            Self::Single(round) => round.completed_result(now),
+            Self::Playlist(playlist) => {
+                let cutoff = now.min(playlist.end());
+                let round = &playlist.rounds[playlist.index(cutoff)];
+                if playlist.cancelled_at.is_none() {
+                    round.round.completed_result(cutoff)
+                } else {
+                    playlist
+                        .rounds
+                        .iter()
+                        .rev()
+                        .find_map(|round| round.round.completed_result(cutoff))
+                }
+            }
+        }
+    }
+
+    pub(super) fn completed_results(&self, now: i64) -> Vec<CompletedRound> {
+        match self {
+            Self::Single(round) => round.completed_result(now).into_iter().collect(),
+            Self::Playlist(playlist) => playlist.completed_results(now).collect(),
         }
     }
 
@@ -331,9 +361,16 @@ impl Playlist {
         Some(view)
     }
 
+    fn completed_results(&self, now: i64) -> impl Iterator<Item = CompletedRound> + '_ {
+        let cutoff = now.min(self.end());
+        self.rounds
+            .iter()
+            .take_while(move |round| round.ends_at <= cutoff)
+            .filter_map(move |round| round.round.completed_result(cutoff))
+    }
+
     fn view(&self, now: i64) -> PlaylistView {
         let cutoff = now.min(self.end());
-        let completed = self.rounds.iter().take_while(|round| round.ends_at <= cutoff);
         let mut standings = match PartyRound::relationship(self.rounds[0].round.game()).expect("party relationship") {
             Relationship::Competitive => Standings::Competitive {
                 scores: self
@@ -343,6 +380,7 @@ impl Playlist {
                         id: id.clone(),
                         number: *number,
                         points: 0,
+                        rank: 0,
                     })
                     .collect(),
             },
@@ -368,10 +406,7 @@ impl Playlist {
             Relationship::Solo => unreachable!("party relationship"),
         };
         let mut count = 0;
-        for round in completed {
-            let Some(result) = round.round.completed_result(cutoff) else {
-                continue;
-            };
+        for result in self.completed_results(now) {
             match (&mut standings, result.outcome) {
                 (Standings::Competitive { scores }, CompletedOutcome::Competitive { scores: round_scores }) => {
                     for score in scores {
@@ -400,7 +435,12 @@ impl Playlist {
             count += 1;
         }
         if let Standings::Competitive { scores } = &mut standings {
-            scores.sort_by_key(|score| (std::cmp::Reverse(score.points), score.number));
+            rank_scores(
+                scores,
+                |entry| entry.points,
+                |entry| entry.number,
+                |entry, rank| entry.rank = rank,
+            );
         }
         PlaylistView {
             current: self.index(cutoff) + 1,
@@ -547,6 +587,8 @@ mod tests {
         assert_eq!(scores(&between)[0].id, "a");
         assert_eq!(scores(&between)[0].points, 2);
         assert_eq!(scores(&between)[1].points, 1);
+        assert_eq!(scores(&between)[0].rank, 1);
+        assert_eq!(scores(&between)[1].rank, 2);
         assert_eq!(playlist.round_view(13_000, None).unwrap().next_refresh_at, Some(18_000));
         assert_eq!(playlist.round_view(17_999, None).unwrap().id, "p-0");
         assert_eq!(playlist.round_view(18_000, None).unwrap().id, "p-1");
@@ -574,6 +616,13 @@ mod tests {
         assert!(playlist.round_view(100_000, None).is_none());
         assert!(!playlist.input("p-1", "a", 1, 0, 21_000));
         assert!(!playlist.cancel(20_000));
+        let session = Session::Playlist(playlist);
+        let completed = session.completed_view(100_000).unwrap();
+        assert_eq!(completed.ends_at, 13_000);
+        assert_eq!(completed.game, "fast-tap");
+        let history = session.completed_results(100_000);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].id, completed.id);
         assert!(Playlist::build("p".into(), 0, 20_000, roster(), 1, &["fast-tap", "brain-battle"], 5_000).is_none());
         let options = PlaylistOptions {
             minutes: 5,
