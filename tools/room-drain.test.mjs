@@ -10,15 +10,15 @@ function fake({ role = ['master'], active = 0, pages = [['0', []]], paused = [-1
             case 'ROLE':
                 return role;
             case 'PTTL':
-                assert.deepEqual(args.slice(1), ['test:party:creation-paused']);
+                assert.deepEqual(args.slice(1), ['playroom:test:party:creation-paused']);
                 return paused.shift();
             case 'TIME':
                 return ['100', '500000'];
             case 'ZCOUNT':
-                assert.deepEqual(args.slice(1), ['test:party:active', '(100500', '+inf']);
+                assert.deepEqual(args.slice(1), ['playroom:test:party:active', '(100500', '+inf']);
                 return active;
             case 'SCAN':
-                assert.deepEqual(args.slice(2), ['MATCH', 'test:party:room:*', 'COUNT', '1000']);
+                assert.deepEqual(args.slice(2), ['MATCH', 'playroom:test:party:room:*', 'COUNT', '1000']);
                 return pages.shift();
             default:
                 assert.fail('Unexpected Redis command');
@@ -45,7 +45,7 @@ await test('checks every scan page and rejects active reservations or unindexed 
                 fake({
                     pages: [
                         ['15', []],
-                        ['0', ['test:party:room:PLAY']],
+                        ['0', ['playroom:test:party:room:PLAY']],
                     ],
                 }),
                 'test',

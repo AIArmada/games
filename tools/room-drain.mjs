@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 
 export function verifyRoomDrain(command, namespace) {
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(namespace ?? '')) throw new Error('Invalid room namespace');
-    const prefix = 'playroom:' + prefix + '';
+    const prefix = 'playroom:' + namespace + ':party:';
     const role = command('ROLE');
     if (!Array.isArray(role) || role[0] !== 'master') {
         throw new Error('Room drain requires the authoritative Redis primary');
