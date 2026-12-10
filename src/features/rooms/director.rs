@@ -4,7 +4,7 @@ use super::rounds::{
     CompletedOutcome, CompletedParticipant, CompletedRound, PartyRound, RoundView, rank_scores, team_participants,
     valid_roster,
 };
-use crate::features::catalog::Relationship;
+use crate::shared::catalog::Relationship;
 
 pub(super) const MIN_ROUNDS: usize = 2;
 pub(super) const MAX_ROUNDS: usize = 16;

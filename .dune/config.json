@@ -1,5 +1,5 @@
 {
-  "ci": {
-    "mode": "external"
-  }
+    "ci": {
+        "mode": "external"
+    }
 }

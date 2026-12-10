@@ -35,6 +35,15 @@ role = "application"
 build_script = true
 generated_sources = ["party.rs", "cartridge_rules.rs"]
 
+[package.metadata.dune.features.accounts]
+owns = ["table:users"]
+
+[package.metadata.dune.features.accounts.writers]
+"table:users" = ["src/features/accounts/persistence.rs#find_or_create"]
+
+[package.metadata.dune.features.infrastructure]
+owns = ["table:sessions", "table:cache", "table:cache_locks", "table:jobs", "table:failed_jobs", "table:job_batches", "table:job_batch_jobs"]
+
 [package.metadata.dune.features.catalog]
 owns = []
 

@@ -1,10 +1,10 @@
-use laravel::config::cache::StoreConfig;
 use laravel::http::{Next, middleware};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::config::browser::BrowserRealtime;
+use crate::features::infrastructure::api as infrastructure;
 
 use super::credential::{self, Budget, Credential};
 use super::limits::AdmissionAction;
@@ -30,19 +30,10 @@ fn matches_browser_header(request: &Request, name: &'static str, expected: &str)
 
 #[middleware]
 pub async fn room_boundary(request: Request, next: Next) -> laravel::Result<Response> {
-    let config = laravel::config();
-    if config.app.env.as_str() != "testing"
-        && !matches!(
-            config.cache.stores.get(&config.cache.default),
-            Some(StoreConfig::Redis(_))
-        )
-    {
+    if !infrastructure::shared_room_runtime_ready() {
         return Err(laravel::abort(503));
     }
-    if config.session.domain.is_some() {
-        return Err(laravel::abort(503));
-    }
-    if !request.is_secure() && !matches!(config.app.env.as_str(), "local" | "testing") {
+    if !request.is_secure() && !infrastructure::permits_insecure_transport() {
         return Err(laravel::abort(403));
     }
     if !matches_browser_header(&request, "origin", &request.origin())
@@ -59,7 +50,7 @@ pub fn channels() -> laravel::broadcast::Channels {
 }
 
 pub async fn page() -> Page {
-    let games: Vec<_> = crate::features::catalog::games()
+    let games: Vec<_> = crate::features::catalog::api::games()
         .iter()
         .filter(|game| game.supports_party())
         .collect();
@@ -78,7 +69,7 @@ pub async fn page() -> Page {
         "durationsMs": durations,
     });
     let config = laravel::config();
-    let allow_insecure = matches!(config.app.env.as_str(), "local" | "testing");
+    let allow_insecure = infrastructure::permits_insecure_transport();
     let realtime = config.section::<BrowserRealtime>().endpoint(allow_insecure);
     inertia::render(
         "Party/Index",

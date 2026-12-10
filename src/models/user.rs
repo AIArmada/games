@@ -4,7 +4,7 @@ use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-#[model]
+#[model(table = "users")]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: Uuid,

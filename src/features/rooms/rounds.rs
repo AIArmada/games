@@ -1,7 +1,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::features::catalog::{self, Relationship};
+use crate::features::catalog::api as catalog;
+use crate::shared::catalog::Relationship;
 
 #[derive(Serialize)]
 pub struct RoundView {

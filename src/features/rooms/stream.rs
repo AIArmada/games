@@ -41,8 +41,8 @@ fn current_round(snapshot: &Snapshot, id: &str) -> bool {
     snapshot.role != "pending"
         && snapshot.round.as_ref().is_some_and(|round| {
             round.id == id
-                && crate::features::catalog::find(round.game)
-                    .is_some_and(|game| game.party_timing() == Some(crate::features::catalog::Timing::Realtime))
+                && crate::features::catalog::api::find(round.game)
+                    .is_some_and(|game| game.party_timing() == Some(crate::shared::catalog::Timing::Realtime))
         })
 }
 
