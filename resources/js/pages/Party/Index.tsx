@@ -92,6 +92,49 @@ export default function Index({
         };
     }, [presenting, exitPresentation]);
 
+    useEffect(() => {
+        const wakeLock = navigator.wakeLock;
+        if (!presenting || !wakeLock) return;
+        let disposed = false;
+        let pending = false;
+        let lock: WakeLockSentinel | null = null;
+
+        function release() {
+            const current = lock;
+            lock = null;
+            if (current && !current.released) void current.release().catch(() => {});
+        }
+
+        function update() {
+            if (document.visibilityState !== 'visible') {
+                release();
+                return;
+            }
+            if (disposed || pending || (lock && !lock.released)) return;
+            pending = true;
+            void wakeLock
+                .request('screen')
+                .then((acquired) => {
+                    if (disposed || document.visibilityState !== 'visible') {
+                        return acquired.release();
+                    }
+                    lock = acquired;
+                })
+                .catch(() => {})
+                .finally(() => {
+                    pending = false;
+                });
+        }
+
+        document.addEventListener('visibilitychange', update);
+        update();
+        return () => {
+            disposed = true;
+            document.removeEventListener('visibilitychange', update);
+            release();
+        };
+    }, [presenting, presentationChannel]);
+
     function forget() {
         generation.current++;
         exitPresentation();
