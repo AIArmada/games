@@ -56,6 +56,78 @@ async function installPresentationWakeProbe(page) {
     });
 }
 
+async function verifyPresentationFullscreenLifecycle(page, presentation) {
+    await presentation.evaluate((screen) => {
+        let fullscreen = null;
+        const probe = { requests: 0, exits: 0, deny: false, resolve: null };
+        Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
+        Object.defineProperty(screen, 'requestFullscreen', {
+            configurable: true,
+            value() {
+                probe.requests++;
+                if (probe.deny) return Promise.reject(new DOMException('Denied', 'NotAllowedError'));
+                return new Promise((resolve) => {
+                    probe.resolve = () => {
+                        fullscreen = screen;
+                        document.dispatchEvent(new Event('fullscreenchange'));
+                        resolve();
+                    };
+                });
+            },
+        });
+        Object.defineProperty(document, 'exitFullscreen', {
+            configurable: true,
+            async value() {
+                probe.exits++;
+                fullscreen = null;
+                document.dispatchEvent(new Event('fullscreenchange'));
+            },
+        });
+        window.presentationFullscreenProbe = probe;
+    });
+    const enter = presentation.getByRole('button', { name: 'Present on big screen' });
+    const exit = presentation.getByRole('button', { name: 'Exit presentation' });
+    try {
+        await enter.click();
+        await exit.waitFor();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 1);
+        await page.keyboard.press('Escape');
+        await enter.waitFor();
+        await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+        await page.waitForFunction(
+            () => window.presentationFullscreenProbe.exits === 1 && document.fullscreenElement === null,
+        );
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        await enter.click();
+        await exit.waitFor();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 2);
+        await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await page.evaluate(() => document.exitFullscreen());
+        await enter.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        await page.evaluate(() => {
+            window.presentationFullscreenProbe.deny = true;
+        });
+        await enter.click();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 3);
+        await exit.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await exit.click();
+        await enter.waitFor();
+    } finally {
+        await presentation.evaluate((screen) => {
+            Reflect.deleteProperty(screen, 'requestFullscreen');
+            Reflect.deleteProperty(document, 'fullscreenEnabled');
+            Reflect.deleteProperty(document, 'fullscreenElement');
+            Reflect.deleteProperty(document, 'exitFullscreen');
+            Reflect.deleteProperty(window, 'presentationFullscreenProbe');
+        });
+    }
+}
+
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
 const requested = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
@@ -301,6 +373,7 @@ try {
             Reflect.deleteProperty(navigator, 'wakeLock');
             Reflect.deleteProperty(window, 'presentationWakeProbe');
         });
+        await verifyPresentationFullscreenLifecycle(page, presentation);
         await sameBrowserGuest.reload();
         await sameBrowserGuest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         await sameBrowserGuest.getByRole('button', { name: 'Leave room' }).click();

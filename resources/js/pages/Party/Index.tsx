@@ -57,10 +57,13 @@ export default function Index({
     const [connectionAttempt, setConnectionAttempt] = useState(0);
     const [presentationChannel, setPresentationChannel] = useState<string | null>(null);
     const presentationRef = useRef<HTMLElement>(null);
+    const presentationIntent = useRef<string | null>(null);
+    const fullscreenPending = useRef<HTMLElement | null>(null);
     const canPresent = room?.role === 'host' || room?.role === 'display';
     const presenting = canPresent && presentationChannel === room?.channel;
 
     const exitPresentation = useCallback(() => {
+        presentationIntent.current = null;
         setPresentationChannel(null);
         if (document.fullscreenElement && document.fullscreenElement === presentationRef.current) {
             void document.exitFullscreen().catch(() => {});
@@ -69,28 +72,50 @@ export default function Index({
 
     function enterPresentation() {
         if (!room || !canPresent) return;
+        presentationIntent.current = room.channel;
         setPresentationChannel(room.channel);
         const screen = presentationRef.current;
-        if (screen?.requestFullscreen && document.fullscreenEnabled) {
-            void screen.requestFullscreen().catch(() => {});
+        if (screen?.requestFullscreen && document.fullscreenEnabled && fullscreenPending.current !== screen) {
+            fullscreenPending.current = screen;
+            void screen
+                .requestFullscreen()
+                .then(() => {
+                    if (
+                        (!presentationIntent.current || presentationRef.current !== screen) &&
+                        document.fullscreenElement === screen
+                    ) {
+                        return document.exitFullscreen();
+                    }
+                })
+                .catch(() => {})
+                .finally(() => {
+                    if (fullscreenPending.current === screen) fullscreenPending.current = null;
+                });
         }
     }
 
     useEffect(() => {
         if (!presenting) return;
+        const screen = presentationRef.current;
         function escape(event: KeyboardEvent) {
             if (event.key === 'Escape') exitPresentation();
         }
         function fullscreenChanged() {
-            if (!document.fullscreenElement) setPresentationChannel(null);
+            if (!document.fullscreenElement) exitPresentation();
         }
         document.addEventListener('keydown', escape);
         document.addEventListener('fullscreenchange', fullscreenChanged);
         return () => {
             document.removeEventListener('keydown', escape);
             document.removeEventListener('fullscreenchange', fullscreenChanged);
+            if (presentationIntent.current === presentationChannel) {
+                presentationIntent.current = null;
+                if (screen && document.fullscreenElement === screen) {
+                    void document.exitFullscreen().catch(() => {});
+                }
+            }
         };
-    }, [presenting, exitPresentation]);
+    }, [presenting, presentationChannel, exitPresentation]);
 
     useEffect(() => {
         const wakeLock = navigator.wakeLock;
