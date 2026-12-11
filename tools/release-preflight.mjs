@@ -203,6 +203,8 @@ export async function verifyRelease(origin, local, integration = false) {
         verifyInertiaHeaders(html.headers, false);
         const initial = initialInertiaPage(await html.text());
         verifyInertiaPage(initial, path, component, props);
+        assert.equal(initial.props.authenticated, false);
+        assert.equal(Object.hasOwn(initial.props, 'account'), false);
         if (component === 'Party/Index') verifyRealtimeEndpoint(html.headers, initial.props.realtime);
         version ??= initial.version;
         assert.equal(initial.version, version, 'Inconsistent initial asset version: ' + path);
@@ -222,6 +224,8 @@ export async function verifyRelease(origin, local, integration = false) {
         assert.equal(response.headers.get('cache-control'), 'private, no-store');
         const page = await response.json();
         verifyInertiaPage(page, path, component, props);
+        assert.equal(page.props.authenticated, false);
+        assert.equal(Object.hasOwn(page.props, 'account'), false);
         if (component === 'Party/Index') {
             verifyRealtimeEndpoint(response.headers, page.props.realtime);
             assert.deepEqual(page.props.realtime, initial.props.realtime);
@@ -233,8 +237,8 @@ export async function verifyRelease(origin, local, integration = false) {
     const health = await get('/up');
     await health.arrayBuffer();
     const sortedGames = [...games].sort((a, b) => a.id.localeCompare(b.id));
-    await verifyPage('/', 'Games/Index', { games: sortedGames, account: null });
-    await verifyPage('/login', 'Auth/Login', { account: null });
+    await verifyPage('/', 'Games/Index', { games: sortedGames });
+    await verifyPage('/login', 'Auth/Login', {});
     const outdated = await fetch(origin + '/', {
         headers: {
             Accept: 'text/html, application/xhtml+xml',

@@ -4,19 +4,18 @@ import { messages } from './localization';
 
 export default function AccountControls({ locale, expanded = false }: { locale: Locale; expanded?: boolean }) {
     const copy = messages[locale];
-    const { account } = usePage<{ account: { name: string; email: string } | null }>().props;
+    const { authenticated } = usePage<{ authenticated: boolean }>().props;
 
     return (
         <div className={expanded ? 'mt-3 grid gap-3' : 'flex items-center gap-2'}>
             {expanded && <p className="text-sm text-[#51645e]">{copy.appAccountBody}</p>}
-            {account ? (
+            {authenticated ? (
                 <>
                     <div className="min-w-0">
                         {expanded && <p className="text-sm text-[#51645e]">{copy.signedIn}</p>}
                         <Link href="/account" className="block max-w-48 truncate font-bold underline">
-                            {account.name}
+                            {copy.myAccount}
                         </Link>
-                        {expanded && <p className="break-all text-sm">{account.email}</p>}
                     </div>
                     <Link
                         href="/logout"

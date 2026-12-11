@@ -27,17 +27,47 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
     assert!(user.password.is_none());
     assert!(user.email_verified_at.is_some());
     let home = app.get("/").with_cookies_from(&response).await;
-    home.assert_ok().assert_inertia().has("account");
+    home.assert_ok()
+        .assert_inertia()
+        .equals("authenticated", true)
+        .missing("account");
     assert_eq!(home.header("cache-control"), Some("private, no-store"));
     app.get("/account")
         .with_cookies_from(&response)
         .await
         .assert_ok()
         .assert_inertia()
-        .component("Account/Index");
+        .component("Account/Index")
+        .equals("authenticated", true)
+        .equals("account.name", "First Player")
+        .equals("account.email", "first@example.com")
+        .missing("account.google_subject")
+        .missing("account.id");
+    for path in ["/", "/party", "/play/fast-tap"] {
+        app.get(path)
+            .with_cookies_from(&response)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("authenticated", true)
+            .missing("account");
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("authenticated", false)
+            .missing("account");
+    }
     app.get("/account").await.assert_redirect_to("/login");
     let logout = app.post("/logout").with_cookies_from(&response).await;
     logout.assert_redirect_to("/").assert_guest();
+    app.get("/")
+        .with_cookies_from(&logout)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("authenticated", false)
+        .missing("account");
     drop(social);
 
     let _social = social::fake().with(
