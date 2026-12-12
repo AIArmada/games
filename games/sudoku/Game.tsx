@@ -1270,7 +1270,7 @@ export default function Game({ locale }: GameProps) {
                     <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold md:hidden">
                         {difficultyLabel}
                     </span>
-                    <div className="contents md:col-start-2 md:row-start-2 md:grid md:grid-cols-3 md:gap-2">
+                    <div className="contents md:col-start-2 md:row-start-3 md:grid md:grid-cols-3 md:gap-2">
                         <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
                             <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
                                 {copy.restored}
@@ -1379,7 +1379,7 @@ export default function Game({ locale }: GameProps) {
 
                 {cascade >= 2 && (
                     <div
-                        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10 md:col-start-2 md:row-start-3 md:mt-0"
+                        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10 md:col-start-2 md:row-start-4 md:mt-0"
                         aria-hidden="true"
                     >
                         <div
@@ -1454,7 +1454,7 @@ export default function Game({ locale }: GameProps) {
             <div className="mt-2 grid min-h-0 flex-1 gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:col-start-1 md:row-start-4 md:w-fit"
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:col-start-1 md:row-start-3 md:w-fit"
                     style={{ background: skyBackground }}
                 >
                     <svg
@@ -1489,7 +1489,7 @@ export default function Game({ locale }: GameProps) {
                                 }}
                             />
                         ))}
-                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-center md:pb-12">
+                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-2 md:pb-12">
                         <div
                             className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-end justify-center gap-2 sm:gap-3"
                             aria-label={copy.gardens}
@@ -1506,7 +1506,7 @@ export default function Game({ locale }: GameProps) {
                             ))}
                         </div>
                         <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:w-[min(1280px,max(300px,calc(100vw_-_28.5rem)))] md:max-w-[1280px]"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_25rem)))] md:max-w-[1280px]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
@@ -1800,7 +1800,7 @@ export default function Game({ locale }: GameProps) {
                     )}
                 </div>
 
-                <div className="grid min-h-0 gap-3 md:col-start-2 md:row-start-4">
+                <div className="grid min-h-0 gap-3 md:col-start-2 md:row-start-5">
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +

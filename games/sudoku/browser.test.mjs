@@ -485,23 +485,10 @@ export default async function verify({ page, browser, base, output, errors }) {
                 stageBox.width - (lastCell.x + lastCell.width - firstCell.x) <= 96,
                 'desktop stage hugs the board at ' + width + 'x' + height,
             );
-            const boardHeight = async () => {
-                const first = await cell(desktop, 0).boundingBox();
-                const last = await cell(desktop, 80).boundingBox();
-                return last.y + last.height - first.y;
-            };
-            const beforeResize = await boardHeight();
-            await desktop.setViewportSize({ width: width + 400, height });
-            await desktop.waitForFunction(
-                (before) => {
-                    const first = document.querySelector('[data-testid="sudoku-cell-0"]').getBoundingClientRect();
-                    const last = document.querySelector('[data-testid="sudoku-cell-80"]').getBoundingClientRect();
-                    return last.bottom - first.top >= before + 120;
-                },
-                beforeResize,
-                { timeout: 5000 },
+            assert.ok(
+                stageBox.y + stageBox.height <= height,
+                'desktop whole board fits within the viewport height at ' + width + 'x' + height,
             );
-            await desktop.setViewportSize({ width, height });
             const master = desktop.getByTestId('sudoku-difficulty-2');
             assert.ok(await master.isVisible(), 'desktop difficulty pills are visible');
             await master.click();
