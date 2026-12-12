@@ -1152,7 +1152,7 @@ jobs:
 
     release:
         name: Release artifact
-        if: needs.impact.outputs.full == 'true'
+        if: always() && needs.impact.outputs.full == 'true' && needs.impact.result == 'success' && needs.dune.result == 'success' && needs.rust.result == 'success' && needs.frontend.result == 'success'
         needs: [impact, dune, rust, frontend]
         runs-on: ubuntu-24.04
         services:
