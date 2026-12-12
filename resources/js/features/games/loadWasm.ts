@@ -3,9 +3,9 @@ const modules = new Map<string, Promise<WebAssembly.Module>>();
 async function compileModule(url: string): Promise<WebAssembly.Module> {
     const response = await fetch(url);
     if (!response.ok) throw new Error('WASM download failed');
-    if (typeof WebAssembly.instantiateStreaming === 'function') {
+    if (typeof WebAssembly.compileStreaming === 'function') {
         try {
-            return (await WebAssembly.instantiateStreaming(Promise.resolve(response))).module;
+            return await WebAssembly.compileStreaming(Promise.resolve(response));
         } catch (error) {
             if (!(error instanceof TypeError)) throw error;
             const retry = await fetch(url);
@@ -29,10 +29,7 @@ function compiledModule(url: string): Promise<WebAssembly.Module> {
 }
 
 export function warmWasmModule(url: string): Promise<void> {
-    return compiledModule(url).then(
-        () => {},
-        () => {},
-    );
+    return compiledModule(url).then(() => {});
 }
 
 export async function loadWasm(url: string) {

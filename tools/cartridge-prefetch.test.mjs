@@ -68,9 +68,35 @@ await test('a failed wasm download is evicted so a later load retries', async (t
     t.after(() => {
         globalThis.fetch = previous;
     });
-    await warmWasmModule('http://example.test/prefetch-b.wasm');
+    await assert.rejects(warmWasmModule('http://example.test/prefetch-b.wasm'), /WASM download failed/);
     assert.equal(fetches, 1);
     const exported = await loadWasm('http://example.test/prefetch-b.wasm');
     assert.equal(typeof exported('duration_ms'), 'function');
     assert.equal(fetches, 2);
+});
+
+await test('failed WASM warm is retried by the registry and warming never instantiates', async (t) => {
+    let fetches = 0;
+    const instantiate = t.mock.method(WebAssembly, 'instantiate');
+    const streaming = t.mock.method(WebAssembly, 'instantiateStreaming');
+    t.mock.method(globalThis, 'fetch', async () => {
+        fetches++;
+        return fetches === 1
+            ? new Response('missing', { status: 404 })
+            : new Response(wasmBytes, { headers: { 'Content-Type': 'application/wasm' } });
+    });
+    const url = 'http://example.test/prefetch-c.wasm';
+    const registry = createCartridgeRegistry({}, {
+        wasmModules: { '../games/fast-tap/wasm.ts': async () => ({ wasmUrl: url }) },
+        warmWasm: warmWasmModule,
+    });
+    await registry.prefetch('fast-tap');
+    await registry.prefetch('fast-tap');
+    await registry.prefetch('fast-tap');
+    assert.equal(fetches, 2);
+    assert.equal(instantiate.mock.callCount(), 0);
+    assert.equal(streaming.mock.callCount(), 0);
+    await Promise.all([loadWasm(url), loadWasm(url)]);
+    assert.equal(fetches, 2);
+    assert.equal(instantiate.mock.callCount(), 2);
 });
