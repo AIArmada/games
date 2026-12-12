@@ -432,9 +432,89 @@ jobs:
                   path: target/ci-receipts/cartridge-${{ matrix.game }}.json
                   if-no-files-found: error
 
+    runtime_build:
+        name: Build shared runtime
+        needs: impact
+        if: needs.impact.outputs.docs_only != 'true'
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: ci-runtime
+                  cache-on-failure: true
+            - name: Build clean application assets once
+              run: |
+                  npm ci
+                  npm run build
+                  mkdir -p target "$RUNNER_TEMP/clean-assets"
+                  git rev-parse HEAD > target/ci-build-revision
+                  tar -czf "$RUNNER_TEMP/clean-assets/assets.tar.gz" public/build public/offline games/*/rules.wasm games/*/.wasm-cache.json target/ci-build-revision
+            - name: Publish clean application assets
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-clean-assets
+                  path: ${{ runner.temp }}/clean-assets/assets.tar.gz
+                  if-no-files-found: error
+                  compression-level: 0
+            - name: Build clean native runtime
+              if: needs.impact.outputs.full == 'true' || needs.impact.outputs.scoped_browser_required == 'true'
+              run: |
+                  cargo build --locked
+                  mkdir -p "$RUNNER_TEMP/clean-runtime"
+                  tar -czf "$RUNNER_TEMP/clean-runtime/runtime.tar.gz" target/debug/games target/ci-build-revision
+            - name: Publish clean native runtime
+              if: needs.impact.outputs.full == 'true' || needs.impact.outputs.scoped_browser_required == 'true'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-clean-runtime
+                  path: ${{ runner.temp }}/clean-runtime/runtime.tar.gz
+                  if-no-files-found: error
+                  compression-level: 0
+            - name: Build fixture-bearing integration runtime once
+              if: needs.impact.outputs.runtime_required == 'true'
+              run: |
+                  node tools/create-party-verification-fixture.mjs
+                  npm run games:boundaries
+                  npm run types:check
+                  rm -rf public/build public/offline
+                  npm run build
+                  node tools/asset-budget.mjs
+                  node tools/verify-party-assets.mjs
+                  cargo build --locked
+                  mkdir -p "$RUNNER_TEMP/fixture-runtime"
+                  node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file" > "$RUNNER_TEMP/fixture-runtime/fixture-entry.txt"
+                  tar -czf "$RUNNER_TEMP/fixture-runtime/runtime.tar.gz" target/debug/games public/build public/offline games/*/rules.wasm games/verification-party-fixture target/ci-build-revision
+            - name: Publish integration runtime
+              if: needs.impact.outputs.runtime_required == 'true'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-fixture-runtime
+                  path: ${{ runner.temp }}/fixture-runtime/runtime.tar.gz
+                  if-no-files-found: error
+                  compression-level: 0
+            - name: Publish temporary fixture asset identity
+              if: needs.impact.outputs.runtime_required == 'true'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-fixture-entry
+                  path: ${{ runner.temp }}/fixture-runtime/fixture-entry.txt
+                  if-no-files-found: error
+
     rust_browser:
         name: Rust / ${{ matrix.suite }}
-        needs: impact
+        needs: [impact, runtime_build]
         if: needs.impact.outputs.runtime_required == 'true'
         runs-on: ubuntu-24.04
         strategy:
@@ -455,7 +535,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: redis:8-alpine
+                image: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'redis:8-alpine' || '' }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -471,29 +551,54 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  targets: wasm32-unknown-unknown
-
-            - name: Verify PostgreSQL 19 and Redis 8 service baseline
-              env:
-                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-                  CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
-              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
-
-            - name: Prepare temporary party-only verification cartridge
-              run: node tools/create-party-verification-fixture.mjs
-
-            - uses: Swatinem/rust-cache@v2
-              with:
-                  shared-key: rust-browser
-                  cache-on-failure: true
-
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
                   cache: npm
-
+            - uses: dtolnay/rust-toolchain@stable
+              if: matrix.suite == 'offline'
+            - name: Verify required service versions
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ (matrix.suite == 'offline' || matrix.suite == 'browser-solo-local') && 'none' || job.services.redis.id }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+            - uses: actions/download-artifact@v4
+              if: matrix.suite == 'offline'
+              with:
+                  name: ci-clean-assets
+                  path: ${{ runner.temp }}/clean-assets
+            - name: Restore clean exact-revision assets
+              if: matrix.suite == 'offline'
+              run: |
+                  tar -xzf "$RUNNER_TEMP/clean-assets/assets.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
+            - uses: actions/download-artifact@v4
+              if: matrix.suite == 'offline'
+              with:
+                  name: ci-clean-runtime
+                  path: ${{ runner.temp }}/clean-runtime
+            - name: Restore clean exact-revision executable
+              if: matrix.suite == 'offline'
+              run: |
+                  tar -xzf "$RUNNER_TEMP/clean-runtime/runtime.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
+                  test -x target/debug/games
+            - uses: actions/download-artifact@v4
+              if: matrix.suite != 'offline'
+              with:
+                  name: ci-fixture-runtime
+                  path: ${{ runner.temp }}/fixture-runtime
+            - name: Restore exact-revision integration runtime
+              if: matrix.suite != 'offline'
+              run: |
+                  tar -xzf "$RUNNER_TEMP/fixture-runtime/runtime.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
+                  test -x target/debug/games
+            - uses: actions/download-artifact@v4
+              if: matrix.suite == 'offline'
+              with:
+                  name: ci-fixture-entry
+                  path: ${{ runner.temp }}/fixture-entry
             - name: Install browser verification dependencies
               run: npm ci
 
@@ -503,16 +608,16 @@ jobs:
                   npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
                   "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
 
-            - name: Build and qualify ${{ matrix.suite }}
+            - name: Qualify ${{ matrix.suite }}
               env:
                   APP_ENV: local
                   APP_URL: http://127.0.0.1:8000
                   SESSION_DRIVER: memory
-                  CACHE_STORE: redis
+                  CACHE_STORE: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'redis' || 'memory' }}
                   REDIS_URL: redis://127.0.0.1:6379
                   ROOM_PEER_URL: http://127.0.0.1:8001
                   ROOM_LOAD_PROFILE: ${{ inputs.room_load_profile || (contains(github.event.pull_request.labels.*.name, 'sustained-load') && 'sustained' || 'smoke') }}
-                  BROADCAST_CONNECTION: reverb
+                  BROADCAST_CONNECTION: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'reverb' || 'discard' }}
                   REVERB_APP_ID: ci-party
                   REVERB_APP_KEY: ci-party-key
                   REVERB_HOST: 127.0.0.1
@@ -532,30 +637,20 @@ jobs:
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
-                  npm run games:boundaries
-                  npm run types:check
-                  env -u BROWSER_REVERB_APP_KEY -u BROWSER_REVERB_HOST -u BROWSER_REVERB_PORT -u BROWSER_REVERB_SCHEME npm run build
-                  node tools/asset-budget.mjs
-                  node tools/verify-party-assets.mjs
                   cp .env.example .env
-                  cargo run --locked -- key:generate
-                  cargo run --locked -- migrate --force
-                  cargo run --locked -- route:list
+                  target/debug/games key:generate
+                  target/debug/games migrate --force
+                  target/debug/games route:list
                   if [[ "$CI_SUITE" == room-contract ]]; then
                       bash tools/postgres-restore-drill.sh "$CI_POSTGRES_CONTAINER" laravel
                   fi
-                  cargo build --locked
                   if [[ "$CI_SUITE" == recovery ]]; then
                       ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
                       exit 0
                   fi
                   if [[ "$CI_SUITE" == offline ]]; then
-                      fixture_entry="$(node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file")"
-                      rm -rf games/verification-party-fixture public/build
-                      npm run build
-                      node tools/asset-budget.mjs
-                      node tools/verify-party-assets.mjs
-                      cargo build --locked
+                      fixture_entry="$(cat "$RUNNER_TEMP/fixture-entry/fixture-entry.txt")"
+                      test ! -d games/verification-party-fixture
                       test ! -e "public/build/$fixture_entry"
                       npm run release:package -- build target/debug/games release-artifacts/pr-stage
                       npm run release:package -- verify release-artifacts/pr-stage
@@ -571,6 +666,19 @@ jobs:
                       node tools/release-preflight.mjs "$APP_URL" --local
                       node tools/offline-smoke.mjs
                       test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
+                      exit 0
+                  fi
+                  if [[ "$CI_SUITE" == browser-solo-local ]]; then
+                      target/debug/games > "$RUNNER_TEMP/games-server.log" 2>&1 &
+                      server=$!
+                      trap 'kill "$server" 2>/dev/null || true' EXIT
+                      for attempt in $(seq 1 60); do
+                          if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
+                          if ! kill -0 "$server" 2>/dev/null; then break; fi
+                          sleep 2
+                      done
+                      curl --fail --silent "$APP_URL/up" >/dev/null
+                      BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
                       exit 0
                   fi
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
@@ -614,9 +722,6 @@ jobs:
                       playlists)
                           node tools/room-shared-smoke.mjs playlists
                           ;;
-                      browser-solo-local)
-                          BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
-                          ;;
                       browser-party)
                           BROWSER_TEST_SUITE=party node tools/browser-smoke.mjs
                           ;;
@@ -654,7 +759,7 @@ jobs:
 
     rust_scoped_browser:
         name: Rust / browser ${{ matrix.target.name }}
-        needs: impact
+        needs: [impact, runtime_build]
         if: needs.impact.outputs.scoped_browser_required == 'true'
         runs-on: ubuntu-24.04
         strategy:
@@ -693,30 +798,37 @@ jobs:
               with:
                   node-version: 24
                   cache: npm
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  targets: wasm32-unknown-unknown
-            - uses: Swatinem/rust-cache@v2
-              with:
-                  shared-key: rust-browser
-                  cache-on-failure: true
             - name: Verify required service versions
               env:
                   CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
                   CI_REDIS_CONTAINER: ${{ matrix.target.party && job.services.redis.id || 'none' }}
               run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ci-clean-assets
+                  path: ${{ runner.temp }}/clean-assets
+            - name: Restore clean exact-revision assets
+              run: |
+                  tar -xzf "$RUNNER_TEMP/clean-assets/assets.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ci-clean-runtime
+                  path: ${{ runner.temp }}/clean-runtime
+            - name: Restore clean exact-revision executable
+              run: |
+                  tar -xzf "$RUNNER_TEMP/clean-runtime/runtime.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
+                  test -x target/debug/games
             - name: Install browser verification dependencies
               run: |
                   npm ci
                   npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
                   "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
-            - name: Build clean hosted runtime
-              run: |
-                  npm run build
-                  cargo build --locked
             - name: Qualify selected hosted browser journey
               env:
                   CI_GAME: ${{ matrix.target.game }}
+                  CI_PREFLIGHT: ${{ matrix.target.name == fromJSON(needs.impact.outputs.scoped_browser)[0].name }}
                   CI_PARTY: ${{ matrix.target.party }}
                   BROWSER_TEST_SUITE: ${{ matrix.target.suite }}
                   APP_ENV: local
@@ -767,6 +879,9 @@ jobs:
                       sleep 2
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
+                  if [[ "$CI_PREFLIGHT" == true ]]; then
+                      node tools/release-preflight.mjs "$APP_URL" --local
+                  fi
                   if [[ -n "$CI_GAME" ]]; then
                       node tools/browser-smoke.mjs "$CI_GAME"
                   else
@@ -850,17 +965,25 @@ jobs:
     rust:
         name: Rust
         if: always()
-        needs: [impact, rust_native, rust_browser, rust_portable, rust_feature, rust_cartridge, rust_scoped_browser]
+        needs: [impact, runtime_build, rust_native, rust_browser, rust_portable, rust_feature, rust_cartridge, rust_scoped_browser]
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
-            - name: Require impact plan
+            - name: Require valid impact and shared runtime outcome
               env:
                   IMPACT_RESULT: ${{ needs.impact.result }}
-              run: test "$IMPACT_RESULT" = success
+                  BUILD_RESULT: ${{ needs.runtime_build.result }}
+                  DOCS_ONLY: ${{ needs.impact.outputs.docs_only }}
+              run: |
+                  test "$IMPACT_RESULT" = success
+                  if [[ "$DOCS_ONLY" == true ]]; then
+                      test "$BUILD_RESULT" = skipped
+                  else
+                      test "$BUILD_RESULT" = success
+                  fi
             - uses: actions/download-artifact@v4
               if: needs.impact.outputs.expected_rust != '[]'
               with:
@@ -876,13 +999,21 @@ jobs:
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
-        needs: impact
+        needs: [impact, runtime_build]
         if: always()
         steps:
-            - name: Require impact plan
+            - name: Require valid impact and shared runtime outcome
               env:
                   IMPACT_RESULT: ${{ needs.impact.result }}
-              run: test "$IMPACT_RESULT" = success
+                  BUILD_RESULT: ${{ needs.runtime_build.result }}
+                  DOCS_ONLY: ${{ needs.impact.outputs.docs_only }}
+              run: |
+                  test "$IMPACT_RESULT" = success
+                  if [[ "$DOCS_ONLY" == true ]]; then
+                      test "$BUILD_RESULT" = skipped
+                  else
+                      test "$BUILD_RESULT" = success
+                  fi
             - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
@@ -940,6 +1071,16 @@ jobs:
               timeout-minutes: 2
               run: node --test tools/dev-watch.test.mjs
 
+            - uses: actions/download-artifact@v4
+              if: needs.impact.outputs.docs_only != 'true'
+              with:
+                  name: ci-clean-assets
+                  path: ${{ runner.temp }}/clean-assets
+            - name: Restore clean exact-revision assets
+              if: needs.impact.outputs.docs_only != 'true'
+              run: |
+                  tar -xzf "$RUNNER_TEMP/clean-assets/assets.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
             - name: Verify WASM build tooling
               if: needs.impact.outputs.full == 'true'
               run: node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs
@@ -968,10 +1109,6 @@ jobs:
               run: |
                   npm run check:fix || true
                   git diff --
-
-            - name: Build assets
-              if: needs.impact.outputs.docs_only != 'true'
-              run: npm run build
 
             - name: Verify selected server-only asset boundaries
               if: needs.impact.outputs.party_assets != '[]'
@@ -1039,12 +1176,17 @@ jobs:
                   CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
               run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
 
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ci-clean-assets
+                  path: ${{ runner.temp }}/clean-assets
+            - name: Restore clean exact-revision assets
+              run: |
+                  tar -xzf "$RUNNER_TEMP/clean-assets/assets.tar.gz"
+                  test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
             - name: Build locked release
               run: |
                   npm ci
-                  npm run build
-                  node tools/asset-budget.mjs
-                  node tools/verify-party-assets.mjs
                   cargo build --release --locked
                   npm run release:package -- build target/release/games release-artifacts/stage
                   npm run release:package -- verify release-artifacts/stage
@@ -1127,3 +1269,4 @@ jobs:
                       release-artifacts/games-linux-x64.tar.gz
                       release-artifacts/games-linux-x64.tar.gz.sha256
                   if-no-files-found: error
+
