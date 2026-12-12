@@ -208,16 +208,9 @@ async fn input(
             return Err(laravel::abort(409));
         }
 
-        let snapshot = room.snapshot(role, at);
-        if let Some(round) = &snapshot.round
-            && rounds::realtime_party(round.game)
-        {
-            let score = snapshot
-                .own_id()
-                .and_then(|own| round.scores.iter().find(|score| score.id == own))
-                .map_or(0, |score| score.score);
+        if let Some(score) = room.realtime_score(role, at) {
             let ack = InputAck {
-                revision: snapshot.revision(),
+                revision: room.revision(),
                 sequence,
                 score,
             };
@@ -225,7 +218,10 @@ async fn input(
         }
 
         let channels = room.active_channels();
-        Ok(Change::Save((InputOutcome::Snapshot(Box::new(snapshot)), channels)))
+        Ok(Change::Save((
+            InputOutcome::Snapshot(Box::new(room.snapshot(role, at))),
+            channels,
+        )))
     })
     .await?;
     if matches!(outcome, InputOutcome::Ack(_)) {

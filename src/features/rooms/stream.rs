@@ -125,11 +125,7 @@ fn publish(hub: &RoomHub, room: Arc<Room>) -> bool {
     })
 }
 
-fn hub_for(
-    key: &str,
-    generation: &str,
-    seed: Option<Room>,
-) -> (Arc<RoomHub>, watch::Receiver<Option<Arc<Room>>>) {
+fn hub_for(key: &str, generation: &str, seed: Option<Room>) -> (Arc<RoomHub>, watch::Receiver<Option<Arc<Room>>>) {
     let key = HubKey::new(key, generation);
     let (hub, receiver, created) = {
         let mut hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
@@ -401,8 +397,16 @@ mod tests {
         let second_instance = second_room.instance().to_owned();
         assert!(storage::create(&first_key, &first_room).await?);
         assert!(storage::create(&second_key, &second_room).await?);
-        let (first_hub, mut first) = hub_for(&first_key, &first_instance, Some(storage::read(&first_key).await?.unwrap()));
-        let (second_hub, mut second) = hub_for(&second_key, &second_instance, Some(storage::read(&second_key).await?.unwrap()));
+        let (first_hub, mut first) = hub_for(
+            &first_key,
+            &first_instance,
+            Some(storage::read(&first_key).await?.unwrap()),
+        );
+        let (second_hub, mut second) = hub_for(
+            &second_key,
+            &second_instance,
+            Some(storage::read(&second_key).await?.unwrap()),
+        );
         assert!(!Arc::ptr_eq(&first_hub, &second_hub));
         assert_eq!(first.borrow().as_ref().unwrap().instance(), first_instance);
         assert_eq!(second.borrow().as_ref().unwrap().instance(), second_instance);
@@ -470,7 +474,11 @@ mod tests {
         let (new, fresh) = hub_for(&key, &new_generation, Some(new_room));
         assert!(!Arc::ptr_eq(&old, &new));
         assert_eq!(fresh.borrow().as_ref().unwrap().instance(), new_generation);
-        assert!(tokio::time::timeout(Duration::from_secs(2), receiver.changed()).await.is_ok());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), receiver.changed())
+                .await
+                .is_ok()
+        );
         assert!(receiver.borrow().is_none());
         drop(fresh);
         drop(new);

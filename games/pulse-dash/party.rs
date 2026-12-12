@@ -162,6 +162,13 @@ impl PartyRound {
         true
     }
 
+    pub fn score(&self, player: &str) -> Option<u32> {
+        self.players
+            .iter()
+            .find(|entry| entry.id == player)
+            .map(|entry| entry.score)
+    }
+
     pub fn view(&self, game: &'static str, now: i64, _viewer: Option<&str>) -> RoundView {
         let tick = self.tick(now);
         let mut players = self.players.clone();

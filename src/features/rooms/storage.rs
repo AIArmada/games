@@ -459,9 +459,7 @@ mod tests {
         let key = format!("cancel-{}:party:room:TEST", str::random(12));
         let held = RoomLease::acquire(&key).await;
         let waiting_key = key.clone();
-        let waiter = tokio::spawn(async move {
-            RoomLease::acquire(&waiting_key).await
-        });
+        let waiter = tokio::spawn(async move { RoomLease::acquire(&waiting_key).await });
         tokio::task::yield_now().await;
         waiter.abort();
         assert!(waiter.await.is_err());

@@ -86,10 +86,13 @@ await test('failed WASM warm is retried by the registry and warming never instan
             : new Response(wasmBytes, { headers: { 'Content-Type': 'application/wasm' } });
     });
     const url = 'http://example.test/prefetch-c.wasm';
-    const registry = createCartridgeRegistry({}, {
-        wasmModules: { '../games/fast-tap/wasm.ts': async () => ({ wasmUrl: url }) },
-        warmWasm: warmWasmModule,
-    });
+    const registry = createCartridgeRegistry(
+        {},
+        {
+            wasmModules: { '../games/fast-tap/wasm.ts': async () => ({ wasmUrl: url }) },
+            warmWasm: warmWasmModule,
+        },
+    );
     await registry.prefetch('fast-tap');
     await registry.prefetch('fast-tap');
     await registry.prefetch('fast-tap');

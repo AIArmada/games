@@ -148,16 +148,6 @@ fn digest(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
 
-impl Snapshot {
-    pub(super) fn revision(&self) -> u64 {
-        self.revision
-    }
-
-    pub(super) fn own_id(&self) -> Option<&str> {
-        self.own_id.as_deref()
-    }
-}
-
 impl Room {
     pub fn instance(&self) -> &str {
         &self.instance
@@ -407,6 +397,13 @@ impl Room {
         Ok(())
     }
 
+    pub(super) fn realtime_score(&self, role: Role, now: i64) -> Option<u32> {
+        let Role::Member(index) = role else {
+            return None;
+        };
+        self.session.as_ref()?.realtime_score(&self.members[index].id, now)
+    }
+
     pub fn input(&mut self, role: Role, id: &str, sequence: u32, value: u32, now: i64) -> bool {
         let Role::Member(index) = role else {
             return false;
@@ -583,6 +580,7 @@ mod tests {
         room.start_round("fast-tap", "round".into(), 0, 0).unwrap();
         assert!(!room.input(display, "round", 1, 0, 3_000));
         assert!(room.input(player, "round", 1, 0, 3_000));
+        assert_eq!(room.realtime_score(player, 3_000), Some(1));
         let visible = room.snapshot(display, 3_000).round.unwrap();
         assert_eq!(visible.scores.len(), 1);
         assert_eq!(visible.scores[0].score, 1);

@@ -141,6 +141,13 @@ impl Session {
         }
     }
 
+    pub fn realtime_score(&self, player: &str, now: i64) -> Option<u32> {
+        match self {
+            Self::Single(round) => round.realtime_score(player),
+            Self::Playlist(playlist) => playlist.rounds[playlist.index(now)].round.realtime_score(player),
+        }
+    }
+
     pub fn round_view(&self, now: i64, viewer: Option<&str>) -> Option<RoundView> {
         match self {
             Self::Single(round) => Some(round.view(now, viewer)),
