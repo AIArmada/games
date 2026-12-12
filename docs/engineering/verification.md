@@ -97,8 +97,9 @@ The checked-out PR merge revision and its exact base are compared using committe
 | Impact | Selected tests |
 | --- | --- |
 | Cartridge | Its native rule tests, WASM if browser-capable, owned unit and hosted browser journeys, party assets and portable trial if present; catalog integration when its manifest changes |
-| Accounts | Google auth and users integration, application browser journey and native route/command contract comparison |
-| Rooms | Room native/HTTP tests, party consumers, shared contracts, network, playlists and recovery |
+| Accounts and login/account pages | Google auth and users integration, application browser journey and native route/command contract comparison |
+| Catalog handler/index page | Catalog API, game route and manifest tests, application browser journey |
+| Rooms and party page | Room native/HTTP tests, party consumers, shared contracts, network, playlists and recovery |
 | Documentation only | Documentation and impact/receipt regressions; no runtime build |
 | Shared, unknown or full event | Complete native inventory, all cartridge modes, shared integration and release qualification |
 

@@ -45,6 +45,7 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
     const selected = new Set();
     let accounts = false;
     let catalog = false;
+    let catalogPage = false;
     let rooms = false;
     let reason = fullReason;
 
@@ -71,12 +72,21 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
                 catalog ||= path.endsWith('/game.json') || !old;
             } else if (
                 path.startsWith('src/features/accounts/') ||
-                ['tests/google_auth.rs', 'tests/users.rs'].includes(path)
+                path.startsWith('resources/js/pages/Account/') ||
+                path.startsWith('resources/js/pages/Auth/') ||
+                ['src/http/handlers/account.rs', 'tests/google_auth.rs', 'tests/users.rs'].includes(path)
             ) {
                 accounts = true;
+            } else if (['src/http/handlers/games.rs', 'resources/js/pages/Games/Index.tsx'].includes(path)) {
+                catalog = true;
+                catalogPage = true;
             } else if (['tests/api.rs', 'tests/games.rs', 'tests/game_manifest.rs'].includes(path)) {
                 catalog = true;
-            } else if (path.startsWith('src/features/rooms/') || path === 'tests/rooms.rs') {
+            } else if (
+                path.startsWith('src/features/rooms/') ||
+                path.startsWith('resources/js/pages/Party/') ||
+                path === 'tests/rooms.rs'
+            ) {
                 rooms = true;
             } else {
                 reason = 'shared-or-unclassified-change';
@@ -94,8 +104,8 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
         if (accounts) nativeApps.push('accounts');
         if (catalog) nativeApps.push('catalog');
         if (rooms) nativeApps.push('rooms');
-        if (accounts)
-            scopedBrowser.push({ name: 'application-accounts', game: '', suite: 'application', party: false });
+        if (accounts || catalogPage)
+            scopedBrowser.push({ name: 'application', game: '', suite: 'application', party: false });
         for (const id of games) {
             const game = current.get(id);
             if (rooms && !browser(game)) continue;

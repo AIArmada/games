@@ -175,3 +175,28 @@ await test('cartridge test-only changes stay isolated as the catalog grows', () 
     assert.equal(plan.scopedBrowser.length, 1);
     assert.equal(plan.runtimeSuites.length, 0);
 });
+
+await test('application-owned frontend pages and native handlers select their feature consumers', () => {
+    for (const path of [
+        'src/http/handlers/account.rs',
+        'resources/js/pages/Auth/Login.tsx',
+        'resources/js/pages/Account/Index.tsx',
+    ]) {
+        const plan = impact([path]);
+        assert.equal(plan.full, false);
+        assert.deepEqual(plan.nativeApps, ['accounts']);
+        assert.equal(plan.scopedBrowser[0].suite, 'application');
+        assert.deepEqual(plan.games, []);
+    }
+    const catalog = impact(['src/http/handlers/games.rs', 'resources/js/pages/Games/Index.tsx']);
+    assert.equal(catalog.full, false);
+    assert.deepEqual(catalog.nativeApps, ['catalog']);
+    assert.equal(catalog.scopedBrowser[0].suite, 'application');
+    assert.deepEqual(catalog.games, []);
+    const party = impact(['resources/js/pages/Party/Index.tsx']);
+    assert.equal(party.full, false);
+    assert.ok(party.runtimeSuites.includes('browser-party'));
+    assert.ok(!party.runtimeSuites.includes('browser-solo-local'));
+    assert.deepEqual(party.nativeApps, ['rooms']);
+    assert.ok(impact(['resources/js/features/games/PortalLayout.tsx']).full);
+});
