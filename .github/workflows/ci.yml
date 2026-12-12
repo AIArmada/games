@@ -338,7 +338,7 @@ jobs:
                       exit 0
                   fi
                   if [[ "$CI_SUITE" == offline ]]; then
-                          fixture_entry="$(node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file")"
+                      fixture_entry="$(node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file")"
                       rm -rf games/verification-party-fixture public/build
                       npm run build
                       node tools/asset-budget.mjs

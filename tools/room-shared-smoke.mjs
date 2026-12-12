@@ -156,7 +156,9 @@ async function roomContracts() {
         const elapsed = performance.now() - began;
         const scored = await request(peer, path, 'GET', auth);
         assert.equal(scored.round.scores.length, guests.length);
-        assert.ok(scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer));
+        assert.ok(
+            scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer),
+        );
         await request(primary, round + tapsPerPlayer + '/0', 'POST', guests[0].auth, 409);
         const replay = await request(peer, path, 'GET', auth);
         assert.deepEqual(replay.round.scores, scored.round.scores);
@@ -224,7 +226,8 @@ async function roomContracts() {
             assert.equal(own.score, report.latest.score);
         }
         const rapidMetrics = {
-            workload: 'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
+            workload:
+                'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
             players: guests.length,
             targetHzPerPlayer: hz,
             scheduledTicks: guests.length * ticks,
@@ -294,7 +297,9 @@ async function roomContracts() {
         const revokedFrame = await openFrames(peer, framePath, guests[0].auth);
         assert.equal(revokedFrame.status, 404);
         await revokedFrame.arrayBuffer();
-        console.log('Authorized frame stream: cross-process duplicate denied, revoked stream closed, new stream denied');
+        console.log(
+            'Authorized frame stream: cross-process duplicate denied, revoked stream closed, new stream denied',
+        );
         await request(primary, path, 'GET', guests[0].auth, 404);
         await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
         assert.equal((await request(primary, path, 'GET', auth)).players.length, 7);
@@ -729,7 +734,10 @@ async function networkQualification() {
     if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
         await delay(61000);
         const began = performance.now();
-        const results = await Promise.allSettled([continuousNetworkQualification(4), continuousNetworkQualification(4)]);
+        const results = await Promise.allSettled([
+            continuousNetworkQualification(4),
+            continuousNetworkQualification(4),
+        ]);
         const reports = results.map((result) => {
             if (result.status === 'rejected') throw result.reason;
             return result.value;
@@ -748,7 +756,10 @@ async function networkQualification() {
             observers: observers.length,
             elapsedMs: Math.round(performance.now() - began),
         };
-        await writeFile(join(pulseOutput, 'pulse-multiroom-qualification.json'), JSON.stringify(report, null, 2) + '\n');
+        await writeFile(
+            join(pulseOutput, 'pulse-multiroom-qualification.json'),
+            JSON.stringify(report, null, 2) + '\n',
+        );
         console.log('Concurrent Pulse Dash rooms: ' + JSON.stringify(report));
     }
 }
