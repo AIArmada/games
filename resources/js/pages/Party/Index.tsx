@@ -337,17 +337,17 @@ export default function Index({
             return { accepted: false, retryAfterMs: 1000 };
         }
         const current = generation.current;
+        const path = '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value;
+        const realtime = games.some((game) => game.id === room.round?.game && game.modes.party?.timing === 'realtime');
         try {
-            const next = await roomRequest<Snapshot | InputAck>(
-                '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value,
-                'POST',
-                credentials.channel,
-            );
-            if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
-            if (!('round' in next)) {
+            if (realtime) {
+                await roomRequest<InputAck>(path, 'POST', credentials.channel);
+                if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
                 if (performance.now() - frameAt.current > 500) invalidateRef.current?.();
                 return { accepted: true };
             }
+            const next = await roomRequest<Snapshot>(path, 'POST', credentials.channel);
+            if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
             setRoom((previous) => newestSnapshot(previous, next));
             return { accepted: true };
         } catch (failure) {

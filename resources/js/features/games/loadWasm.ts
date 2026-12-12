@@ -6,7 +6,8 @@ async function compileModule(url: string): Promise<WebAssembly.Module> {
     if (typeof WebAssembly.instantiateStreaming === 'function') {
         try {
             return (await WebAssembly.instantiateStreaming(Promise.resolve(response))).module;
-        } catch {
+        } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
             const retry = await fetch(url);
             if (!retry.ok) throw new Error('WASM download failed');
             return WebAssembly.compile(await retry.arrayBuffer());
@@ -15,7 +16,7 @@ async function compileModule(url: string): Promise<WebAssembly.Module> {
     return WebAssembly.compile(await response.arrayBuffer());
 }
 
-export async function loadWasm(url: string) {
+function compiledModule(url: string): Promise<WebAssembly.Module> {
     let compiled = modules.get(url);
     if (!compiled) {
         compiled = compileModule(url);
@@ -24,7 +25,18 @@ export async function loadWasm(url: string) {
             if (modules.get(url) === compiled) modules.delete(url);
         });
     }
-    const module = await compiled;
+    return compiled;
+}
+
+export function warmWasmModule(url: string): Promise<void> {
+    return compiledModule(url).then(
+        () => {},
+        () => {},
+    );
+}
+
+export async function loadWasm(url: string) {
+    const module = await compiledModule(url);
     const instance = await WebAssembly.instantiate(module);
 
     return (name: string) => {

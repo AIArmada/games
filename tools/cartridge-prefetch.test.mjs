@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { createCartridgeRegistry } from '../resources/js/features/games/cartridge-registry.ts';
+import { loadWasm, warmWasmModule } from '../resources/js/features/games/loadWasm.ts';
+
+const wasmBytes = readFileSync(new URL('../games/fast-tap/rules.wasm', import.meta.url));
+
+await test('prefetch deduplicates concurrent and repeated calls and warms the wasm module once', async () => {
+    let loads = 0;
+    let wasmLoads = 0;
+    const warmed = [];
+    const registry = createCartridgeRegistry(
+        {
+            '../games/fast-tap/Game.tsx': async () => {
+                loads++;
+                return { default: () => null };
+            },
+        },
+        {
+            wasmModules: {
+                '../games/fast-tap/wasm.ts': async () => {
+                    wasmLoads++;
+                    return { wasmUrl: 'http://example.test/prefetch-a.wasm' };
+                },
+            },
+            warmWasm: async (url) => {
+                warmed.push(url);
+            },
+        },
+    );
+    assert.ok(registry.find('fast-tap'));
+    assert.equal(registry.find('missing'), undefined);
+    await Promise.all([registry.prefetch('fast-tap'), registry.prefetch('fast-tap')]);
+    await registry.prefetch('fast-tap');
+    await registry.prefetch('missing');
+    assert.equal(loads, 1);
+    assert.equal(wasmLoads, 1);
+    assert.deepEqual(warmed, ['http://example.test/prefetch-a.wasm']);
+});
+
+await test('prefetch swallows loader errors and retries on the next call', async () => {
+    let loads = 0;
+    const registry = createCartridgeRegistry({
+        '../games/flaky/Game.tsx': async () => {
+            loads++;
+            if (loads === 1) throw new Error('chunk failed');
+            return { default: () => null };
+        },
+    });
+    await registry.prefetch('flaky');
+    assert.equal(loads, 1);
+    await registry.prefetch('flaky');
+    assert.equal(loads, 2);
+    await registry.prefetch('flaky');
+    assert.equal(loads, 2);
+});
+
+await test('a failed wasm download is evicted so a later load retries', async (t) => {
+    let fetches = 0;
+    const previous = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', async () => {
+        fetches++;
+        return fetches === 1
+            ? new Response('missing', { status: 404 })
+            : new Response(wasmBytes, { headers: { 'Content-Type': 'application/wasm' } });
+    });
+    t.after(() => {
+        globalThis.fetch = previous;
+    });
+    await warmWasmModule('http://example.test/prefetch-b.wasm');
+    assert.equal(fetches, 1);
+    const exported = await loadWasm('http://example.test/prefetch-b.wasm');
+    assert.equal(typeof exported('duration_ms'), 'function');
+    assert.equal(fetches, 2);
+});

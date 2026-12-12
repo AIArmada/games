@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
 import { createContinuousInput } from '../../resources/js/features/rooms/continuous-input';
 import { projectPosition } from './motion';
@@ -41,6 +41,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
     const own = round?.scores.find((score) => score.id === room.own_id);
     const playing = Boolean(round && own && room.role === 'player' && now >= round.starts_at && now < round.ends_at);
     const sequence = useRef(0);
+    const [held, setHeld] = useState(neutral);
     const commands = useRef<ReturnType<typeof createContinuousInput> | null>(null);
     const latest = useRef({ onInput, sequence: own?.sequence ?? 0 });
 
@@ -61,6 +62,7 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                 sequence.current = Math.max(sequence.current, latest.current.sequence) + 1;
                 return latest.current.onInput(id, sequence.current, value);
             },
+            onIntent: (value) => setHeld(value),
         });
         commands.current = input;
         const stop = () => input.release();
@@ -153,7 +155,8 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                             key={name}
                             type="button"
                             data-testid={'pulse-steer-' + value}
-                            className="touch-none select-none rounded-xl bg-amber-300 p-4 font-black text-slate-900 focus-visible:outline-4 focus-visible:outline-white"
+                            aria-pressed={held === value}
+                            className={`touch-none select-none rounded-xl bg-amber-300 p-4 font-black text-slate-900 focus-visible:outline-4 focus-visible:outline-white${held === value ? ' ring-4 ring-white brightness-110' : ''}`}
                             onPointerDown={(event) => {
                                 if (event.button !== 0) return;
                                 event.preventDefault();

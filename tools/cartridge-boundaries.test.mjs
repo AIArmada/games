@@ -44,6 +44,7 @@ await test('rejects sibling cartridges, private platform internals and server as
 await test('only approved platform adapters may discover public cartridge entrypoints', () => {
     const adapter = 'resources/js/features/games/cartridges.ts';
     assert.deepEqual(violations(adapter, "import.meta.glob('../../../../games/*/Game.tsx');"), []);
+    assert.deepEqual(violations(adapter, "import.meta.glob('../../../../games/*/wasm.ts');"), []);
     assert.deepEqual(
         violations(
             'resources/js/features/games/thumbnails.ts',

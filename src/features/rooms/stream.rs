@@ -311,7 +311,7 @@ mod tests {
         assert!(Arc::ptr_eq(&hub, &again));
         drop(again);
 
-        storage::change(&key, |room, _at| {
+        storage::change_from(&key, None, |room, _at| {
             room.set_locked(true);
             Ok(Change::Save(()))
         })
@@ -335,7 +335,7 @@ mod tests {
         drop(second);
         drop(hub);
         wait_unregistered(&key).await;
-        storage::change(&key, |_room, _at| Ok(Change::Delete(()))).await?;
+        storage::change_from(&key, None, |_room, _at| Ok(Change::Delete(()))).await?;
         Ok(())
     }
 
@@ -355,7 +355,7 @@ mod tests {
         assert_eq!(first.borrow().as_ref().unwrap().instance(), first_instance);
         assert_eq!(second.borrow().as_ref().unwrap().instance(), second_instance);
 
-        storage::change(&first_key, |room, _at| {
+        storage::change_from(&first_key, None, |room, _at| {
             room.set_locked(true);
             Ok(Change::Save(()))
         })
@@ -377,8 +377,8 @@ mod tests {
         drop(second_hub);
         wait_unregistered(&first_key).await;
         wait_unregistered(&second_key).await;
-        storage::change(&first_key, |_room, _at| Ok(Change::Delete(()))).await?;
-        storage::change(&second_key, |_room, _at| Ok(Change::Delete(()))).await?;
+        storage::change_from(&first_key, None, |_room, _at| Ok(Change::Delete(()))).await?;
+        storage::change_from(&second_key, None, |_room, _at| Ok(Change::Delete(()))).await?;
         Ok(())
     }
 

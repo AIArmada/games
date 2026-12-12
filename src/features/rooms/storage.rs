@@ -167,10 +167,6 @@ async fn delete(key: &str, stored: &Version) -> laravel::Result<bool> {
     Ok(changed == 1)
 }
 
-pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>) -> laravel::Result<T> {
-    change_from(key, None, apply).await
-}
-
 fn room_locks() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
     static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
     LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -257,22 +253,42 @@ mod tests {
         let foreign = format!("other-{}:party:room:TEST", str::random(24));
         let original = room("TEST");
         assert!(create(&own, &original).await?);
-        let raw: String = redis::default_connection()?
-            .command("HGET")
+        let fields: Vec<Option<String>> = redis::default_connection()?
+            .command("HMGET")
             .arg(&own)
+            .arg("rev")
+            .arg("gen")
             .arg("payload")
             .await?;
-        let _: String = redis::default_connection()?
-            .command("SET")
+        let (rev, generation, raw) = (
+            fields[0].clone().unwrap(),
+            fields[1].clone().unwrap(),
+            fields[2].clone().unwrap(),
+        );
+        let _: i64 = redis::default_connection()?
+            .command("HSET")
             .arg(&foreign)
+            .arg("rev")
+            .arg(&rev)
+            .arg("gen")
+            .arg(&generation)
+            .arg("payload")
             .arg(&raw)
-            .arg("EX")
-            .arg(60)
+            .await?;
+        let _: i64 = redis::default_connection()?
+            .command("PEXPIRE")
+            .arg(&foreign)
+            .arg(60_000)
             .await?;
         let stored = version(&own).await?.unwrap();
         assert!(delete(&own, &stored).await?);
         assert!(read(&own).await?.is_none());
-        assert_eq!(redis::get(&foreign).await?.as_deref(), Some(raw.as_str()));
+        let foreign_raw: String = redis::default_connection()?
+            .command("HGET")
+            .arg(&foreign)
+            .arg("payload")
+            .await?;
+        assert_eq!(foreign_raw, raw);
         let _: i64 = redis::default_connection()?.command("DEL").arg(&foreign).await?;
         Ok(())
     }
@@ -406,7 +422,7 @@ mod tests {
         for index in 0..32u32 {
             let key = key.clone();
             handles.push(laravel::task::spawn(async move {
-                change(&key, |room, _at| {
+                change_from(&key, None, |room, _at| {
                     room.set_locked(index.is_multiple_of(2));
                     Ok(Change::Save(()))
                 })

@@ -241,7 +241,7 @@ async fn input(
 
 async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
     let key = key(code)?;
-    let channels = storage::change(&key, |room, at| {
+    let channels = storage::change_from(&key, None, |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
         match role {

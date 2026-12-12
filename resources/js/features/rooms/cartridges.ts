@@ -1,6 +1,6 @@
-import { lazy } from 'react';
 import type { ComponentType } from 'react';
 import type { Locale } from '../games/contracts';
+import { createCartridgeRegistry } from '../games/cartridge-registry';
 import type { InputResult, Snapshot } from './client';
 
 export interface PartyProps {
@@ -11,8 +11,13 @@ export interface PartyProps {
 }
 
 const modules = import.meta.glob<{ default: ComponentType<PartyProps> }>('../../../../games/*/Party.tsx');
-const cartridges = new Map(Object.entries(modules).map(([path, load]) => [path.split('/').at(-2), lazy(load)]));
+
+const registry = createCartridgeRegistry(modules);
 
 export function findPartyCartridge(id: string) {
-    return cartridges.get(id);
+    return registry.find(id);
+}
+
+export function prefetchCartridge(id: string) {
+    return registry.prefetch(id);
 }

@@ -289,7 +289,7 @@ jobs:
                   node --test tools/release-preflight.test.mjs
                   node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
                   node tools/runtime-realtime-smoke.mjs
-                  node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs games/pulse-dash/motion.test.mjs
+                  node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs tools/cartridge-prefetch.test.mjs games/pulse-dash/motion.test.mjs
                   node tools/room-shared-smoke.mjs
                   node tools/browser-smoke.mjs
                   kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true

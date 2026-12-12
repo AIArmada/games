@@ -1,11 +1,17 @@
-import { lazy } from 'react';
 import type { ComponentType } from 'react';
 import type { GameProps } from './contracts';
+import { createCartridgeRegistry } from './cartridge-registry';
+import { warmWasmModule } from './loadWasm';
 
 const modules = import.meta.glob<{ default: ComponentType<GameProps> }>('../../../../games/*/Game.tsx');
+const wasmModules = import.meta.glob<{ wasmUrl: string }>('../../../../games/*/wasm.ts');
 
-const cartridges = new Map(Object.entries(modules).map(([path, load]) => [path.split('/').at(-2), lazy(load)]));
+const registry = createCartridgeRegistry(modules, { wasmModules, warmWasm: warmWasmModule });
 
 export function findCartridge(id: string) {
-    return cartridges.get(id);
+    return registry.find(id);
+}
+
+export function prefetchCartridge(id: string) {
+    return registry.prefetch(id);
 }

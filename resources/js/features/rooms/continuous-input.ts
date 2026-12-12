@@ -7,9 +7,10 @@ interface Options {
     cancel: (timer: number) => void;
     canSend: () => boolean;
     send: (value: number) => Promise<InputResult>;
+    onIntent?: (value: number) => void;
 }
 
-export function createContinuousInput({ neutral, now, schedule, cancel, canSend, send }: Options) {
+export function createContinuousInput({ neutral, now, schedule, cancel, canSend, send, onIntent }: Options) {
     let wanted = neutral;
     let owner: string | undefined;
     let lastSent = neutral;
@@ -25,8 +26,10 @@ export function createContinuousInput({ neutral, now, schedule, cancel, canSend,
     }
 
     function clearIntent() {
+        const held = wanted !== neutral || owner !== undefined;
         wanted = neutral;
         owner = undefined;
+        if (held) onIntent?.(neutral);
     }
 
     function wake() {
@@ -84,6 +87,7 @@ export function createContinuousInput({ neutral, now, schedule, cancel, canSend,
             if (!active || !canSend() || now() < blockedUntil) return;
             wanted = value;
             owner = source;
+            onIntent?.(value);
             wake();
         },
         release(source?: string) {
