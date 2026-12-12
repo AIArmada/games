@@ -373,7 +373,6 @@ const SCENE_CSS = `
 @keyframes sg-ring { 0% { opacity: .95; transform: scale(.65); } 100% { opacity: 0; transform: scale(1.4); } }
 @keyframes sg-cascadebar { from { width: 100%; } to { width: 0%; } }
 @keyframes sg-heartbeat { 0%,100% { transform: scale(1); } 12% { transform: scale(1.08); } 24% { transform: scale(1); } 36% { transform: scale(1.05); } }
-@keyframes sg-lantern { 0%,100% { filter: drop-shadow(0 0 3px rgba(251,191,36,.35)); } 50% { filter: drop-shadow(0 0 9px rgba(251,191,36,.8)); } }
 [data-sg-reduced="true"] *, [data-sg-reduced="true"] *::before, [data-sg-reduced="true"] *::after {
   animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
 }
@@ -439,23 +438,6 @@ function CandidatePad({
                 );
             })}
         </div>
-    );
-}
-
-function Lantern({ lit }: { lit: boolean }) {
-    return (
-        <svg
-            viewBox="0 0 24 34"
-            aria-hidden="true"
-            className={'h-5 w-4 sm:h-9 sm:w-6 ' + (lit ? 'sg-lantern-lit' : 'opacity-45')}
-        >
-            <line x1="12" y1="0" x2="12" y2="6" stroke="#d9b26a" strokeWidth="1.6" />
-            <rect x="7" y="6" width="10" height="3" rx="1" fill="#d9b26a" />
-            <ellipse cx="12" cy="18" rx="8" ry="10" fill={lit ? '#fbbf24' : '#475569'} />
-            <ellipse cx="12" cy="18" rx="4.5" ry="6.5" fill={lit ? '#fde68a' : '#64748b'} />
-            <rect x="8" y="28" width="8" height="2.5" rx="1" fill="#d9b26a" />
-            <line x1="12" y1="30.5" x2="12" y2="34" stroke="#d9b26a" strokeWidth="1.4" />
-        </svg>
     );
 }
 
@@ -1416,24 +1398,9 @@ export default function Game({ locale }: GameProps) {
                     data-testid="sudoku-stage"
                     className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:w-fit"
                 >
-                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-2 md:pb-12">
+                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-2">
                         <div
-                            className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-end justify-center gap-2 sm:gap-3"
-                            aria-label={copy.gardens}
-                        >
-                            {Array.from({ length: 9 }, (_, garden) => (
-                                <span
-                                    key={garden}
-                                    className={
-                                        completed[garden + 18] ? '[animation:sg-lantern_2.4s_ease-in-out_infinite]' : ''
-                                    }
-                                >
-                                    <Lantern lit={Boolean(completed[garden + 18])} />
-                                </span>
-                            ))}
-                        </div>
-                        <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:w-[min(1280px,max(300px,calc(100vw_-_28.5rem)))] md:max-w-[1280px]"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_15rem)))] md:max-w-[1280px]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
