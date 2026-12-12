@@ -1511,6 +1511,13 @@ export default function Game({ locale }: GameProps) {
                                             ...(completed[garden + 18] && !isSelected
                                                 ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.45)' }
                                                 : {}),
+                                            ...((isHighlighted || sameDigit) && !isSelected && cell?.value && !cell.conflict
+                                                ? {
+                                                      background: 'linear-gradient(180deg, #fbbf24, #f97316)',
+                                                      color: '#451a03',
+                                                      boxShadow: '0 0 12px rgba(249,115,22,.65)',
+                                                  }
+                                                : {}),
                                             ...(finished
                                                 ? {
                                                       animation: 'sg-bloom 1s ease-out both',
