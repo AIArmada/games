@@ -334,9 +334,7 @@ async fn stream_task(
                 if frame.starts_with(':') {
                     stats.keepalives.fetch_add(1, Ordering::Relaxed);
                 } else {
-                    let data = frame
-                        .strip_prefix("event: update\ndata: ")
-                        .ok_or("invalid SSE frame")?;
+                    let data = frame.strip_prefix("event: update\ndata: ").ok_or("invalid SSE frame")?;
                     let snapshot: Value = serde_json::from_str(data)?;
                     let revision = snapshot["revision"].as_u64().ok_or("missing SSE revision")?;
                     let clock = snapshot["server_now_ms"].as_i64().ok_or("missing SSE clock")?;
