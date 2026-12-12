@@ -6,7 +6,7 @@ const head = 'a'.repeat(40);
 const expected = ['cartridge-sudoku', 'portable-sudoku'];
 const complete = expected.map((job) => ({ filename: job + '.json', receipt: { job, head } }));
 
-test('receipt reconciliation rejects absent, duplicate, extra and stale work', () => {
+await test('receipt reconciliation rejects absent, duplicate, extra and stale work', () => {
     assert.doesNotThrow(() => verifyReceipts(expected, complete, head));
     assert.throws(() => verifyReceipts(expected, complete.slice(1), head), /Missing/);
     assert.throws(() => verifyReceipts(expected, [complete[0], complete[0]], head), /duplicate/);
@@ -15,7 +15,7 @@ test('receipt reconciliation rejects absent, duplicate, extra and stale work', (
     assert.doesNotThrow(() => verifyReceipts([], [], head));
 });
 
-test('expected matrices cannot succeed through skips, failures or cancellation', () => {
+await test('expected matrices cannot succeed through skips, failures or cancellation', () => {
     const needs = {
         impact: { result: 'success' },
         rust_native: { result: 'skipped' },

@@ -16,7 +16,11 @@ export function verifyReceipts(expected, receipts, head) {
         assert.equal(receipt.head, head, 'Completion receipt revision mismatch');
         return receipt.job;
     });
-    assert.deepEqual(actual.sort(), [...expected].sort(), 'Missing, duplicate or unexpected verification completion');
+    assert.deepEqual(
+        actual.sort((a, b) => a.localeCompare(b)),
+        [...expected].sort((a, b) => a.localeCompare(b)),
+        'Missing, duplicate or unexpected verification completion',
+    );
 }
 
 export function verifyJobResults(expected, needs) {

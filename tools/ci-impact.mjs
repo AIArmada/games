@@ -9,7 +9,7 @@ const roomSuites = ['room-contract', 'network', 'playlists', 'browser-party', 'r
 const fullSuites = [...roomSuites, 'browser-solo-local', 'offline'];
 
 function sorted(values) {
-    return [...new Set(values)].sort();
+    return [...new Set(values)].sort((a, b) => a.localeCompare(b));
 }
 
 function browser(game) {
@@ -20,7 +20,10 @@ function validPath(path) {
     return (
         typeof path === 'string' &&
         path.length > 0 &&
-        !/[\x00-\x1f\x7f\\]/.test(path) &&
+        ![...path].some((character) => {
+            const code = character.charCodeAt(0);
+            return code < 32 || code === 127 || character === '\\';
+        }) &&
         path.split('/').every((part) => part && part !== '.' && part !== '..')
     );
 }
@@ -68,8 +71,11 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
                     break;
                 }
                 selected.add(id);
-                catalog = true;
-            } else if (path.startsWith('src/features/accounts/') || ['tests/google_auth.rs', 'tests/users.rs'].includes(path)) {
+                catalog ||= path.endsWith('/game.json') || !old;
+            } else if (
+                path.startsWith('src/features/accounts/') ||
+                ['tests/google_auth.rs', 'tests/users.rs'].includes(path)
+            ) {
                 accounts = true;
             } else if (['tests/api.rs', 'tests/games.rs', 'tests/game_manifest.rs'].includes(path)) {
                 catalog = true;
@@ -91,13 +97,13 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
         if (accounts) nativeApps.push('accounts');
         if (catalog) nativeApps.push('catalog');
         if (rooms) nativeApps.push('rooms');
-        if (accounts) scopedBrowser.push({ name: 'application', game: '', suite: 'application', party: false });
+        if (accounts) scopedBrowser.push({ name: 'application-accounts', game: '', suite: 'application', party: false });
         for (const id of games) {
             const game = current.get(id);
             if (rooms && !browser(game)) continue;
             const party = Boolean(game.modes.party) && !rooms;
             scopedBrowser.push({
-                name: id,
+                name: 'game-' + id,
                 game: id,
                 suite: party ? 'all' : 'solo-local',
                 party,
@@ -115,12 +121,15 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
         games,
         wasm: games.filter((id) => browser(current.get(id))),
         portable: games.filter((id) => current.get(id).portable),
-        partyAssets: rooms && !full ? sorted([...current.values()].filter((game) => game.modes.party).map((game) => game.id)) : games,
+        partyAssets:
+            rooms && !full
+                ? sorted([...current.values()].filter((game) => game.modes.party).map((game) => game.id))
+                : games,
         nativeApps,
         nativeGames: full ? [] : games.filter((id) => !rooms || browser(current.get(id))),
         runtimeSuites: full ? fullSuites : rooms ? roomSuites : [],
         scopedBrowser,
-        partyContract: !full && !rooms && games.some((id) => current.get(id).modes.party),
+        partyContract: !full && !rooms && catalog && games.some((id) => current.get(id).modes.party),
     };
 }
 
@@ -225,7 +234,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (process.env.GITHUB_OUTPUT) {
         appendFileSync(
             process.env.GITHUB_OUTPUT,
-            Object.entries(workflowOutputs(plan)).map(([key, value]) => key + '=' + value + '\n').join(''),
+            Object.entries(workflowOutputs(plan))
+                .map(([key, value]) => key + '=' + value + '\n')
+                .join(''),
         );
     }
 }

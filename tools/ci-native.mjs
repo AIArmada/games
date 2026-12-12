@@ -31,7 +31,11 @@ export function verifyNativeExecution(inventory, output) {
     });
     assert.ok(expected.length, 'Native selection must discover at least one test');
     assert.equal(new Set(expected).size, expected.length, 'Duplicate native inventory names');
-    assert.deepEqual(actual.sort(), expected.sort(), 'Every selected native test must execute and pass exactly once');
+    assert.deepEqual(
+        actual.sort((a, b) => a.localeCompare(b)),
+        expected.sort((a, b) => a.localeCompare(b)),
+        'Every selected native test must execute and pass exactly once',
+    );
     const summaries = [...output.matchAll(/^test result: ok\. (\d+) passed; 0 failed; 0 ignored; 0 measured;/gm)];
     assert.equal(summaries.length, 1, 'Expected one successful libtest result without ignored tests');
     assert.equal(Number(summaries[0][1]), expected.length, 'Native result count differs from inventory');
@@ -127,7 +131,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
                 return stdout;
             })
             .join('\n');
-        verifyNativeCoverage(output, cartridges().map(({ manifest }) => manifest));
+        verifyNativeCoverage(
+            output,
+            cartridges().map(({ manifest }) => manifest),
+        );
     } else {
         throw new Error('Usage: ci-native.mjs feature|cartridge|fixture|dune-coverage');
     }

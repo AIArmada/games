@@ -36,7 +36,7 @@ const dash = { id: 'pulse-dash', modes: { party }, portable: false };
 const games = [sudoku, tap, dash];
 const impact = (paths, before = games, after = games) => classifyImpact({ paths, before, after });
 
-test('a cartridge change selects only its native, WASM, browser and portable work', () => {
+await test('a cartridge change selects only its native, WASM, browser and portable work', () => {
     const plan = impact(['games/sudoku/Game.tsx', 'games/sudoku/game.json']);
     assert.equal(plan.full, false);
     assert.deepEqual(plan.nativeGames, ['sudoku']);
@@ -44,11 +44,11 @@ test('a cartridge change selects only its native, WASM, browser and portable wor
     assert.deepEqual(plan.portable, ['sudoku']);
     assert.deepEqual(plan.nativeApps, ['catalog']);
     assert.deepEqual(plan.runtimeSuites, []);
-    assert.deepEqual(plan.scopedBrowser, [{ name: 'sudoku', game: 'sudoku', suite: 'solo-local', party: false }]);
+    assert.deepEqual(plan.scopedBrowser, [{ name: 'game-sudoku', game: 'sudoku', suite: 'solo-local', party: false }]);
 });
 
-test('party-only cartridges do not request WASM or portable tests', () => {
-    const plan = impact(['games/pulse-dash/party.rs']);
+await test('party-only cartridges do not request WASM or portable tests', () => {
+    const plan = impact(['games/pulse-dash/party.rs', 'games/pulse-dash/game.json']);
     assert.deepEqual(plan.nativeGames, ['pulse-dash']);
     assert.deepEqual(plan.wasm, []);
     assert.deepEqual(plan.portable, []);
@@ -56,25 +56,33 @@ test('party-only cartridges do not request WASM or portable tests', () => {
     assert.equal(plan.scopedBrowser[0].party, true);
 });
 
-test('accounts and rooms have independent application and consumer scopes', () => {
+await test('accounts and rooms have independent application and consumer scopes', () => {
     const accounts = impact(['src/features/accounts/mod.rs']);
     assert.deepEqual(accounts.nativeApps, ['accounts']);
     assert.deepEqual(accounts.nativeGames, []);
     assert.deepEqual(accounts.runtimeSuites, []);
     assert.equal(accounts.scopedBrowser[0].suite, 'application');
-    const rooms = impact(['src/features/rooms/storage.rs', 'games/fast-tap/rules.rs', 'games/pulse-dash/party.rs']);
+    const rooms = impact([
+        'src/features/rooms/storage.rs',
+        'games/fast-tap/rules.rs',
+        'games/fast-tap/game.json',
+        'games/pulse-dash/party.rs',
+    ]);
     assert.deepEqual(rooms.nativeApps, ['catalog', 'rooms']);
     assert.ok(rooms.runtimeSuites.includes('browser-party'));
     assert.ok(!rooms.runtimeSuites.includes('browser-solo-local'));
     assert.ok(!rooms.runtimeSuites.includes('offline'));
-    assert.deepEqual(rooms.scopedBrowser, [{ name: 'fast-tap', game: 'fast-tap', suite: 'solo-local', party: false }]);
+    assert.deepEqual(rooms.scopedBrowser, [{ name: 'game-fast-tap', game: 'fast-tap', suite: 'solo-local', party: false }]);
     assert.equal(rooms.partyContract, false);
     assert.deepEqual(rooms.partyAssets, ['fast-tap', 'pulse-dash']);
 });
 
-test('new cartridges and mixed changes are discovered; removed cartridges and changed contracts run full', () => {
+await test('new cartridges and mixed changes are discovered; removed cartridges and changed contracts run full', () => {
     const extra = { id: 'new-game', modes: { solo }, portable: true };
-    const plan = impact(['games/new-game/game.json', 'games/sudoku/rules.rs', 'tests/users.rs'], games, [...games, extra]);
+    const plan = impact(['games/new-game/game.json', 'games/sudoku/rules.rs', 'tests/users.rs'], games, [
+        ...games,
+        extra,
+    ]);
     assert.deepEqual(plan.nativeGames, ['new-game', 'sudoku']);
     assert.deepEqual(plan.portable, ['new-game', 'sudoku']);
     assert.deepEqual(plan.nativeApps, ['accounts', 'catalog']);
@@ -83,7 +91,7 @@ test('new cartridges and mixed changes are discovered; removed cartridges and ch
     assert.equal(impact(['games/fast-tap/game.json'], games, [sudoku, changed, dash]).full, true);
 });
 
-test('unknown paths and global contracts never silently skip tests', () => {
+await test('unknown paths and global contracts never silently skip tests', () => {
     for (const path of [
         'Cargo.lock',
         '.github/workflows/ci.yml',
@@ -106,14 +114,23 @@ test('unknown paths and global contracts never silently skip tests', () => {
     assert.equal(workflowOutputs(impact([])).runtime_required, 'false');
 });
 
-test('Git comparison selects both sides of renames, handles missing history and validates the checked out commit', () => {
+await test('Git comparison selects both sides of renames, handles missing history and validates the checked out commit', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'games-impact-'));
-    const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const git = (...args) =>
+        execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const writeGame = (id) => {
         const dir = join(cwd, 'games', id);
         mkdirSync(dir, { recursive: true });
         const translation = { title: id, description: id, category: 'puzzle' };
-        writeFileSync(join(dir, 'game.json'), JSON.stringify({ id, version: '1.0.0', modes: { solo }, translations: { en: translation, ms: translation } }));
+        writeFileSync(
+            join(dir, 'game.json'),
+            JSON.stringify({
+                id,
+                version: '1.0.0',
+                modes: { solo },
+                translations: { en: translation, ms: translation },
+            }),
+        );
         writeFileSync(join(dir, 'rules.rs'), 'rules');
     };
     try {
@@ -140,4 +157,19 @@ test('Git comparison selects both sides of renames, handles missing history and 
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }
+});
+
+await test('cartridge test-only changes stay isolated as the catalog grows', () => {
+    const catalog = Array.from({ length: 500 }, (_, index) => ({
+        id: 'game-' + index,
+        modes: { solo },
+        portable: false,
+    }));
+    const plan = impact(['games/game-499/rules.test.mjs'], catalog, catalog);
+    assert.equal(plan.full, false);
+    assert.deepEqual(plan.nativeGames, ['game-499']);
+    assert.deepEqual(plan.wasm, ['game-499']);
+    assert.deepEqual(plan.nativeApps, []);
+    assert.equal(plan.scopedBrowser.length, 1);
+    assert.equal(plan.runtimeSuites.length, 0);
 });

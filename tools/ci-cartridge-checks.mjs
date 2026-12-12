@@ -26,7 +26,7 @@ export function unitTests(directory, root = directory) {
             if (!entry.isFile() || !entry.name.endsWith('.test.mjs')) return [];
             return directory === root && journeys.has(entry.name) ? [] : [path];
         })
-        .sort();
+        .sort((a, b) => a.localeCompare(b));
 }
 
 function run(args) {
