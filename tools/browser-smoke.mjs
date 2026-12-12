@@ -104,9 +104,7 @@ try {
     for (const { manifest } of selected) {
         const heading = page.getByRole('heading', { name: manifest.translations.en.title, exact: true });
         await heading.waitFor();
-        const href = Object.keys(manifest.modes).some((mode) => mode !== 'party')
-            ? '/play/' + manifest.id
-            : '/party';
+        const href = Object.keys(manifest.modes).some((mode) => mode !== 'party') ? '/play/' + manifest.id : '/party';
         assert.equal(await heading.locator('xpath=ancestor::a').getAttribute('href'), href);
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
