@@ -1471,7 +1471,7 @@ export default function Game({ locale }: GameProps) {
                                         onFocus={() => select(index, false)}
                                         onPointerEnter={(event) => cellSwept(index, event)}
                                         className={
-                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-transform focus-visible:outline-3 focus-visible:outline-amber-300 ' +
+                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-none focus-visible:outline-3 focus-visible:outline-amber-300 ' +
                                             (cell?.given
                                                 ? 'border-stone-700 bg-linear-to-b from-stone-600 to-stone-800 text-amber-50 shadow-[inset_0_2px_0_rgba(255,255,255,.18),inset_0_-3px_0_rgba(0,0,0,.35)]'
                                                 : cell?.value
@@ -1820,7 +1820,7 @@ export default function Game({ locale }: GameProps) {
                                         onPointerCancel={padPointerClear}
                                         onClick={() => padClick(number)}
                                         className={
-                                            'grid min-h-10 touch-manipulation place-items-center rounded-xl border px-0.5 py-1 shadow-[0_3px_0_rgba(0,0,0,.4)] transition-transform active:translate-y-0.5 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-45 sm:min-h-14 sm:py-1.5 ' +
+                                            'grid min-h-10 touch-manipulation place-items-center rounded-xl border px-0.5 py-1 shadow-[0_3px_0_rgba(0,0,0,.4)] transition-none active:translate-y-0.5 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-45 sm:min-h-14 sm:py-1.5 ' +
                                             (visionDigit === number
                                                 ? 'border-cyan-300 bg-cyan-400/30 text-cyan-50'
                                                 : done
