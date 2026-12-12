@@ -5,6 +5,8 @@ on:
         branches: [main, master, 0.x]
     pull_request:
         types: [opened, synchronize, reopened, labeled, unlabeled]
+    schedule:
+        - cron: '0 18 * * 0'
     workflow_dispatch:
         inputs:
             room_load_profile:
@@ -21,12 +23,66 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+
+    impact:
+        name: CI impact
+        runs-on: ubuntu-24.04
+        outputs:
+            full: ${{ steps.plan.outputs.full }}
+            docs_only: ${{ steps.plan.outputs.docs_only }}
+            expected_rust: ${{ steps.plan.outputs.expected_rust }}
+            accounts: ${{ steps.plan.outputs.accounts }}
+            rooms: ${{ steps.plan.outputs.rooms }}
+            party_contract: ${{ steps.plan.outputs.party_contract }}
+            base_valid: ${{ steps.plan.outputs.base_valid }}
+            games: ${{ steps.plan.outputs.games }}
+            wasm: ${{ steps.plan.outputs.wasm }}
+            party_assets: ${{ steps.plan.outputs.party_assets }}
+            native_apps: ${{ steps.plan.outputs.native_apps }}
+            native_games: ${{ steps.plan.outputs.native_games }}
+            runtime_suites: ${{ steps.plan.outputs.runtime_suites }}
+            portable: ${{ steps.plan.outputs.portable }}
+            scoped_browser: ${{ steps.plan.outputs.scoped_browser }}
+            native_apps_required: ${{ steps.plan.outputs.native_apps_required }}
+            native_games_required: ${{ steps.plan.outputs.native_games_required }}
+            runtime_required: ${{ steps.plan.outputs.runtime_required }}
+            portable_required: ${{ steps.plan.outputs.portable_required }}
+            scoped_browser_required: ${{ steps.plan.outputs.scoped_browser_required }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: Test impact and execution contracts
+              run: node --test tools/ci-impact.test.mjs tools/ci-native.test.mjs tools/ci-receipts.test.mjs tools/ci-cartridge-checks.test.mjs
+            - name: Plan exact tested revision
+              id: plan
+              env:
+                  CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+                  CI_HEAD: ${{ github.sha }}
+                  CI_EVENT: ${{ github.event_name }}
+                  CI_FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'sustained-load') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+              run: |
+                  set -o pipefail
+                  mkdir -p target
+                  node tools/ci-impact.mjs | tee target/ci-impact.json
+            - name: Publish impact evidence
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-impact
+                  path: target/ci-impact.json
+                  if-no-files-found: error
+
     dune:
         name: Dune governance
+        needs: impact
+        if: always()
         runs-on: ubuntu-24.04
         services:
             postgres:
-                image: postgres:19.0-bookworm
+                image: ${{ needs.impact.outputs.full == 'true' && 'postgres:19.0-bookworm' || '' }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -38,7 +94,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: redis:8-alpine
+                image: ${{ needs.impact.outputs.full == 'true' && 'redis:8-alpine' || '' }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -53,23 +109,33 @@ jobs:
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
             REDIS_URL: redis://127.0.0.1:6379
         steps:
+            - name: Require impact plan
+              env:
+                  IMPACT_RESULT: ${{ needs.impact.result }}
+              run: test "$IMPACT_RESULT" = success
             - uses: actions/checkout@v7
+              if: needs.impact.outputs.docs_only != 'true'
               with:
                   fetch-depth: 0
             - uses: dtolnay/rust-toolchain@stable
+              if: needs.impact.outputs.docs_only != 'true'
               with:
                   components: rustfmt, clippy
             - name: Verify PostgreSQL 19 and Redis 8 service baseline
+              if: needs.impact.outputs.full == 'true'
               env:
                   CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
                   CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
               run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
             - uses: Swatinem/rust-cache@v2
+              if: needs.impact.outputs.docs_only != 'true'
               with:
                   cache-on-failure: true
             - name: Install pinned Dune Rust CLI
+              if: needs.impact.outputs.docs_only != 'true'
               run: cargo install --locked --git https://github.com/AIArmada/dune-rust --rev "$(cat .dune/revision)" aiarmada-dune
             - name: Verify installer and managed context
+              if: needs.impact.outputs.docs_only != 'true'
               run: |
                   cargo dune install --dry-run
                   cargo dune install
@@ -78,10 +144,12 @@ jobs:
                   git diff --exit-code -- AGENTS.md .agents/skills/dune-development .dune
                   test -z "$(git status --porcelain --untracked-files=all -- AGENTS.md .agents/skills/dune-development .dune)"
             - name: Verify production dependency isolation
+              if: needs.impact.outputs.docs_only != 'true'
               run: |
                   cargo tree --locked --edges normal,build > "$RUNNER_TEMP/dune-production-graph.txt"
                   if grep -Eq 'aiarmada-dune v' "$RUNNER_TEMP/dune-production-graph.txt"; then exit 1; fi
             - name: Record context-aware architecture diagnostics
+              if: needs.impact.outputs.docs_only != 'true'
               run: |
                   mkdir -p target/dune
                   status=0
@@ -90,9 +158,17 @@ jobs:
                   echo "Diagnostic exit status: $status"
                   test -s target/dune/diagnostics.json
             - name: Enforce canonical Dune CI
+              if: needs.impact.outputs.full == 'true'
               run: cargo dune ci
+            - name: Enforce scoped Dune architecture and native lint
+              if: needs.impact.outputs.full != 'true' && needs.impact.outputs.docs_only != 'true'
+              run: |
+                  cargo dune check
+                  cargo fmt --check
+                  find games -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+                  cargo clippy --locked --all-targets -- -D warnings
             - name: Compare native route and console contracts
-              if: github.event_name == 'pull_request'
+              if: github.event_name == 'pull_request' && (needs.impact.outputs.full == 'true' || needs.impact.outputs.accounts == 'true')
               env:
                   BASE_REVISION: ${{ github.event.pull_request.base.sha }}
               run: |
@@ -117,7 +193,7 @@ jobs:
                   cargo dune routes:compare target/dune/routes-before.json target/dune/routes-after.json --manifest-path Cargo.toml
                   cargo dune commands:compare target/dune/commands-before.txt target/dune/commands-after.txt --manifest-path Cargo.toml
             - name: Dune diagnostic evidence
-              if: always()
+              if: always() && needs.impact.outputs.docs_only != 'true'
               uses: actions/upload-artifact@v4
               with:
                   name: dune-diagnostics
@@ -126,6 +202,8 @@ jobs:
 
     rust_native:
         name: Rust / native
+        needs: impact
+        if: needs.impact.outputs.full == 'true'
         runs-on: ubuntu-24.04
         services:
             postgres:
@@ -221,14 +299,148 @@ jobs:
                   git hash-object "$docs_dir/upgrade.md"
                   git diff --exit-code -- Cargo.lock
                   printf 'Version-matched documentation: %s\n' "$docs_dir"
+            - name: Record completed verification
+              env:
+                  CI_RECEIPT: native-full
+              run: node tools/ci-receipts.mjs record "$CI_RECEIPT"
+            - name: Publish exact-revision completion
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-receipt-native-full
+                  path: target/ci-receipts/native-full.json
+                  if-no-files-found: error
 
-    rust_browser:
-        name: Rust / ${{ matrix.suite }}
+    rust_feature:
+        name: Rust / application ${{ matrix.feature }}
+        needs: impact
+        if: needs.impact.outputs.native_apps_required == 'true'
         runs-on: ubuntu-24.04
         strategy:
             fail-fast: false
             matrix:
-                suite: [room-contract, network, playlists, browser-solo-local, browser-party, recovery, offline]
+                feature: ${{ fromJSON(needs.impact.outputs.native_apps) }}
+        services:
+            postgres:
+                image: ${{ matrix.feature != 'rooms' && 'postgres:19.0-bookworm' || '' }}
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+            redis:
+                image: ${{ matrix.feature == 'rooms' && 'redis:8-alpine' || '' }}
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            REDIS_URL: redis://127.0.0.1:6379
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: scoped-native
+                  cache-on-failure: true
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: Verify required service versions
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ matrix.feature == 'rooms' && 'none' || job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ matrix.feature != 'rooms' && 'none' || job.services.redis.id }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+            - name: Pre-create PostgreSQL test slot databases
+              if: matrix.feature != 'rooms'
+              env:
+                  ADMIN_DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/postgres
+              run: bash tools/precreate-test-databases.sh laravel 32
+            - name: Test selected application feature
+              env:
+                  CI_FEATURE: ${{ matrix.feature }}
+                  CI_PARTY_CONTRACT: ${{ needs.impact.outputs.party_contract }}
+              run: |
+                  if [[ "$CI_FEATURE" == catalog && "$CI_PARTY_CONTRACT" == true ]]; then
+                      node tools/ci-native.mjs feature "$CI_FEATURE" --party-contract
+                  else
+                      node tools/ci-native.mjs feature "$CI_FEATURE"
+                  fi
+            - name: Record completed verification
+              env:
+                  CI_RECEIPT: feature-${{ matrix.feature }}
+              run: node tools/ci-receipts.mjs record "$CI_RECEIPT"
+            - name: Publish exact-revision completion
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-receipt-feature-${{ matrix.feature }}
+                  path: target/ci-receipts/feature-${{ matrix.feature }}.json
+                  if-no-files-found: error
+
+    rust_cartridge:
+        name: Rust / cartridge ${{ matrix.game }}
+        needs: impact
+        if: needs.impact.outputs.native_games_required == 'true'
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                game: ${{ fromJSON(needs.impact.outputs.native_games) }}
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: scoped-native
+                  cache-on-failure: true
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: Test selected cartridge native rules
+              env:
+                  CI_GAME: ${{ matrix.game }}
+                  CI_ROOMS: ${{ needs.impact.outputs.rooms }}
+              run: |
+                  if [[ "$CI_ROOMS" == true ]]; then
+                      node tools/ci-native.mjs cartridge "$CI_GAME" --browser-only
+                  else
+                      node tools/ci-native.mjs cartridge "$CI_GAME"
+                  fi
+            - name: Record completed verification
+              env:
+                  CI_RECEIPT: cartridge-${{ matrix.game }}
+              run: node tools/ci-receipts.mjs record "$CI_RECEIPT"
+            - name: Publish exact-revision completion
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-receipt-cartridge-${{ matrix.game }}
+                  path: target/ci-receipts/cartridge-${{ matrix.game }}.json
+                  if-no-files-found: error
+
+    rust_browser:
+        name: Rust / ${{ matrix.suite }}
+        needs: impact
+        if: needs.impact.outputs.runtime_required == 'true'
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                suite: ${{ fromJSON(needs.impact.outputs.runtime_suites) }}
         services:
             postgres:
                 image: postgres:19.0-bookworm
@@ -393,7 +605,7 @@ jobs:
                           node --test tools/release-preflight.test.mjs
                           node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
                           node tools/runtime-realtime-smoke.mjs
-                          node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs tools/cartridge-prefetch.test.mjs games/pulse-dash/motion.test.mjs
+                          node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs tools/cartridge-prefetch.test.mjs
                           node tools/room-shared-smoke.mjs contracts
                           ;;
                       network)
@@ -429,14 +641,167 @@ jobs:
                       ${{ runner.temp }}/games-reverb.log
                       ${{ runner.temp }}/games-release.log
                   if-no-files-found: ignore
+            - name: Record completed verification
+              env:
+                  CI_RECEIPT: runtime-${{ matrix.suite }}
+              run: node tools/ci-receipts.mjs record "$CI_RECEIPT"
+            - name: Publish exact-revision completion
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-receipt-runtime-${{ matrix.suite }}
+                  path: target/ci-receipts/runtime-${{ matrix.suite }}.json
+                  if-no-files-found: error
 
-    rust_portable:
-        name: Rust / portable ${{ matrix.game }}
+    rust_scoped_browser:
+        name: Rust / browser ${{ matrix.target.name }}
+        needs: impact
+        if: needs.impact.outputs.scoped_browser_required == 'true'
         runs-on: ubuntu-24.04
         strategy:
             fail-fast: false
             matrix:
-                game: [skyline-sprint, sudoku]
+                target: ${{ fromJSON(needs.impact.outputs.scoped_browser) }}
+        services:
+            postgres:
+                image: postgres:19.0-bookworm
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+            redis:
+                image: ${{ matrix.target.party && 'redis:8-alpine' || '' }}
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: rust-browser
+                  cache-on-failure: true
+            - name: Verify required service versions
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ matrix.target.party && job.services.redis.id || 'none' }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+            - name: Install browser verification dependencies
+              run: |
+                  npm ci
+                  npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
+                  "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+            - name: Build clean hosted runtime
+              run: |
+                  npm run build
+                  cargo build --locked
+            - name: Qualify selected hosted browser journey
+              env:
+                  CI_GAME: ${{ matrix.target.game }}
+                  CI_PARTY: ${{ matrix.target.party }}
+                  BROWSER_TEST_SUITE: ${{ matrix.target.suite }}
+                  APP_ENV: local
+                  APP_URL: http://127.0.0.1:8000
+                  DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+                  SESSION_DRIVER: memory
+                  CACHE_STORE: ${{ matrix.target.party && 'redis' || 'memory' }}
+                  REDIS_URL: redis://127.0.0.1:6379
+                  BROADCAST_CONNECTION: ${{ matrix.target.party && 'reverb' || 'discard' }}
+                  REVERB_APP_ID: ci-party
+                  REVERB_APP_KEY: ci-party-key
+                  REVERB_HOST: 127.0.0.1
+                  REVERB_PORT: 8080
+                  REVERB_SCHEME: http
+                  REVERB_SERVER_HOST: 127.0.0.1
+                  REVERB_APP_ALLOWED_ORIGINS: 127.0.0.1
+                  REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: none
+                  BROWSER_REVERB_APP_KEY: ci-party-key
+                  BROWSER_REVERB_HOST: 127.0.0.1
+                  BROWSER_REVERB_PORT: 8080
+                  BROWSER_REVERB_SCHEME: http
+                  QUEUE_CONNECTION: sync
+                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+              run: |
+                  export REVERB_APP_SECRET="$(openssl rand -hex 32)"
+                  echo "::add-mask::$REVERB_APP_SECRET"
+                  cp .env.example .env
+                  target/debug/games key:generate
+                  target/debug/games migrate --force
+                  if [[ "$CI_PARTY" == true ]]; then
+                      target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
+                      reverb=$!
+                  fi
+                  target/debug/games > "$RUNNER_TEMP/games-server.log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server" ${reverb:-} 2>/dev/null || true' EXIT
+                  if [[ "$CI_PARTY" == true ]]; then
+                      for attempt in $(seq 1 30); do
+                          if curl --silent --output /dev/null http://127.0.0.1:8080; then break; fi
+                          if ! kill -0 "$reverb" 2>/dev/null; then cat "$RUNNER_TEMP/games-reverb.log"; exit 1; fi
+                          sleep 1
+                      done
+                      curl --silent --output /dev/null http://127.0.0.1:8080
+                  fi
+                  for attempt in $(seq 1 60); do
+                      if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
+                      if ! kill -0 "$server" 2>/dev/null; then break; fi
+                      sleep 2
+                  done
+                  curl --fail --silent "$APP_URL/up" >/dev/null
+                  if [[ -n "$CI_GAME" ]]; then
+                      node tools/browser-smoke.mjs "$CI_GAME"
+                  else
+                      node tools/browser-smoke.mjs
+                  fi
+            - name: Scoped browser evidence
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: scoped-browser-${{ matrix.target.name }}
+                  path: |
+                      browser-artifacts/
+                      ${{ runner.temp }}/games-server.log
+                      ${{ runner.temp }}/games-reverb.log
+                  if-no-files-found: ignore
+            - name: Record completed verification
+              env:
+                  CI_RECEIPT: browser-${{ matrix.target.name }}
+              run: node tools/ci-receipts.mjs record "$CI_RECEIPT"
+            - name: Publish exact-revision completion
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-receipt-browser-${{ matrix.target.name }}
+                  path: target/ci-receipts/browser-${{ matrix.target.name }}.json
+                  if-no-files-found: error
+
+    rust_portable:
+        name: Rust / portable ${{ matrix.game }}
+        needs: impact
+        if: needs.impact.outputs.portable_required == 'true'
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                game: ${{ fromJSON(needs.impact.outputs.portable) }}
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-node@v7
@@ -471,97 +836,130 @@ jobs:
                   name: portable-failure-${{ matrix.game }}
                   path: trial-artifacts/
                   if-no-files-found: ignore
+            - name: Record completed verification
+              env:
+                  CI_RECEIPT: portable-${{ matrix.game }}
+              run: node tools/ci-receipts.mjs record "$CI_RECEIPT"
+            - name: Publish exact-revision completion
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ci-receipt-portable-${{ matrix.game }}
+                  path: target/ci-receipts/portable-${{ matrix.game }}.json
+                  if-no-files-found: error
 
     rust:
         name: Rust
         if: always()
-        needs: [rust_native, rust_browser, rust_portable]
+        needs: [impact, rust_native, rust_browser, rust_portable, rust_feature, rust_cartridge, rust_scoped_browser]
         runs-on: ubuntu-24.04
         steps:
-            - name: Require every Rust verification shard
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: Require impact plan
               env:
-                  NATIVE_RESULT: ${{ needs.rust_native.result }}
-                  BROWSER_RESULT: ${{ needs.rust_browser.result }}
-                  PORTABLE_RESULT: ${{ needs.rust_portable.result }}
-              run: |
-                  test "$NATIVE_RESULT" = success
-                  test "$BROWSER_RESULT" = success
-                  test "$PORTABLE_RESULT" = success
+                  IMPACT_RESULT: ${{ needs.impact.result }}
+              run: test "$IMPACT_RESULT" = success
+            - uses: actions/download-artifact@v4
+              if: needs.impact.outputs.expected_rust != '[]'
+              with:
+                  pattern: ci-receipt-*
+                  path: target/ci-receipts
+                  merge-multiple: true
+            - name: Require every planned Rust verification shard
+              env:
+                  CI_EXPECTED: ${{ needs.impact.outputs.expected_rust }}
+                  CI_NEEDS: ${{ toJSON(needs) }}
+              run: node tools/ci-receipts.mjs reconcile
 
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
-        outputs:
-            release_qualification: ${{ steps.release-scope.outputs.required }}
+        needs: impact
+        if: always()
         steps:
+            - name: Require impact plan
+              env:
+                  IMPACT_RESULT: ${{ needs.impact.result }}
+              run: test "$IMPACT_RESULT" = success
             - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
-
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
                   cache: npm
-
-            - name: Detect release-toolchain changes
-              if: github.event_name == 'pull_request'
-              id: release-scope
-              env:
-                  BASE_REVISION: ${{ github.event.pull_request.base.sha }}
-              run: |
-                  changed="$(git diff --name-only "$BASE_REVISION" HEAD)"
-                  if grep -Eq '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|\.cargo/|build\.rs|package(-lock)?\.json|vite\.config\.ts|tools/(release-|wasm-|build-games|build-offline|offline-worker)|resources/views/|public/)' <<< "$changed"; then
-                      echo 'required=true' >> "$GITHUB_OUTPUT"
-                  else
-                      echo 'required=false' >> "$GITHUB_OUTPUT"
-                  fi
 
             - name: Verify cartridge version progression
               env:
                   BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before }}
               run: |
                   node --test tools/check-cartridge-versions.test.mjs
-                  if [[ -n "$BASE_REVISION" && ! "$BASE_REVISION" =~ ^0+$ ]]; then
+                  if [[ "${{ needs.impact.outputs.base_valid }}" == true ]]; then
                       npm run games:versions -- "$BASE_REVISION" HEAD
+                  elif [[ "${{ github.event_name }}" == pull_request || ( -n "$BASE_REVISION" && ! "$BASE_REVISION" =~ ^0+$ ) ]]; then
+                      echo 'Cannot verify cartridge version progression without the exact base' >&2
+                      exit 1
                   fi
 
             - name: Install dependencies
+              if: needs.impact.outputs.docs_only != 'true'
               run: npm ci
 
             - uses: dtolnay/rust-toolchain@stable
+              if: needs.impact.outputs.docs_only != 'true'
               with:
                   targets: wasm32-unknown-unknown
 
             - name: Verify agent documentation entrypoints and commands
-              run: |
-                  npm run docs:check
-                  node --test tools/service-versions.test.mjs
+              run: npm run docs:check
+
+            - name: Verify service version guards
+              if: needs.impact.outputs.full == 'true'
+              run: node --test tools/service-versions.test.mjs
 
             - name: Verify cartridge import ownership
+              if: needs.impact.outputs.docs_only != 'true'
               run: npm run games:boundaries
 
             - name: Verify offline cache isolation and integrity
+              if: needs.impact.outputs.full == 'true'
               run: node --test tools/offline-worker.test.mjs
 
             - name: Verify release package boundaries
+              if: needs.impact.outputs.full == 'true'
               run: node --test tools/release-package.test.mjs tools/portable-output.test.mjs
 
             - name: Verify cartridge factory
+              if: needs.impact.outputs.full == 'true'
               run: npm run games:factory:test
 
             - name: Verify development server cartridge reload
+              if: needs.impact.outputs.full == 'true'
               timeout-minutes: 2
               run: node --test tools/dev-watch.test.mjs
 
-            - name: Build and test game WASM
-              run: |
-                  node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs
-                  npm run games:test
+            - name: Verify WASM build tooling
+              if: needs.impact.outputs.full == 'true'
+              run: node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs
+            - name: Test selected game WASM
+              if: needs.impact.outputs.wasm != '[]'
+              env:
+                  CI_GAMES: ${{ needs.impact.outputs.wasm }}
+              run: node tools/ci-cartridge-checks.mjs wasm
+            - name: Test selected cartridge-owned units
+              if: needs.impact.outputs.games != '[]'
+              env:
+                  CI_GAMES: ${{ needs.impact.outputs.games }}
+              run: node tools/ci-cartridge-checks.mjs units
 
             - name: Typecheck
+              if: needs.impact.outputs.docs_only != 'true'
               run: npm run types:check
 
             - name: Lint and format
+              if: needs.impact.outputs.docs_only != 'true'
               id: frontend-check
               run: npm run check
 
@@ -572,12 +970,21 @@ jobs:
                   git diff --
 
             - name: Build assets
+              if: needs.impact.outputs.docs_only != 'true'
               run: npm run build
 
+            - name: Verify selected server-only asset boundaries
+              if: needs.impact.outputs.party_assets != '[]'
+              env:
+                  CI_GAMES: ${{ needs.impact.outputs.party_assets }}
+              run: node tools/ci-cartridge-checks.mjs party-assets
+
             - name: Verify production cartridge asset budgets
+              if: needs.impact.outputs.docs_only != 'true'
               run: npm run games:budget
 
             - name: Cartridge asset budget evidence
+              if: needs.impact.outputs.docs_only != 'true'
               uses: actions/upload-artifact@v4
               with:
                   name: cartridge-asset-budget
@@ -586,8 +993,8 @@ jobs:
 
     release:
         name: Release artifact
-        if: github.event_name != 'pull_request' || needs.frontend.outputs.release_qualification == 'true' || contains(github.event.pull_request.labels.*.name, 'sustained-load')
-        needs: [dune, rust, frontend]
+        if: needs.impact.outputs.full == 'true'
+        needs: [impact, dune, rust, frontend]
         runs-on: ubuntu-24.04
         services:
             postgres:
