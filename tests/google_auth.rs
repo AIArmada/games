@@ -87,7 +87,7 @@ async fn google_rejects_unverified_identity_and_email_collision(app: Application
 }
 
 #[laravel::test]
-async fn google_denial_and_forged_callback_leave_guest_play_available(app: Application) {
+async fn google_denial_and_forged_callback_preserve_guest_play(app: Application) {
     let social = social::fake().denied(Provider::GOOGLE);
     app.get("/auth/google/callback")
         .await

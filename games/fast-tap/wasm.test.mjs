@@ -29,4 +29,5 @@ assert.equal(second.score(), 1);
 second.reset();
 assert.equal(score(), 2);
 assert.equal(second.score(), 0);
+assert.equal(second.duration_ms(), duration_ms());
 console.log('Fast Tap WASM contract passed (' + bytes.length + ' bytes)');
