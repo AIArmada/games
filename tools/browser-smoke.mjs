@@ -27,10 +27,11 @@ if (!local) {
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
 const selected = cartridges(process.argv[2]);
 const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
-assert.ok(['all', 'solo-local', 'party'].includes(suite), 'Unknown browser test suite: ' + suite);
+assert.ok(['all', 'solo-local', 'party', 'application'].includes(suite), 'Unknown browser test suite: ' + suite);
 assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
-const browserModes = suite !== 'party';
-const partyModes = suite !== 'solo-local';
+const browserModes = suite === 'all' || suite === 'solo-local';
+const partyModes = suite === 'all' || suite === 'party';
+assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot select a cartridge');
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch({
@@ -56,10 +57,12 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
-    verifyHeldInput();
-    verifyGamepads();
-    verifyPlaylistSelection();
-    await verifyLifecycleProbe(browser);
+    if (!process.argv[2] && browserModes) {
+        verifyHeldInput();
+        verifyGamepads();
+        await verifyLifecycleProbe(browser);
+    }
+    if (!process.argv[2] && partyModes) verifyPlaylistSelection();
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
     assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
@@ -99,7 +102,10 @@ try {
     await page.getByRole('link', { name: 'Continue as a guest', exact: true }).click();
     await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     for (const { manifest } of selected) {
-        await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
+        const heading = page.getByRole('heading', { name: manifest.translations.en.title, exact: true });
+        await heading.waitFor();
+        const href = Object.keys(manifest.modes).some((mode) => mode !== 'party') ? '/play/' + manifest.id : '/party';
+        assert.equal(await heading.locator('xpath=ancestor::a').getAttribute('href'), href);
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
 
@@ -154,6 +160,8 @@ try {
     if (browserModes && !process.argv[2]) {
         await verifyCartridgeRecovery(browser, base);
         await verifyDeviceCapabilities(chromium, browser, base);
+    }
+    if ((browserModes && !process.argv[2]) || suite === 'application') {
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
