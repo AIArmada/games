@@ -104,6 +104,7 @@ export async function playPuzzle(page, output, prefix) {
     await page.getByRole('button', { name: 'Check', exact: true }).click();
     assert.equal(await cell(page, blank).getAttribute('data-incorrect'), 'true');
     if (peer >= 0) assert.equal(await cell(page, blank).getAttribute('data-conflict'), 'true');
+    if (peer >= 0) assert.equal(await cell(page, peer).getAttribute('data-highlighted'), 'true');
     await page.getByText('Check the highlighted tiles.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Erase', exact: true }).click();
     assert.equal(await cell(page, blank).getAttribute('data-value'), '0');
@@ -159,6 +160,13 @@ export async function playPuzzle(page, output, prefix) {
     await cell(page, target.blank).click();
     await page.keyboard.press(String(solution[target.blank]));
     assert.equal(await cell(page, target.blank).getAttribute('data-value'), String(solution[target.blank]));
+    const sameGiven = board.findIndex((value) => value === solution[target.blank]);
+    assert.ok(sameGiven >= 0, 'a given tile holds the keyboard-placed digit');
+    assert.equal(
+        await cell(page, sameGiven).getAttribute('data-highlighted'),
+        'true',
+        'entering a digit highlights every tile with that digit',
+    );
     assert.equal(
         await cell(page, target.peer).getAttribute('data-notes'),
         '0',

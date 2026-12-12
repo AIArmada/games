@@ -494,6 +494,7 @@ export default function Game({ locale }: GameProps) {
     const [cascadeSeq, setCascadeSeq] = useState(0);
     const [prunedCells, setPrunedCells] = useState<number[]>([]);
     const [visionDigit, setVisionDigit] = useState<number | null>(null);
+    const [highlightDigit, setHighlightDigit] = useState<number | null>(null);
     const [puzzleTechniques, setPuzzleTechniques] = useState<TechniqueCounts>({});
     const [sanctuary, setSanctuary] = useState<Sanctuary>(() => defaultSanctuary());
 
@@ -805,6 +806,7 @@ export default function Game({ locale }: GameProps) {
         window.clearTimeout(celebrationTimer.current);
         setPrunedCells([]);
         setVisionDigit(null);
+        setHighlightDigit(null);
         setPuzzleTechniques({});
         const next = read(current.rules);
         setBoard(next);
@@ -1016,9 +1018,11 @@ export default function Game({ locale }: GameProps) {
     function cellActivated(index: number) {
         if (visionDigit && !notesMode) {
             tryVisionPlace(index);
+            setHighlightDigit(visionDigit);
             return;
         }
         select(index);
+        setHighlightDigit(board?.cells[index]?.value || null);
     }
 
     function cellSwept(index: number, event: PointerEvent<HTMLButtonElement>) {
@@ -1143,6 +1147,7 @@ export default function Game({ locale }: GameProps) {
             return;
         }
         enter(digit);
+        setHighlightDigit(digit);
     }
 
     function keyboard(event: KeyboardEvent<HTMLElement>) {
@@ -1165,6 +1170,7 @@ export default function Game({ locale }: GameProps) {
         } else if (/^[1-9]$/.test(key)) {
             event.preventDefault();
             enter(Number(key));
+            setHighlightDigit(Number(key));
         } else if (key === 'Backspace' || key === 'Delete' || key === '0') {
             event.preventDefault();
             erase();
@@ -1421,6 +1427,7 @@ export default function Game({ locale }: GameProps) {
                                     selected >= 0 &&
                                     Boolean(cell?.value) &&
                                     board?.cells[selected]?.value === cell?.value;
+                                const isHighlighted = highlightDigit !== null && cell?.value === highlightDigit;
                                 const invalid = Boolean(checked && cell?.incorrect);
                                 const isIgnited = Boolean(board && ignited[index] && !finished);
                                 const inVision = visionHomes.has(index);
@@ -1455,6 +1462,7 @@ export default function Game({ locale }: GameProps) {
                                         data-incorrect={invalid}
                                         data-selected={isSelected}
                                         data-ignited={isIgnited}
+                                        data-highlighted={isHighlighted}
                                         aria-label={label}
                                         aria-pressed={isSelected}
                                         tabIndex={isSelected ? 0 : -1}
@@ -1472,7 +1480,7 @@ export default function Game({ locale }: GameProps) {
                                                       : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),0_4px_10px_rgba(0,0,0,.35)]'
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
                                             (isPeer && !cell?.given ? ' brightness-125' : '') +
-                                            (sameDigit && !isSelected ? ' ring-2 ring-amber-200/80' : '') +
+                                            ((sameDigit || isHighlighted) && !isSelected ? ' ring-2 ring-amber-200/80' : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
                                             (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
                                             (inVision ? ' ring-2 ring-cyan-300' : '') +
@@ -1808,7 +1816,8 @@ export default function Game({ locale }: GameProps) {
                                                 ? 'border-cyan-300 bg-cyan-400/30 text-cyan-50'
                                                 : done
                                                   ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100'
-                                                  : 'border-amber-200/40 bg-linear-to-b from-amber-200/90 to-amber-500/90 text-teal-950 hover:-translate-y-0.5')
+                                                  : 'border-amber-200/40 bg-linear-to-b from-amber-200/90 to-amber-500/90 text-teal-950 hover:-translate-y-0.5') +
+                                            (highlightDigit === number && visionDigit !== number ? ' ring-2 ring-amber-300' : '')
                                         }
                                     >
                                         <span className="text-lg font-black sm:text-2xl">{number}</span>
