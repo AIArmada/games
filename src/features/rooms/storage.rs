@@ -1,5 +1,7 @@
 use laravel::config::Section;
 use laravel::redis;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use super::{MAX_ROOM_AGE, now_ms, state::Room};
@@ -22,31 +24,38 @@ if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
 if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[3]) then return -1 end
 redis.call('ZADD', KEYS[2], now + tonumber(ARGV[2]), KEYS[1])
 redis.call('PEXPIRE', KEYS[2], ARGV[4])
-local created = redis.pcall('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2])
+local created = redis.pcall('HSETNX', KEYS[1], 'payload', ARGV[1])
 if type(created) == 'table' and created.err then
     redis.call('ZREM', KEYS[2], KEYS[1])
     return created
 end
-if not created then
+if created == 0 then
     redis.call('ZREM', KEYS[2], KEYS[1])
     return 0
 end
+redis.call('HSET', KEYS[1], 'rev', '0', 'gen', ARGV[5])
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1
 "#;
 const REPLACE: &str = r#"
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-if redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL') then return 1 end
-return 0
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
+redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[3])
+return 1
 "#;
 const DELETE: &str = r#"
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
 redis.call('ZREM', KEYS[2], KEYS[1])
 return redis.call('DEL', KEYS[1])
 "#;
 
-struct Version {
-    raw: String,
-    room: Room,
+pub(super) struct Version {
+    rev: u64,
+    generation: String,
+    pub(super) room: Room,
 }
 
 pub enum Change<T> {
@@ -74,16 +83,35 @@ pub fn key(code: &str) -> laravel::Result<String> {
     Ok(format!("{}:party:room:{code}", namespace()))
 }
 
-async fn version(key: &str) -> laravel::Result<Option<Version>> {
-    let Some(raw) = redis::get(key).await? else {
+pub(super) async fn version(key: &str) -> laravel::Result<Option<Version>> {
+    let mut fields: Vec<Option<String>> = redis::default_connection()?
+        .command("HMGET")
+        .arg(key)
+        .arg("rev")
+        .arg("gen")
+        .arg("payload")
+        .await?;
+    if fields.len() != 3 {
+        return Err(laravel::abort(503));
+    }
+    if fields.iter().all(Option::is_none) {
         return Ok(None);
+    }
+    let (Some(payload), Some(generation), Some(rev)) =
+        (fields.pop().flatten(), fields.pop().flatten(), fields.pop().flatten())
+    else {
+        return Err(laravel::abort(503));
     };
-    let room: Room = serde_json::from_str(&raw)?;
+    let rev: u64 = rev.parse().map_err(|_| laravel::abort(503))?;
+    let room: Room = serde_json::from_str(&payload)?;
+    if generation != room.instance() {
+        return Err(laravel::abort(503));
+    }
     if room.expires_at * 1_000 <= now_ms() {
         return Ok(None);
     }
 
-    Ok(Some(Version { raw, room }))
+    Ok(Some(Version { rev, generation, room }))
 }
 
 pub async fn read(key: &str) -> laravel::Result<Option<Room>> {
@@ -108,6 +136,7 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
         .arg(remaining)
         .arg(max_active)
         .arg(MAX_ROOM_AGE * 1_000 + 1_000)
+        .arg(room.instance())
         .await?;
     match result {
         1 => Ok(true),
@@ -120,7 +149,8 @@ async fn replace(key: &str, stored: &Version) -> laravel::Result<bool> {
     let changed: i64 = redis::default_connection()?
         .eval(REPLACE)
         .key(key)
-        .arg(&stored.raw)
+        .arg(stored.rev)
+        .arg(&stored.generation)
         .arg(serde_json::to_string(&stored.room)?)
         .await?;
     Ok(changed == 1)
@@ -131,15 +161,93 @@ async fn delete(key: &str, stored: &Version) -> laravel::Result<bool> {
         .eval(DELETE)
         .key(key)
         .key(capacity_key())
-        .arg(&stored.raw)
+        .arg(stored.rev)
+        .arg(&stored.generation)
         .await?;
     Ok(changed == 1)
 }
 
-pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>) -> laravel::Result<T> {
+fn room_locks() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn room_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut locks = room_locks().lock().unwrap_or_else(|error| error.into_inner());
+    locks
+        .entry(key.to_owned())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+fn prune_room_lock(key: &str) {
+    let mut locks = room_locks().lock().unwrap_or_else(|error| error.into_inner());
+    if locks.get(key).is_some_and(|lock| Arc::strong_count(lock) == 1) {
+        locks.remove(key);
+    }
+}
+
+struct RoomLease {
+    key: String,
+    lock: Option<Arc<tokio::sync::Mutex<()>>>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl RoomLease {
+    async fn acquire(key: &str) -> Self {
+        let mut lease = Self {
+            key: key.to_owned(),
+            lock: Some(room_lock(key)),
+            guard: None,
+        };
+        lease.guard = Some(lease.lock.as_ref().unwrap().clone().lock_owned().await);
+        lease
+    }
+}
+
+impl Drop for RoomLease {
+    fn drop(&mut self) {
+        drop(self.guard.take());
+        drop(self.lock.take());
+        prune_room_lock(&self.key);
+    }
+}
+
+pub(super) struct Mutation {
+    lease: RoomLease,
+    pub(super) stored: Version,
+}
+
+pub(super) async fn begin(key: &str) -> laravel::Result<Mutation> {
+    let lease = RoomLease::acquire(key).await;
+    let stored = version(key).await?.ok_or_else(|| laravel::abort(404))?;
+    Ok(Mutation { lease, stored })
+}
+
+pub(super) async fn change_from<T>(
+    key: &str,
+    mut base: Option<Mutation>,
+    apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>,
+) -> laravel::Result<T> {
     for attempt in 0..MAX_RETRIES {
-        let mut stored = version(key).await?.ok_or_else(|| laravel::abort(404))?;
-        let result = apply(&mut stored.room, now_ms())?;
+        let Mutation { lease, mut stored } = match base.take() {
+            Some(mutation) => mutation,
+            None => begin(key).await?,
+        };
+        let result = match apply(&mut stored.room, now_ms()) {
+            Ok(result) => result,
+            Err(error) => {
+                let unchanged = version(key)
+                    .await?
+                    .is_some_and(|current| current.rev == stored.rev && current.generation == stored.generation);
+                if unchanged {
+                    return Err(error);
+                }
+                drop(lease);
+                tokio::time::sleep(Duration::from_millis(1 + attempt.min(8))).await;
+                continue;
+            }
+        };
         if stored.room.expires_at * 1_000 <= now_ms() {
             return Err(laravel::abort(404));
         }
@@ -147,6 +255,7 @@ pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Res
             Change::Save(result) => (replace(key, &stored).await?, result),
             Change::Delete(result) => (delete(key, &stored).await?, result),
         };
+        drop(lease);
         if committed {
             return Ok(result);
         }
@@ -173,27 +282,53 @@ mod tests {
     }
 
     fn tiny_capacity() -> laravel::Application {
-        crate::testing::configure().with_env("ROOM_MAX_ACTIVE", "1").create()
+        crate::testing::configure_without_database()
+            .with_env("ROOM_MAX_ACTIVE", "1")
+            .create()
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn independent_redis_namespace_cannot_read_or_mutate_another_room() -> laravel::Result<()> {
         let own = key("TEST")?;
         let foreign = format!("other-{}:party:room:TEST", str::random(24));
         let original = room("TEST");
         assert!(create(&own, &original).await?);
-        let raw: String = redis::get(&own).await?.unwrap();
-        let _: String = redis::default_connection()?
-            .command("SET")
+        let fields: Vec<Option<String>> = redis::default_connection()?
+            .command("HMGET")
+            .arg(&own)
+            .arg("rev")
+            .arg("gen")
+            .arg("payload")
+            .await?;
+        let (rev, generation, raw) = (
+            fields[0].clone().unwrap(),
+            fields[1].clone().unwrap(),
+            fields[2].clone().unwrap(),
+        );
+        let _: i64 = redis::default_connection()?
+            .command("HSET")
             .arg(&foreign)
+            .arg("rev")
+            .arg(&rev)
+            .arg("gen")
+            .arg(&generation)
+            .arg("payload")
             .arg(&raw)
-            .arg("EX")
-            .arg(60)
+            .await?;
+        let _: i64 = redis::default_connection()?
+            .command("PEXPIRE")
+            .arg(&foreign)
+            .arg(60_000)
             .await?;
         let stored = version(&own).await?.unwrap();
         assert!(delete(&own, &stored).await?);
         assert!(read(&own).await?.is_none());
-        assert_eq!(redis::get(&foreign).await?.as_deref(), Some(raw.as_str()));
+        let foreign_raw: String = redis::default_connection()?
+            .command("HGET")
+            .arg(&foreign)
+            .arg("payload")
+            .await?;
+        assert_eq!(foreign_raw, raw);
         let _: i64 = redis::default_connection()?.command("DEL").arg(&foreign).await?;
         Ok(())
     }
@@ -205,12 +340,12 @@ mod tests {
             "TEST".into(),
             str::uuid7().to_string(),
             &str::random(48),
-            now_ms() / 1_000 + 2,
+            now_ms() / 1_000 + 1,
         );
         assert!(create(&first, &short).await?);
         let second = key("NEXT")?;
         assert!(create(&second, &room("NEXT")).await.is_err());
-        tokio::time::sleep(Duration::from_millis(2_100)).await;
+        tokio::time::sleep(Duration::from_millis(1_250)).await;
         assert!(read(&first).await?.is_none());
         assert!(create(&second, &room("NEXT")).await?);
         let count: i64 = redis::default_connection()?
@@ -228,7 +363,7 @@ mod tests {
         Ok(())
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn maintenance_pause_blocks_creation_without_blocking_existing_rooms() -> laravel::Result<()> {
         let first = key("TEST")?;
         let second = key("NEXT")?;
@@ -260,12 +395,13 @@ mod tests {
         Ok(())
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn stale_writes_and_deletions_cannot_overwrite_newer_or_reused_rooms() -> laravel::Result<()> {
         let key = key("TEST")?;
         let initial = room("TEST");
         assert!(create(&key, &initial).await?);
         assert!(!create(&key, &room("TEST")).await?);
+        let original = version(&key).await?.unwrap();
         let mut stale = version(&key).await?.unwrap();
         let mut current = version(&key).await?.unwrap();
         let ttl_before: i64 = redis::default_connection()?.command("PTTL").arg(&key).await?;
@@ -283,6 +419,10 @@ mod tests {
 
         let replacement = room("TEST");
         assert!(create(&key, &replacement).await?);
+        // Both rooms start at storage revision 0; the generation guard rejects the stale writer.
+        assert_eq!(original.rev, 0);
+        assert!(!replace(&key, &original).await?);
+        assert!(!delete(&key, &original).await?);
         assert!(!replace(&key, &locked).await?);
         assert!(!delete(&key, &locked).await?);
         let count: i64 = redis::default_connection()?
@@ -293,6 +433,62 @@ mod tests {
         let current = version(&key).await?.unwrap();
         assert_eq!(current.room.channel(Role::Host), replacement.channel(Role::Host));
         assert!(delete(&key, &current).await?);
+        Ok(())
+    }
+
+    #[test]
+    fn room_locks_are_keyed_by_full_room_key_and_pruned_when_unreferenced() {
+        let first = format!("lock-a-{}:party:room:TEST", str::random(12));
+        let second = format!("lock-b-{}:party:room:TEST", str::random(12));
+        let lock = room_lock(&first);
+        assert!(Arc::ptr_eq(&lock, &room_lock(&first)));
+        assert!(!Arc::ptr_eq(&lock, &room_lock(&second)));
+        prune_room_lock(&first);
+        assert!(room_locks().lock().unwrap().contains_key(&first));
+        drop(lock);
+        drop(room_lock(&second));
+        prune_room_lock(&second);
+        prune_room_lock(&first);
+        let locks = room_locks().lock().unwrap();
+        assert!(!locks.contains_key(&first));
+        assert!(!locks.contains_key(&second));
+    }
+
+    #[tokio::test]
+    async fn cancelled_waiter_does_not_leak_room_lock() {
+        let key = format!("cancel-{}:party:room:TEST", str::random(12));
+        let held = RoomLease::acquire(&key).await;
+        let waiting_key = key.clone();
+        let waiter = tokio::spawn(async move { RoomLease::acquire(&waiting_key).await });
+        tokio::task::yield_now().await;
+        waiter.abort();
+        assert!(waiter.await.is_err());
+        drop(held);
+        assert!(!room_locks().lock().unwrap().contains_key(&key));
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn burst_concurrent_changes_commit_once_each_without_cas_exhaustion() -> laravel::Result<()> {
+        let key = key("TEST")?;
+        assert!(create(&key, &room("TEST")).await?);
+        let mut handles = Vec::new();
+        for index in 0..32u32 {
+            let key = key.clone();
+            handles.push(laravel::task::spawn(async move {
+                let base = begin(&key).await?;
+                change_from(&key, Some(base), |room, _at| {
+                    room.set_locked(index.is_multiple_of(2));
+                    Ok(Change::Save(()))
+                })
+                .await
+            }));
+        }
+        for handle in handles {
+            handle.await.unwrap()?;
+        }
+        let stored = version(&key).await?.unwrap();
+        assert_eq!(stored.rev, 32);
+        assert!(delete(&key, &stored).await?);
         Ok(())
     }
 }

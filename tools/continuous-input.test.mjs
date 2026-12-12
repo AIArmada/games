@@ -8,6 +8,7 @@ function harness() {
     let online = true;
     const timers = new Map();
     const requests = [];
+    const intents = [];
     const input = createContinuousInput({
         neutral: 3,
         now: () => clock,
@@ -22,6 +23,7 @@ function harness() {
             new Promise((resolve) => {
                 requests.push({ value, at: clock, resolve });
             }),
+        onIntent: (value) => intents.push(value),
     });
     function advance(to) {
         assert.ok(to >= clock);
@@ -43,6 +45,7 @@ function harness() {
         input,
         requests,
         timers,
+        intents,
         advance,
         accept,
         offline: () => {
@@ -84,6 +87,7 @@ await test('slow acknowledgements wake the latest intent without catch-up or ext
     h.advance(1000);
     assert.equal(h.requests.length, 4);
     assert.equal(h.timers.size, 0);
+    assert.deepEqual(h.intents, [1, 0, 2, 3]);
 });
 
 await test('rejected held input is discarded and only a fresh press after cooldown resumes', async () => {
@@ -162,4 +166,71 @@ await test('releasing a superseded source cannot resume it after the current own
     h.advance(1000);
     assert.equal(h.requests.length, 2);
     assert.equal(h.timers.size, 0);
+});
+
+await test('optimistic intent fires synchronously and stale releases stay silent', async () => {
+    const h = harness();
+    h.input.press(1, 'key:1');
+    assert.deepEqual(h.intents, [1]);
+    assert.equal(h.requests.length, 0);
+    h.advance(0);
+    assert.equal(h.requests.length, 1);
+    h.input.press(2, 'key:2');
+    assert.deepEqual(h.intents, [1, 2]);
+    h.input.release('key:1');
+    assert.deepEqual(h.intents, [1, 2]);
+    h.input.release('key:2');
+    assert.deepEqual(h.intents, [1, 2, 3]);
+    await h.accept(0);
+    h.advance(50);
+    assert.equal(h.requests[1].value, 3);
+    await h.accept(1);
+});
+
+await test('release during a slow flight flushes neutral as soon as the flight settles', async () => {
+    const h = harness();
+    h.input.press(0, 'key:0');
+    h.advance(0);
+    h.advance(120);
+    h.input.release('key:0');
+    assert.deepEqual(h.intents, [0, 3]);
+    assert.equal(h.requests.length, 1);
+    await h.accept(0);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[1].value, 3);
+    assert.equal(h.requests[1].at, 120);
+    await h.accept(1);
+    h.advance(1000);
+    assert.equal(h.requests.length, 2);
+});
+
+await test('rejection clears optimistic intent and blocks new intents until cooldown', async () => {
+    const h = harness();
+    h.input.press(1, 'key:1');
+    h.advance(0);
+    await h.accept(0, { accepted: false, retryAfterMs: 1500 });
+    assert.deepEqual(h.intents, [1, 3]);
+    h.input.press(2, 'key:2');
+    assert.deepEqual(h.intents, [1, 3]);
+    h.advance(1000);
+    assert.equal(h.requests.length, 1);
+    h.advance(1500);
+    h.input.press(2, 'key:2');
+    assert.deepEqual(h.intents, [1, 3, 2]);
+    h.advance(1500);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[1].value, 2);
+    await h.accept(1);
+});
+
+await test('disposal announces neutral once and late completions cannot restart intent', async () => {
+    const h = harness();
+    h.input.press(1, 'key:1');
+    h.advance(0);
+    h.input.dispose();
+    assert.deepEqual(h.intents, [1, 3]);
+    await h.accept(0);
+    h.advance(1000);
+    assert.equal(h.requests.length, 1);
+    assert.deepEqual(h.intents, [1, 3]);
 });

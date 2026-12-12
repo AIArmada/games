@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { snapshotRefreshDelay, snapshotWaitMs } from '../resources/js/features/rooms/snapshot-refresh.ts';
+import {
+    hasLiveFrameStream,
+    snapshotRefreshDelay,
+    snapshotWaitMs,
+} from '../resources/js/features/rooms/snapshot-refresh.ts';
 
 const games = [
     { id: 'pulse-dash', modes: { party: { timing: 'realtime' } } },
@@ -30,4 +34,16 @@ await test('realtime refresh budgets count elapsed request time without bypassin
     assert.equal(snapshotWaitMs(250, -Infinity, 1300, 0), 0);
     assert.equal(snapshotWaitMs(500, 1000, 1300, 0), 500);
     assert.equal(snapshotWaitMs(500, 1000, 1300, 2300), 1000);
+});
+
+await test('only a live validated stream of the exact admission and round suppresses invalidations', () => {
+    const health = { generation: 3, channel: 'admission', round: 'round', receivedFrame: true, activityAt: 1000 };
+    assert.equal(hasLiveFrameStream(health, 3, 'admission', 'round', 1999), true);
+    assert.equal(hasLiveFrameStream(health, 3, 'admission', 'round', 2000), false);
+    assert.equal(hasLiveFrameStream(null, 3, 'admission', 'round', 1500), false);
+    assert.equal(hasLiveFrameStream({ ...health, receivedFrame: false }, 3, 'admission', 'round', 1500), false);
+    assert.equal(hasLiveFrameStream(health, 4, 'admission', 'round', 1500), false);
+    assert.equal(hasLiveFrameStream(health, 3, 'other', 'round', 1500), false);
+    assert.equal(hasLiveFrameStream(health, 3, 'admission', 'other-round', 1500), false);
+    assert.equal(hasLiveFrameStream(health, 3, 'admission', null, 1500), false);
 });

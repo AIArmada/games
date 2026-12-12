@@ -69,6 +69,13 @@ impl PartyRound {
         true
     }
 
+    pub fn score(&self, player: &str) -> Option<u32> {
+        self.players
+            .iter()
+            .find(|entry| entry.id == player)
+            .map(|entry| entry.round.score())
+    }
+
     pub fn view(&self, game: &'static str, now: i64, _viewer: Option<&str>) -> RoundView {
         let mut scores: Vec<_> = self
             .players

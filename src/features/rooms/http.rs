@@ -195,9 +195,10 @@ pub async fn input(
     request: Request,
 ) -> laravel::Result<Json<Value>> {
     let credential = Credential::from_request(&request).ok_or_else(|| laravel::abort(404))?;
-    Ok(Json(json!(
-        rooms::input(&code, &credential, &id, sequence, value).await?
-    )))
+    match rooms::input(&code, &credential, &id, sequence, value).await? {
+        rooms::InputOutcome::Snapshot(snapshot) => Ok(Json(json!(snapshot))),
+        rooms::InputOutcome::Ack(ack) => Ok(Json(json!(ack))),
+    }
 }
 
 pub async fn leave(Params(code): Params<String>, request: Request) -> laravel::Result<Response> {

@@ -5,7 +5,11 @@ pub fn create() -> Application {
     configure().create()
 }
 
-pub fn configure() -> ApplicationBuilder {
+pub fn create_without_database() -> Application {
+    configure_without_database().create()
+}
+
+fn base() -> ApplicationBuilder {
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -27,5 +31,12 @@ pub fn configure() -> ApplicationBuilder {
             ("WORKFLOW_STORE", "memory"),
         ])
         .with_env("ROOM_REDIS_NAMESPACE", format!("test-{}", laravel::str::random(24)))
-        .refresh_database()
+}
+
+pub fn configure() -> ApplicationBuilder {
+    base().refresh_database()
+}
+
+pub fn configure_without_database() -> ApplicationBuilder {
+    base()
 }

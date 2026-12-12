@@ -56,7 +56,9 @@ try {
     await menu.waitFor();
     await menu.click();
     await page.getByRole('dialog').getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByLabel('Puzzle level').waitFor();
+    const level = page.getByRole('dialog').getByRole('combobox', { name: /Puzzle level/ });
+    await level.waitFor();
+    assert.equal(await level.inputValue(), '0');
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: /All games/ }).click();

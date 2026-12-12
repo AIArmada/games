@@ -3,6 +3,7 @@ import { browserModes, modeIds } from '../../features/games/contracts';
 import type { GameManifest } from '../../features/games/contracts';
 import { messages, modeLabel, useLocale } from '../../features/games/localization';
 import PortalLayout from '../../features/games/PortalLayout';
+import { prefetchCartridge } from '../../features/games/cartridges';
 import { thumbnailFor } from '../../features/games/thumbnails';
 
 export default function Index({ games }: { games: GameManifest[] }) {
@@ -34,6 +35,12 @@ export default function Index({ games }: { games: GameManifest[] }) {
                         <Link
                             key={game.id}
                             href={direct ? '/play/' + game.id : '/party'}
+                            onMouseEnter={() => {
+                                if (direct) void prefetchCartridge(game.id);
+                            }}
+                            onFocus={() => {
+                                if (direct) void prefetchCartridge(game.id);
+                            }}
                             className="group overflow-hidden rounded-3xl border border-[#e5ddcd] bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg focus-visible:outline-4 focus-visible:outline-[#196f62] motion-reduce:transform-none"
                         >
                             <img

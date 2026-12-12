@@ -126,6 +126,10 @@ pub(super) fn team_participants(roster: &[(String, u32)]) -> [Vec<CompletedParti
     std::array::from_fn(|index| teams.order(index).scores(0).into_iter().map(Into::into).collect())
 }
 
+pub(super) fn realtime_party(game: &str) -> bool {
+    catalog::find(game).is_some_and(|game| game.party_timing() == Some(catalog::Timing::Realtime))
+}
+
 impl PartyRound {
     pub(super) fn relationship(game: &str) -> Option<Relationship> {
         catalog::find(game)?.party_relationship()

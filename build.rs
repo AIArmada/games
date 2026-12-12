@@ -3,7 +3,7 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 #[path = "src/features/catalog/manifest.rs"]
 mod game_manifest;
 
-use game_manifest::{Manifest, Relationship};
+use game_manifest::{Manifest, Relationship, Timing};
 
 struct PartyCartridge {
     id: String,
@@ -11,6 +11,7 @@ struct PartyCartridge {
     path: PathBuf,
     player_range: (u8, u8),
     relationship: Relationship,
+    timing: Timing,
 }
 
 fn write_generated(path: PathBuf, bytes: impl AsRef<[u8]>) {
@@ -61,6 +62,7 @@ fn main() {
                 path: path.join("party.rs").canonicalize().expect("party source"),
                 player_range: game.party_player_range(),
                 relationship: game.party_relationship().expect("party relationship"),
+                timing: game.party_timing().expect("party timing"),
             });
         }
         games.push(game);
@@ -162,6 +164,15 @@ fn party_source(party: &[PartyCartridge]) -> String {
             "Self::Game{index}(round) => round.input(id, player, sequence, value, now),"
         )
         .unwrap();
+    }
+    source.push_str("}}\n");
+    source.push_str("pub fn realtime_score(&self, player: &str) -> Option<u32> { match self {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.timing == Timing::Realtime {
+            writeln!(source, "Self::Game{index}(round) => round.score(player),").unwrap();
+        } else {
+            writeln!(source, "Self::Game{index}(_) => None,").unwrap();
+        }
     }
     source.push_str("}}\n");
     source.push_str("pub fn view(&self, now: i64, viewer: Option<&str>) -> RoundView { match self {\n");

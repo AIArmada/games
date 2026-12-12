@@ -13,12 +13,13 @@ import {
     roomRequest,
     snapshotRetryDelay,
 } from '../../features/rooms/client';
-import type { Admission, Credentials, InputResult, Snapshot } from '../../features/rooms/client';
+import type { Admission, Credentials, InputAck, InputResult, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
 import { readRoomFrames } from '../../features/rooms/room-frames';
-import { snapshotRefreshDelay, snapshotWaitMs } from '../../features/rooms/snapshot-refresh';
+import { hasLiveFrameStream, snapshotRefreshDelay, snapshotWaitMs } from '../../features/rooms/snapshot-refresh';
+import type { FrameHealth } from '../../features/rooms/snapshot-refresh';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
@@ -47,7 +48,8 @@ export default function Index({
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
     const refreshDelay = useRef(500);
-    const frameAt = useRef(-Infinity);
+    const frameHealth = useRef<FrameHealth | null>(null);
+    const activeRound = useRef<string | null>(null);
     const frameGeneration = useRef(0);
     useEffect(() => {
         refreshDelay.current = snapshotRefreshDelay(room, games);
@@ -198,7 +200,17 @@ export default function Index({
             credentials,
             realtime,
             () => {
-                if (performance.now() - frameAt.current > 500) invalidate();
+                if (
+                    !hasLiveFrameStream(
+                        frameHealth.current,
+                        current,
+                        credentials.channel,
+                        activeRound.current,
+                        performance.now(),
+                    )
+                ) {
+                    invalidate();
+                }
             },
             (value) => {
                 if (active()) setConnected(value);
@@ -225,6 +237,7 @@ export default function Index({
             : null;
 
     useEffect(() => {
+        activeRound.current = frameRound;
         if (!credentials || !frameRound) return;
         const current = generation.current;
         const stream = ++frameGeneration.current;
@@ -240,20 +253,36 @@ export default function Index({
         if (document.hidden || !navigator.onLine) return;
         document.addEventListener('visibilitychange', visibility);
         window.addEventListener('offline', stop);
-        void readRoomFrames(credentials, frameRound, controller.signal, (next) => {
-            if (!active()) return;
-            frameAt.current = performance.now();
-            setRoom((previous) => newestSnapshot(previous, next));
-            setSnapshotUnavailable(false);
-        }).finally(() => {
+        const health: FrameHealth = {
+            generation: current,
+            channel: credentials.channel,
+            round: frameRound,
+            receivedFrame: false,
+            activityAt: -Infinity,
+        };
+        frameHealth.current = health;
+        void readRoomFrames(
+            credentials,
+            frameRound,
+            controller.signal,
+            (next) => {
+                if (!active()) return;
+                health.receivedFrame = true;
+                setRoom((previous) => newestSnapshot(previous, next));
+                setSnapshotUnavailable(false);
+            },
+            () => {
+                if (active()) health.activityAt = performance.now();
+            },
+        ).finally(() => {
             if (current !== generation.current || stream !== frameGeneration.current) return;
-            frameAt.current = -Infinity;
+            frameHealth.current = null;
             invalidateRef.current?.();
         });
         return () => {
             frameGeneration.current++;
             stop();
-            frameAt.current = -Infinity;
+            frameHealth.current = null;
             document.removeEventListener('visibilitychange', visibility);
             window.removeEventListener('offline', stop);
         };
@@ -337,12 +366,18 @@ export default function Index({
             return { accepted: false, retryAfterMs: 1000 };
         }
         const current = generation.current;
+        const path = '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value;
+        const realtime = games.some((game) => game.id === room.round?.game && game.modes.party?.timing === 'realtime');
         try {
-            const next = await roomRequest<Snapshot>(
-                '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value,
-                'POST',
-                credentials.channel,
-            );
+            if (realtime) {
+                await roomRequest<InputAck>(path, 'POST', credentials.channel);
+                if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
+                if (!hasLiveFrameStream(frameHealth.current, current, credentials.channel, id, performance.now())) {
+                    invalidateRef.current?.();
+                }
+                return { accepted: true };
+            }
+            const next = await roomRequest<Snapshot>(path, 'POST', credentials.channel);
             if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
             setRoom((previous) => newestSnapshot(previous, next));
             return { accepted: true };

@@ -16,12 +16,14 @@ impl Broadcast for RoomChanged {
     }
 }
 
-pub async fn notify(mut channels: Vec<String>) {
+pub async fn notify(mut channels: Vec<String>) -> bool {
     channels.sort_unstable();
     channels.dedup();
     if let Err(error) = (RoomChanged { channels }).dispatch().await {
         laravel::report(error);
+        return false;
     }
+    true
 }
 
 pub fn channels() -> Channels {
@@ -52,8 +54,5 @@ async fn authorize(
     }
 
     Action::Subscribe.enforce(&channel).await?;
-    let Some(room) = storage::read(&key).await? else {
-        return Ok(false);
-    };
-    Ok(credential.role(&room, now_ms()).is_some())
+    Ok(true)
 }
