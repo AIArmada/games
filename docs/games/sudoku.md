@@ -27,14 +27,13 @@ The manifest marks results as `practice-only`. Browser scores, times, and saved 
 
 ## Night Garden stage
 
-- The stage background is a CSS gradient from `skyAt` in `Game.tsx`. Progress is completed units divided by 27. The count includes 9 rows, 9 columns, and 9 gardens. The gradient moves from night blue through teal and gold to a pale dawn.
+- The board sits directly on the section background: there is no stage background container, sky gradient, hills, light strip, or fireflies. Bloom progress is completed units divided by 27 (9 rows, 9 columns, and 9 gardens); it drives the bloom bar and the music intensity.
 - A bloom bar shows the same completed unit count out of 27.
 - The board is one row-major 9×9 grid of real buttons with clear Sudoku structure: a thick ivory outer frame, 1 px ivory minor cell borders, and explicit 3 px garden divider borders after columns/rows 3 and 6 marking the nine 3×3 gardens (each garden also carries a subtle tint from `GARDEN_TINTS`). Garden boundaries must read at a glance because scanning rows, columns, and boxes is the core gameplay.
 - A row of nine lantern SVGs overlays the stage (at the stage bottom on mobile; see Mobile layout). A lantern lights when its garden completes. A completed garden also gets an amber inset ring and glow.
-- Two dark hill shapes and a moving light strip sit behind the board. Fourteen firefly dots drift over the stage. The fireflies do not render when reduced motion is on.
 - A finished puzzle plays a bloom animation across the gardens with a 140 ms stagger per garden.
 - Cell states use color, rings, and marks. Givens use a stone style. Player entries use amber. Conflicts use rose with a cross hatch. The selected cell lifts and scales. Peer cells brighten. Cells with the same value as the selected cell get a ring. The hint unit gets a sky ring. The classified technique cells get a violet ring. Digit vision homes get a cyan ring. Checked incorrect cells dim and show a cross mark.
-- Animation runs in CSS keyframes in `Game.tsx`. The keyframes cover placement pop, ignited pulsing, firefly float, lantern glow, garden bloom, and light shimmer. Reduced motion stops these animations.
+- Animation runs in CSS keyframes in `Game.tsx`. The keyframes cover placement pop, ignited pulsing, lantern glow, and garden bloom. Reduced motion stops these animations.
 
 ## Resonance Cascade, techniques, and Harmony
 
@@ -148,7 +147,7 @@ No persistence leaves the device. There is no server save and no leaderboard sub
 - Key handling ignores events that start in form fields, editable elements, and dialogs. Enter and Space on buttons keep native button behavior. Placement, erase, note edits, and undo return focus to a cell.
 - A polite live region announces placements, conflicts, note edits, erase, undo, hints, technique names, vision state, and completion.
 - Settings and confirmation dialogs use dialog roles with modal labeling. The settings close button takes autofocus. Backdrop click closes Settings.
-- Reduced motion comes from the preference, which defaults from the operating system setting. It collapses CSS animation and transition durations, omits the fireflies, and removes the summary delay.
+- Reduced motion comes from the preference, which defaults from the operating system setting. It collapses CSS animation and transition durations and removes the summary delay.
 
 English and Bahasa Melayu dictionaries ship in `Game.tsx`. The Bahasa Melayu pass covers controls, dialogs, coach, announcements, and settings. Technique move names (Spark, Lantern Beam, Twin Petals, Prism Sweep, Crossfire) stay as proper names in both languages pending language review.
 

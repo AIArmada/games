@@ -325,23 +325,6 @@ const GARDEN_TINTS: Array<[string, string]> = [
     ['#3a4a7d', '#5568a8'],
 ];
 
-const FLIES = [
-    [8, 22],
-    [16, 48],
-    [24, 14],
-    [33, 62],
-    [42, 30],
-    [51, 55],
-    [59, 18],
-    [67, 44],
-    [74, 28],
-    [82, 52],
-    [90, 20],
-    [45, 74],
-    [12, 68],
-    [88, 70],
-] as const;
-
 function read(rules: Rules): Board {
     return {
         cells: Array.from({ length: 81 }, (_, index) => ({
@@ -380,33 +363,10 @@ function digits(notes: number) {
     return numbers.filter((number) => notes & (1 << (number - 1)));
 }
 
-function mix(a: string, b: string, t: number) {
-    const parse = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    const va = parse(a);
-    const vb = parse(b);
-    const mixed = va.map((v, i) => Math.round(v + (vb[i] - v) * t));
-    return '#' + mixed.map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-
-function skyAt(progress: number) {
-    const stops: Array<[string, string, string]> = [
-        ['#0b1938', '#1b3a5c', '#2c5f6d'],
-        ['#27536f', '#3f8a8b', '#d9b26a'],
-        ['#7fb6c9', '#a8c8a3', '#ffd9a0'],
-    ];
-    const p = Math.min(1, Math.max(0, progress));
-    const segment = p < 0.5 ? 0 : 1;
-    const t = segment === 0 ? p * 2 : (p - 0.5) * 2;
-    const [top, mid, bottom] = stops[segment].map((color, i) => mix(color, stops[segment + 1][i], t));
-    return `linear-gradient(180deg, ${top} 0%, ${mid} 52%, ${bottom} 100%)`;
-}
-
 const SCENE_CSS = `
 @keyframes sg-pop { 0% { transform: scale(.4); opacity: .2; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
 @keyframes sg-ignite { 0%,100% { box-shadow: 0 0 0 2px rgba(251,191,36,.95), 0 0 14px 2px rgba(251,191,36,.55); } 50% { box-shadow: 0 0 0 2px rgba(251,191,36,.65), 0 0 6px 1px rgba(251,191,36,.3); } }
-@keyframes sg-float { 0%,100% { transform: translate3d(0,0,0); opacity: .15; } 50% { transform: translate3d(6px,-10px,0); opacity: .95; } }
 @keyframes sg-bloom { 0% { transform: scale(.92); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
-@keyframes sg-shimmer { 0% { background-position: 0 0; } 100% { background-position: 220px 0; } }
 @keyframes sg-unitwave { 0% { transform: scale(1); filter: brightness(1); } 40% { transform: scale(1.16) translateY(-4px); filter: brightness(1.9); } 100% { transform: scale(1); filter: brightness(1); } }
 @keyframes sg-banner { 0% { opacity: 0; transform: scale(.55) translateY(14px); } 16% { opacity: 1; transform: scale(1.1); } 28% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02) translateY(-10px); } }
 @keyframes sg-burst { 0% { transform: translate(-50%,-50%) scale(1); opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.15); opacity: 0; } }
@@ -1254,8 +1214,6 @@ export default function Game({ locale }: GameProps) {
 
     const controlClass =
         'min-h-10 rounded-xl border border-white/15 bg-white/5 px-1.5 py-1.5 text-xs font-bold text-teal-50 transition hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm';
-    const skyProgress = mode === 'rush' ? bloomProgress * (rushLeft / RUSH_SECONDS) : bloomProgress;
-    const skyBackground = skyAt(skyProgress);
 
     return (
         <section
@@ -1415,8 +1373,10 @@ export default function Game({ locale }: GameProps) {
 
             <div
                 className={
-                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem]' +
-                    (coach ? ' sm:hidden' : '')
+                    !hint && !visionDigit && !notice
+                        ? 'sr-only'
+                        : 'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem]' +
+                          (coach ? ' sm:hidden' : '')
                 }
                 role="status"
                 aria-live="polite"
@@ -1454,41 +1414,8 @@ export default function Game({ locale }: GameProps) {
             <div className="mt-2 grid min-h-0 flex-1 gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:col-start-1 md:row-start-3 md:w-fit"
-                    style={{ background: skyBackground }}
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:w-fit"
                 >
-                    <svg
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 w-full"
-                        viewBox="0 0 100 40"
-                        preserveAspectRatio="none"
-                    >
-                        <path d="M0 18 Q18 8 38 15 T72 12 T100 16 V40 H0 Z" fill="#0a2530" opacity="0.75" />
-                        <path d="M0 28 Q25 20 50 26 T100 24 V40 H0 Z" fill="#071a24" opacity="0.9" />
-                    </svg>
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 opacity-50"
-                        style={{
-                            background:
-                                'linear-gradient(90deg, transparent, rgba(125,211,252,.35), transparent, rgba(251,191,36,.25), transparent)',
-                            backgroundSize: '220px 100%',
-                            animation: 'sg-shimmer 7s linear infinite',
-                        }}
-                    />
-                    {!preferences.reduceMotion &&
-                        FLIES.slice(0, Math.round(5 + bloomProgress * 9)).map(([left, top], i) => (
-                            <span
-                                key={i}
-                                aria-hidden="true"
-                                className="pointer-events-none absolute size-1.5 rounded-full bg-amber-200 blur-[1px]"
-                                style={{
-                                    left: `${left}%`,
-                                    top: `${top}%`,
-                                    animation: `sg-float ${3 + (i % 4)}s ease-in-out ${i * 0.45}s infinite`,
-                                }}
-                            />
-                        ))}
                     <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-2 md:pb-12">
                         <div
                             className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-end justify-center gap-2 sm:gap-3"
