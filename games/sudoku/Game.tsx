@@ -1480,7 +1480,9 @@ export default function Game({ locale }: GameProps) {
                                                       : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),0_4px_10px_rgba(0,0,0,.35)]'
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
                                             (isPeer && !cell?.given ? ' brightness-125' : '') +
-                                            ((sameDigit || isHighlighted) && !isSelected ? ' ring-2 ring-amber-200/80' : '') +
+                                            ((sameDigit || isHighlighted) && !isSelected
+                                                ? ' ring-2 ring-amber-200/80'
+                                                : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
                                             (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
                                             (inVision ? ' ring-2 ring-cyan-300' : '') +
@@ -1817,7 +1819,9 @@ export default function Game({ locale }: GameProps) {
                                                 : done
                                                   ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100'
                                                   : 'border-amber-200/40 bg-linear-to-b from-amber-200/90 to-amber-500/90 text-teal-950 hover:-translate-y-0.5') +
-                                            (highlightDigit === number && visionDigit !== number ? ' ring-2 ring-amber-300' : '')
+                                            (highlightDigit === number && visionDigit !== number
+                                                ? ' ring-2 ring-amber-300'
+                                                : '')
                                         }
                                     >
                                         <span className="text-lg font-black sm:text-2xl">{number}</span>
