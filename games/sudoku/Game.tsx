@@ -430,7 +430,7 @@ function CandidatePad({
                             'grid min-h-11 place-items-center rounded-lg border text-sm font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 ' +
                             (active
                                 ? 'border-amber-300 bg-amber-400/25 text-amber-100'
-                                : 'border-white/15 bg-white/5 text-teal-100 hover:bg-white/10')
+                                : 'border-white/15 bg-white/5 text-teal-100 hover:bg-white/10 md:border-[#182b29]/25 md:text-[#182b29]')
                         }
                     >
                         {number}
@@ -1195,14 +1195,14 @@ export default function Game({ locale }: GameProps) {
     }
 
     const controlClass =
-        'min-h-10 rounded-xl border border-white/15 bg-white/5 px-1.5 py-1.5 text-xs font-bold text-teal-50 transition hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm';
+        'min-h-10 rounded-xl border border-white/15 bg-white/5 px-1.5 py-1.5 text-xs font-bold text-teal-50 transition hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm md:border-[#182b29]/25 md:text-[#182b29]';
 
     return (
         <section
             onKeyDown={keyboard}
             onPointerDown={() => unlockAudio(preferences.sound)}
             data-sg-reduced={preferences.reduceMotion}
-            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:h-[calc(100dvh-3.5rem)] md:w-full md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-[auto_auto_auto_auto_minmax(0,1fr)] md:gap-x-4 md:gap-y-2 md:p-4"
+            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:h-[calc(100dvh-3.5rem)] md:w-full md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-[auto_auto_auto_auto_minmax(0,1fr)] md:gap-x-4 md:gap-y-1 md:border-transparent md:bg-transparent md:px-4 md:pt-2 md:pb-4 md:text-[#182b29] md:rounded-none"
         >
             <style>{SCENE_CSS}</style>
             <div className="px-2 pt-2 sm:px-0 sm:pt-0 md:contents">
@@ -1211,29 +1211,29 @@ export default function Game({ locale }: GameProps) {
                         {difficultyLabel}
                     </span>
                     <div className="contents md:col-start-2 md:row-start-3 md:grid md:grid-cols-3 md:gap-2 md:self-start">
-                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e] min-[420px]:inline">
                                 {copy.restored}
                             </span>
                             <span data-testid="sudoku-filled" className="text-xs font-black tabular-nums sm:text-sm">
                                 {board?.filled ?? 0}
-                                <span className="text-xs font-bold text-teal-100/50">/81</span>
+                                <span className="text-xs font-bold text-teal-100/50 md:text-[#51645e]">/81</span>
                             </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e] min-[420px]:inline">
                                 {copy.gardens}
                             </span>
                             <span data-testid="sudoku-gardens" className="text-xs font-black tabular-nums sm:text-sm">
                                 {gardensDone}
-                                <span className="text-xs font-bold text-teal-100/50">/9</span>
+                                <span className="text-xs font-bold text-teal-100/50 md:text-[#51645e]">/9</span>
                             </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.harmony}</span>
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">{copy.harmony}</span>
                             <span
                                 data-testid="sudoku-harmony"
-                                className="text-xs font-black tabular-nums text-amber-200 sm:text-sm"
+                                className="text-xs font-black tabular-nums text-amber-200 sm:text-sm md:text-amber-700"
                             >
                                 {score}
                             </span>
@@ -1241,7 +1241,7 @@ export default function Game({ locale }: GameProps) {
                         {saved !== null && (
                             <p
                                 data-testid="sudoku-save-status"
-                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 sm:px-3 sm:py-1.5 md:col-span-3"
+                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 md:text-[#51645e] sm:px-3 sm:py-1.5 md:col-span-3 md:bg-black/5"
                             >
                                 <span
                                     aria-hidden="true"
@@ -1263,7 +1263,7 @@ export default function Game({ locale }: GameProps) {
                             {cascade >= 2 && (
                                 <span
                                     data-testid="sudoku-cascade"
-                                    className="shrink-0 rounded-full bg-amber-400/25 px-2 py-1 text-xs font-black text-amber-200 sm:px-3 sm:py-1.5"
+                                    className="shrink-0 rounded-full bg-amber-400/25 px-2 py-1 text-xs font-black text-amber-200 sm:px-3 sm:py-1.5 md:text-amber-800"
                                 >
                                     {copy.cascade} ×{cascade}
                                 </span>
@@ -1272,7 +1272,7 @@ export default function Game({ locale }: GameProps) {
                                 <span
                                     data-testid="sudoku-rush"
                                     className={
-                                        'shrink-0 rounded-full bg-rose-400/20 px-2 py-1 text-xs font-black tabular-nums text-rose-100 sm:ml-auto sm:px-3 sm:py-1.5 sm:text-sm' +
+                                        'shrink-0 rounded-full bg-rose-400/20 px-2 py-1 text-xs font-black tabular-nums text-rose-100 sm:ml-auto sm:px-3 sm:py-1.5 sm:text-sm md:text-rose-800' +
                                         (rushLeft <= 30 && !finished
                                             ? ' [animation:sg-heartbeat_1s_ease-in-out_infinite]'
                                             : '')
@@ -1283,11 +1283,11 @@ export default function Game({ locale }: GameProps) {
                             )}
                             <div
                                 className={
-                                    'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex md:ml-auto ' +
+                                    'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex md:ml-auto md:bg-black/5 ' +
                                     (preferences.timer === 'always' ? 'md:flex' : 'md:hidden')
                                 }
                             >
-                                <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.elapsed}</span>
+                                <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">{copy.elapsed}</span>
                                 <span className="text-sm font-black tabular-nums">
                                     <Clock
                                         running={running}
@@ -1303,7 +1303,7 @@ export default function Game({ locale }: GameProps) {
                 </div>
 
                 <div className="mt-1.5 hidden items-center gap-2 sm:flex md:hidden" aria-label={copy.bloom}>
-                    <span className="hidden text-[0.65rem] font-black tracking-widest text-teal-100/60 sm:inline">
+                    <span className="hidden text-[0.65rem] font-black tracking-widest text-teal-100/60 md:text-[#51645e] sm:inline">
                         {copy.bloom}
                     </span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10 sm:h-2.5">
@@ -1312,7 +1312,7 @@ export default function Game({ locale }: GameProps) {
                             style={{ width: `${Math.round(bloomProgress * 100)}%` }}
                         />
                     </div>
-                    <span className="text-[0.65rem] font-bold tabular-nums text-teal-100/60">
+                    <span className="text-[0.65rem] font-bold tabular-nums text-teal-100/60 md:text-[#51645e]">
                         {rowsDone + colsDone + gardensDone}/27
                     </span>
                 </div>
@@ -1337,7 +1337,7 @@ export default function Game({ locale }: GameProps) {
                     <div className="mt-3 hidden items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm sm:flex md:col-start-1 md:row-start-2 md:mt-0 md:w-0 md:min-w-full md:max-w-[42rem]">
                         <div className="min-w-0">
                             <p className="font-black">{copy.coachTitle}</p>
-                            <p className="text-teal-100/70">{copy.coachBody}</p>
+                            <p className="text-teal-100/70 md:text-[#51645e]">{copy.coachBody}</p>
                         </div>
                         <button
                             type="button"
@@ -1357,7 +1357,7 @@ export default function Game({ locale }: GameProps) {
                 className={
                     !hint && !visionDigit && !notice
                         ? 'sr-only'
-                        : 'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem]' +
+                        : 'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem] md:bg-black/5 md:text-[#182b29]' +
                           (coach ? ' sm:hidden' : '')
                 }
                 role="status"
@@ -1373,7 +1373,7 @@ export default function Game({ locale }: GameProps) {
                         >
                             {format(copy.hintPlace, { number: hint.value })}
                         </button>
-                        <span className="text-[0.65rem] font-bold text-teal-100/60">{copy.hintCost}</span>
+                        <span className="text-[0.65rem] font-bold text-teal-100/60 md:text-[#51645e]">{copy.hintCost}</span>
                     </span>
                 ) : visionDigit ? (
                     <span className="flex flex-wrap items-center gap-2">
@@ -1393,7 +1393,7 @@ export default function Game({ locale }: GameProps) {
                 )}
             </div>
 
-            <div className="mt-2 grid min-h-0 flex-1 gap-4 md:contents">
+            <div className="mt-2 grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
                     className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:row-end-6 md:w-fit"
@@ -1698,7 +1698,7 @@ export default function Game({ locale }: GameProps) {
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +
-                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:h-full md:min-h-0 md:overflow-y-auto md:rounded-[1.6rem] md:border md:p-5'
+                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:h-full md:min-h-0 md:overflow-y-auto md:rounded-[1.6rem] md:border md:border-[#182b29]/15 md:p-5'
                         }
                     >
                         <div className="hidden items-center gap-1.5 md:flex" role="group" aria-label={copy.difficulty}>
@@ -1714,7 +1714,7 @@ export default function Game({ locale }: GameProps) {
                                         'min-h-9 flex-1 rounded-full px-2 text-xs font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 ' +
                                         (difficulty === level
                                             ? 'bg-amber-400 text-teal-950'
-                                            : 'bg-white/10 text-teal-50 hover:bg-white/20')
+                                            : 'bg-white/10 text-teal-50 hover:bg-white/20 md:text-[#182b29]')
                                     }
                                 >
                                     {label}
@@ -1724,7 +1724,7 @@ export default function Game({ locale }: GameProps) {
                         <div className="hidden items-center justify-between gap-2 sm:flex">
                             <div>
                                 <h3 className="text-xl font-black">{copy.palette}</h3>
-                                <p className="text-xs text-teal-100/60">
+                                <p className="text-xs text-teal-100/60 md:text-[#51645e]">
                                     {chosen
                                         ? copy.row +
                                           ' ' +
@@ -1735,7 +1735,7 @@ export default function Game({ locale }: GameProps) {
                                           (colOf(selected) + 1)
                                         : copy.select}
                                 </p>
-                                <p className="mt-0.5 text-[0.7rem] font-semibold text-amber-200/80">
+                                <p className="mt-0.5 text-[0.7rem] font-semibold text-amber-200/80 md:text-amber-700">
                                     {copy.visionHint}
                                 </p>
                             </div>
@@ -1769,7 +1769,7 @@ export default function Game({ locale }: GameProps) {
                                     'min-h-7 shrink-0 rounded-full px-2.5 text-[0.65rem] font-black transition focus-visible:outline-3 focus-visible:outline-rose-300 disabled:opacity-40 sm:min-h-8 sm:px-3 md:min-h-9 md:px-4 md:text-xs ' +
                                     (mode === 'rush'
                                         ? 'bg-rose-400 text-rose-950'
-                                        : 'bg-white/10 text-rose-100 hover:bg-rose-400/20')
+                                        : 'bg-white/10 text-rose-100 hover:bg-rose-400/20 md:text-rose-800')
                                 }
                             >
                                 {copy.rush}
@@ -1857,11 +1857,11 @@ export default function Game({ locale }: GameProps) {
                                 {copy.newPuzzle}
                             </button>
                         </div>
-                        <p className="hidden rounded-2xl bg-black/25 p-3 text-xs leading-relaxed text-teal-100/65 md:block">
+                        <p className="hidden rounded-2xl bg-black/25 p-3 text-xs leading-relaxed text-teal-100/65 md:block md:bg-black/[0.04] md:text-[#51645e]">
                             {copy.instructions}
                         </p>
-                        <div className="hidden rounded-2xl bg-black/25 p-3 text-xs text-teal-100/70 md:block">
-                            <p className="font-black text-amber-200">{copy.sanctuary}</p>
+                        <div className="hidden rounded-2xl bg-black/25 p-3 text-xs text-teal-100/70 md:block md:bg-black/[0.04] md:text-[#51645e]">
+                            <p className="font-black text-amber-200 md:text-amber-700">{copy.sanctuary}</p>
                             <p>
                                 {format(copy.sanctuaryLine, { puzzles: sanctuary.puzzles, gardens: sanctuary.gardens })}
                             </p>
@@ -1999,7 +1999,11 @@ export default function Game({ locale }: GameProps) {
                         {copy.confirmBody}
                     </AlertDialogDescription>
                     <div className="mt-5 grid grid-cols-2 gap-2">
-                        <AlertDialogClose value="cancel" data-testid="sudoku-confirm-cancel" className={controlClass}>
+                        <AlertDialogClose
+                            value="cancel"
+                            data-testid="sudoku-confirm-cancel"
+                            className={controlClass + ' md:border-white/15 md:text-teal-50'}
+                        >
                             {copy.cancel}
                         </AlertDialogClose>
                         <AlertDialogClose
