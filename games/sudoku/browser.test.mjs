@@ -475,13 +475,19 @@ export default async function verify({ page, browser, base, output, errors }) {
                 stageBox.width - (lastCell.x + lastCell.width - firstCell.x) <= 96,
                 'desktop stage hugs the board at ' + width + 'x' + height,
             );
+            const lastNow = await cell(desktop, 80).boundingBox();
+            assert.ok(lastNow, 'sudoku-cell-80 has a bounding box after scrolling back');
             assert.ok(
-                stageBox.y + stageBox.height <= height,
+                lastNow.y + lastNow.height <= height,
                 'desktop whole board fits within the viewport height at ' + width + 'x' + height,
             );
             assert.ok(
-                stageBox.y + stageBox.height >= height - 180,
+                lastNow.y + lastNow.height >= height - 180,
                 'desktop board uses the available viewport height at ' + width + 'x' + height,
+            );
+            assert.ok(
+                digit9Box.y + digit9Box.height <= height,
+                'desktop number pad ends within the viewport at ' + width + 'x' + height,
             );
             const master = desktop.getByTestId('sudoku-difficulty-2');
             assert.ok(await master.isVisible(), 'desktop difficulty pills are visible');

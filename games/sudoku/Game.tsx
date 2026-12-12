@@ -1396,11 +1396,11 @@ export default function Game({ locale }: GameProps) {
             <div className="mt-2 grid min-h-0 flex-1 gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:w-fit"
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:row-end-6 md:w-fit"
                 >
                     <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-2">
                         <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_15rem)))] md:max-w-[1280px]"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_14rem)))] md:max-w-[1280px]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
