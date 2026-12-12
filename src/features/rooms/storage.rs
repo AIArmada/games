@@ -22,31 +22,38 @@ if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
 if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[3]) then return -1 end
 redis.call('ZADD', KEYS[2], now + tonumber(ARGV[2]), KEYS[1])
 redis.call('PEXPIRE', KEYS[2], ARGV[4])
-local created = redis.pcall('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2])
+local created = redis.pcall('HSETNX', KEYS[1], 'payload', ARGV[1])
 if type(created) == 'table' and created.err then
     redis.call('ZREM', KEYS[2], KEYS[1])
     return created
 end
-if not created then
+if created == 0 then
     redis.call('ZREM', KEYS[2], KEYS[1])
     return 0
 end
+redis.call('HSET', KEYS[1], 'rev', '0', 'gen', ARGV[5])
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1
 "#;
 const REPLACE: &str = r#"
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-if redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL') then return 1 end
-return 0
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
+redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[3])
+return 1
 "#;
 const DELETE: &str = r#"
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
 redis.call('ZREM', KEYS[2], KEYS[1])
 return redis.call('DEL', KEYS[1])
 "#;
 
-struct Version {
-    raw: String,
-    room: Room,
+pub(super) struct Version {
+    rev: u64,
+    generation: String,
+    pub(super) room: Room,
 }
 
 pub enum Change<T> {
@@ -74,16 +81,35 @@ pub fn key(code: &str) -> laravel::Result<String> {
     Ok(format!("{}:party:room:{code}", namespace()))
 }
 
-async fn version(key: &str) -> laravel::Result<Option<Version>> {
-    let Some(raw) = redis::get(key).await? else {
+pub(super) async fn version(key: &str) -> laravel::Result<Option<Version>> {
+    let mut fields: Vec<Option<String>> = redis::default_connection()?
+        .command("HMGET")
+        .arg(key)
+        .arg("rev")
+        .arg("gen")
+        .arg("payload")
+        .await?;
+    if fields.len() != 3 {
+        return Err(laravel::abort(503));
+    }
+    if fields.iter().all(Option::is_none) {
         return Ok(None);
+    }
+    let (Some(payload), Some(generation), Some(rev)) =
+        (fields.pop().flatten(), fields.pop().flatten(), fields.pop().flatten())
+    else {
+        return Err(laravel::abort(503));
     };
-    let room: Room = serde_json::from_str(&raw)?;
+    let rev: u64 = rev.parse().map_err(|_| laravel::abort(503))?;
+    let room: Room = serde_json::from_str(&payload)?;
+    if generation != room.instance() {
+        return Err(laravel::abort(503));
+    }
     if room.expires_at * 1_000 <= now_ms() {
         return Ok(None);
     }
 
-    Ok(Some(Version { raw, room }))
+    Ok(Some(Version { rev, generation, room }))
 }
 
 pub async fn read(key: &str) -> laravel::Result<Option<Room>> {
@@ -108,6 +134,7 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
         .arg(remaining)
         .arg(max_active)
         .arg(MAX_ROOM_AGE * 1_000 + 1_000)
+        .arg(room.instance())
         .await?;
     match result {
         1 => Ok(true),
@@ -120,7 +147,8 @@ async fn replace(key: &str, stored: &Version) -> laravel::Result<bool> {
     let changed: i64 = redis::default_connection()?
         .eval(REPLACE)
         .key(key)
-        .arg(&stored.raw)
+        .arg(stored.rev)
+        .arg(&stored.generation)
         .arg(serde_json::to_string(&stored.room)?)
         .await?;
     Ok(changed == 1)
@@ -131,14 +159,30 @@ async fn delete(key: &str, stored: &Version) -> laravel::Result<bool> {
         .eval(DELETE)
         .key(key)
         .key(capacity_key())
-        .arg(&stored.raw)
+        .arg(stored.rev)
+        .arg(&stored.generation)
         .await?;
     Ok(changed == 1)
 }
 
 pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>) -> laravel::Result<T> {
+    change_from(key, None, apply).await
+}
+
+pub(super) async fn change_from<T>(
+    key: &str,
+    mut base: Option<Version>,
+    apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>,
+) -> laravel::Result<T> {
     for attempt in 0..MAX_RETRIES {
-        let mut stored = version(key).await?.ok_or_else(|| laravel::abort(404))?;
+        let mut stored = if attempt == 0 {
+            match base.take() {
+                Some(stored) => stored,
+                None => version(key).await?.ok_or_else(|| laravel::abort(404))?,
+            }
+        } else {
+            version(key).await?.ok_or_else(|| laravel::abort(404))?
+        };
         let result = apply(&mut stored.room, now_ms())?;
         if stored.room.expires_at * 1_000 <= now_ms() {
             return Err(laravel::abort(404));
@@ -182,7 +226,11 @@ mod tests {
         let foreign = format!("other-{}:party:room:TEST", str::random(24));
         let original = room("TEST");
         assert!(create(&own, &original).await?);
-        let raw: String = redis::get(&own).await?.unwrap();
+        let raw: String = redis::default_connection()?
+            .command("HGET")
+            .arg(&own)
+            .arg("payload")
+            .await?;
         let _: String = redis::default_connection()?
             .command("SET")
             .arg(&foreign)
@@ -266,6 +314,7 @@ mod tests {
         let initial = room("TEST");
         assert!(create(&key, &initial).await?);
         assert!(!create(&key, &room("TEST")).await?);
+        let original = version(&key).await?.unwrap();
         let mut stale = version(&key).await?.unwrap();
         let mut current = version(&key).await?.unwrap();
         let ttl_before: i64 = redis::default_connection()?.command("PTTL").arg(&key).await?;
@@ -283,6 +332,10 @@ mod tests {
 
         let replacement = room("TEST");
         assert!(create(&key, &replacement).await?);
+        // Both rooms start at storage revision 0; the generation guard rejects the stale writer.
+        assert_eq!(original.rev, 0);
+        assert!(!replace(&key, &original).await?);
+        assert!(!delete(&key, &original).await?);
         assert!(!replace(&key, &locked).await?);
         assert!(!delete(&key, &locked).await?);
         let count: i64 = redis::default_connection()?

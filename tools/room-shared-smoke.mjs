@@ -139,16 +139,15 @@ try {
         guests.map(async (guest, index) => {
             for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
                 const sent = performance.now();
-                const snapshot = await request(
+                const ack = await request(
                     (index + sequence) % 2 ? primary : peer,
                     round + sequence + '/0',
                     'POST',
                     guest.auth,
                 );
                 latencies.push(performance.now() - sent);
-                const score = snapshot.round.scores.find((entry) => entry.id === guest.room.own_id);
-                assert.equal(score.sequence, sequence);
-                assert.equal(score.score, sequence);
+                assert.equal(ack.sequence, sequence);
+                assert.equal(ack.score, sequence);
                 if (sequence < tapsPerPlayer) await delay(75);
             }
         }),
@@ -205,11 +204,11 @@ try {
                         return { status: response.status };
                     }
                     assert.equal(response.status, 200, 'Paced input must be accepted or explicitly backpressured');
-                    const snapshot = await response.json();
-                    const score = snapshot.round.scores.find((entry) => entry.id === guest.room.own_id);
-                    assert.equal(score.sequence, sequence);
-                    assert.ok(score.score >= 1 && score.score <= sequence);
-                    return { status: 200, score };
+                    const ack = await response.json();
+                    assert.equal(ack.round, undefined);
+                    assert.equal(ack.sequence, sequence);
+                    assert.ok(ack.score >= 1 && ack.score <= sequence);
+                    return { status: 200, score: { sequence: ack.sequence, score: ack.score } };
                 },
             }),
         ),
@@ -220,7 +219,8 @@ try {
         assert.equal(report.attempted + report.skipped, ticks);
         const own = rapidResult.round.scores.find((entry) => entry.id === guests[index].room.own_id);
         assert.ok(report.latest, 'Each player must commit at least one input');
-        assert.deepEqual(own, report.latest);
+        assert.equal(own.sequence, report.latest.sequence);
+        assert.equal(own.score, report.latest.score);
     }
     const rapidMetrics = {
         workload: 'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
@@ -386,16 +386,15 @@ async function multiRoomPlaylists() {
                         room.guests.map(async (guest, playerIndex) => {
                             for (let sequence = 1; sequence <= taps; sequence++) {
                                 const sent = performance.now();
-                                const state = await request(
+                                const ack = await request(
                                     (roomIndex + playerIndex + sequence) % 2 ? primary : peer,
                                     input + sequence + '/0',
                                     'POST',
                                     guest.auth,
                                 );
                                 latencies.push(performance.now() - sent);
-                                const own = state.round.scores.find((score) => score.id === guest.room.own_id);
-                                assert.equal(own.score, sequence);
-                                assert.equal(own.sequence, sequence);
+                                assert.equal(ack.score, sequence);
+                                assert.equal(ack.sequence, sequence);
                                 if (sequence < taps) await delay(75);
                             }
                         }),
@@ -640,11 +639,11 @@ async function continuousNetworkQualification(displayCount = 0) {
                             result = { status: response.status };
                         } else {
                             assert.equal(response.status, 200);
-                            const snapshot = await response.json();
-                            const score = snapshot.round.scores.find((entry) => entry.id === guest.room.own_id);
-                            assert.equal(score.sequence, sequence);
-                            assert.ok(score.score >= 0 && score.score <= snapshot.round.data.tick);
-                            result = { status: 200, score };
+                            const ack = await response.json();
+                            assert.equal(ack.round, undefined);
+                            assert.equal(ack.sequence, sequence);
+                            assert.ok(ack.score >= 0);
+                            result = { status: 200, score: { sequence: ack.sequence, score: ack.score } };
                         }
                         if (guest.delayMs) await delay(guest.delayMs);
                         return result;

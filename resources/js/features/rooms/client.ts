@@ -70,6 +70,12 @@ export interface Snapshot {
 
 export type InputResult = { accepted: true } | { accepted: false; retryAfterMs: number };
 
+export interface InputAck {
+    revision: number;
+    sequence: number;
+    score: number;
+}
+
 export interface Admission {
     code: string;
     room: Snapshot;

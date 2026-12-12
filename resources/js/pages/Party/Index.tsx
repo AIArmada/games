@@ -13,7 +13,7 @@ import {
     roomRequest,
     snapshotRetryDelay,
 } from '../../features/rooms/client';
-import type { Admission, Credentials, InputResult, Snapshot } from '../../features/rooms/client';
+import type { Admission, Credentials, InputAck, InputResult, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
 import { subscribe } from '../../features/rooms/realtime';
@@ -338,12 +338,13 @@ export default function Index({
         }
         const current = generation.current;
         try {
-            const next = await roomRequest<Snapshot>(
+            const next = await roomRequest<Snapshot | InputAck>(
                 '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value,
                 'POST',
                 credentials.channel,
             );
             if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
+            if (!('round' in next)) return { accepted: true };
             setRoom((previous) => newestSnapshot(previous, next));
             return { accepted: true };
         } catch (failure) {

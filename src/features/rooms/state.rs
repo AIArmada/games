@@ -148,7 +148,21 @@ fn digest(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
 
+impl Snapshot {
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(super) fn own_id(&self) -> Option<&str> {
+        self.own_id.as_deref()
+    }
+}
+
 impl Room {
+    pub fn instance(&self) -> &str {
+        &self.instance
+    }
+
     pub fn new(code: String, instance: String, token: &str, expires_at: i64) -> Self {
         Self {
             code,
