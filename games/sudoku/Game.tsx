@@ -1481,7 +1481,7 @@ export default function Game({ locale }: GameProps) {
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
                                             (isPeer && !cell?.given ? ' brightness-125' : '') +
                                             ((sameDigit || isHighlighted) && !isSelected
-                                                ? ' ring-2 ring-amber-200/80'
+                                                ? ' brightness-125 ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,.65)]'
                                                 : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
                                             (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
@@ -1820,7 +1820,7 @@ export default function Game({ locale }: GameProps) {
                                                   ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100'
                                                   : 'border-amber-200/40 bg-linear-to-b from-amber-200/90 to-amber-500/90 text-teal-950 hover:-translate-y-0.5') +
                                             (highlightDigit === number && visionDigit !== number
-                                                ? ' ring-2 ring-amber-300'
+                                                ? ' ring-2 ring-amber-600'
                                                 : '')
                                         }
                                     >
