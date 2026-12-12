@@ -1262,107 +1262,103 @@ export default function Game({ locale }: GameProps) {
             onKeyDown={keyboard}
             onPointerDown={() => unlockAudio(preferences.sound)}
             data-sg-reduced={preferences.reduceMotion}
-            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:w-full"
+            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:w-full md:grid-cols-[auto_22rem] md:justify-center md:gap-x-4 md:gap-y-2"
         >
             <style>{SCENE_CSS}</style>
-            <div className="px-2 pt-2 sm:px-0 sm:pt-0">
-                <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
+            <div className="px-2 pt-2 sm:px-0 sm:pt-0 md:contents">
+                <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0 md:contents">
                     <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold md:hidden">
                         {difficultyLabel}
                     </span>
-                    <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
-                        <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
-                            {copy.restored}
-                        </span>
-                        <span data-testid="sudoku-filled" className="text-xs font-black tabular-nums sm:text-sm">
-                            {board?.filled ?? 0}
-                            <span className="text-xs font-bold text-teal-100/50">/81</span>
-                        </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
-                        <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
-                            {copy.gardens}
-                        </span>
-                        <span data-testid="sudoku-gardens" className="text-xs font-black tabular-nums sm:text-sm">
-                            {gardensDone}
-                            <span className="text-xs font-bold text-teal-100/50">/9</span>
-                        </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
-                        <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.harmony}</span>
-                        <span
-                            data-testid="sudoku-harmony"
-                            className="text-xs font-black tabular-nums text-amber-200 sm:text-sm"
-                        >
-                            {score}
-                        </span>
-                    </div>
-                    {saved !== null && (
-                        <p
-                            data-testid="sudoku-save-status"
-                            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 sm:px-3 sm:py-1.5 md:max-w-72"
-                        >
-                            <span
-                                aria-hidden="true"
-                                className={
-                                    'size-1.5 shrink-0 rounded-full ' + (saved ? 'bg-emerald-300' : 'bg-rose-300')
-                                }
-                            />
-                            <span className="truncate md:sr-only">
-                                {resumed ? copy.resumed + ' · ' : ''}
-                                {saved ? copy.saved : copy.unsaved}
+                    <div className="contents md:col-start-2 md:row-start-2 md:grid md:grid-cols-3 md:gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
+                                {copy.restored}
                             </span>
-                            <span className="hidden md:inline">
-                                {resumed ? copy.resumedShort + ' · ' : ''}
-                                {saved ? copy.savedShort : copy.unsavedShort}
-                            </span>
-                        </p>
-                    )}
-                    {cascade >= 2 && (
-                        <span
-                            data-testid="sudoku-cascade"
-                            className="shrink-0 rounded-full bg-amber-400/25 px-2 py-1 text-xs font-black text-amber-200 sm:px-3 sm:py-1.5"
-                        >
-                            {copy.cascade} ×{cascade}
-                        </span>
-                    )}
-                    {mode === 'rush' && (
-                        <span
-                            data-testid="sudoku-rush"
-                            className={
-                                'shrink-0 rounded-full bg-rose-400/20 px-2 py-1 text-xs font-black tabular-nums text-rose-100 sm:ml-auto sm:px-3 sm:py-1.5 sm:text-sm' +
-                                (rushLeft <= 30 && !finished ? ' [animation:sg-heartbeat_1s_ease-in-out_infinite]' : '')
-                            }
-                        >
-                            {duration(rushLeft)}
-                        </span>
-                    )}
-                    <div className="flex shrink-0 items-center gap-2 md:ml-auto">
-                        <div
-                            className={
-                                'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex' +
-                                (preferences.timer === 'always' ? '' : ' md:hidden')
-                            }
-                        >
-                            <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.elapsed}</span>
-                            <span className="text-sm font-black tabular-nums">
-                                <Clock
-                                    running={running}
-                                    offset={clockOffset}
-                                    resetKey={clockKey}
-                                    onElapsed={onElapsed}
-                                    visible={preferences.timer === 'always'}
-                                />
+                            <span data-testid="sudoku-filled" className="text-xs font-black tabular-nums sm:text-sm">
+                                {board?.filled ?? 0}
+                                <span className="text-xs font-bold text-teal-100/50">/81</span>
                             </span>
                         </div>
-                        <button
-                            type="button"
-                            aria-label={copy.settings}
-                            onClick={() => setSettingsOpen(true)}
-                            className="hidden size-9 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 md:grid"
-                        >
-                            ⚙
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
+                                {copy.gardens}
+                            </span>
+                            <span data-testid="sudoku-gardens" className="text-xs font-black tabular-nums sm:text-sm">
+                                {gardensDone}
+                                <span className="text-xs font-bold text-teal-100/50">/9</span>
+                            </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.harmony}</span>
+                            <span
+                                data-testid="sudoku-harmony"
+                                className="text-xs font-black tabular-nums text-amber-200 sm:text-sm"
+                            >
+                                {score}
+                            </span>
+                        </div>
+                        {saved !== null && (
+                            <p
+                                data-testid="sudoku-save-status"
+                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 sm:px-3 sm:py-1.5 md:col-span-3"
+                            >
+                                <span
+                                    aria-hidden="true"
+                                    className={
+                                        'size-1.5 shrink-0 rounded-full ' + (saved ? 'bg-emerald-300' : 'bg-rose-300')
+                                    }
+                                />
+                                <span className="truncate md:sr-only">
+                                    {resumed ? copy.resumed + ' · ' : ''}
+                                    {saved ? copy.saved : copy.unsaved}
+                                </span>
+                                <span className="hidden md:inline">
+                                    {resumed ? copy.resumedShort + ' · ' : ''}
+                                    {saved ? copy.savedShort : copy.unsavedShort}
+                                </span>
+                            </p>
+                        )}
+                        <div className="contents md:col-span-3 md:flex md:flex-wrap md:items-center md:gap-2">
+                            {cascade >= 2 && (
+                                <span
+                                    data-testid="sudoku-cascade"
+                                    className="shrink-0 rounded-full bg-amber-400/25 px-2 py-1 text-xs font-black text-amber-200 sm:px-3 sm:py-1.5"
+                                >
+                                    {copy.cascade} ×{cascade}
+                                </span>
+                            )}
+                            {mode === 'rush' && (
+                                <span
+                                    data-testid="sudoku-rush"
+                                    className={
+                                        'shrink-0 rounded-full bg-rose-400/20 px-2 py-1 text-xs font-black tabular-nums text-rose-100 sm:ml-auto sm:px-3 sm:py-1.5 sm:text-sm' +
+                                        (rushLeft <= 30 && !finished
+                                            ? ' [animation:sg-heartbeat_1s_ease-in-out_infinite]'
+                                            : '')
+                                    }
+                                >
+                                    {duration(rushLeft)}
+                                </span>
+                            )}
+                            <div
+                                className={
+                                    'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex md:ml-auto ' +
+                                    (preferences.timer === 'always' ? 'md:flex' : 'md:hidden')
+                                }
+                            >
+                                <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.elapsed}</span>
+                                <span className="text-sm font-black tabular-nums">
+                                    <Clock
+                                        running={running}
+                                        offset={clockOffset}
+                                        resetKey={clockKey}
+                                        onElapsed={onElapsed}
+                                        visible={preferences.timer === 'always'}
+                                    />
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -1382,7 +1378,10 @@ export default function Game({ locale }: GameProps) {
                 </div>
 
                 {cascade >= 2 && (
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+                    <div
+                        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10 md:col-start-2 md:row-start-3 md:mt-0"
+                        aria-hidden="true"
+                    >
                         <div
                             key={cascadeSeq}
                             className="h-full bg-amber-300"
@@ -1395,7 +1394,7 @@ export default function Game({ locale }: GameProps) {
                 )}
 
                 {coach && (
-                    <div className="mt-3 hidden items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm sm:flex md:max-w-[42rem]">
+                    <div className="mt-3 hidden items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm sm:flex md:col-start-1 md:row-start-2 md:mt-0 md:w-0 md:min-w-full md:max-w-[42rem]">
                         <div className="min-w-0">
                             <p className="font-black">{copy.coachTitle}</p>
                             <p className="text-teal-100/70">{copy.coachBody}</p>
@@ -1416,7 +1415,7 @@ export default function Game({ locale }: GameProps) {
 
             <div
                 className={
-                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:min-h-7 md:w-fit md:max-w-[36rem]' +
+                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem]' +
                     (coach ? ' sm:hidden' : '')
                 }
                 role="status"
@@ -1452,10 +1451,10 @@ export default function Game({ locale }: GameProps) {
                 )}
             </div>
 
-            <div className="mt-2 grid min-h-0 flex-1 gap-4 md:grid-cols-[auto_22rem] md:justify-center">
+            <div className="mt-2 grid min-h-0 flex-1 gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:w-fit"
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:col-start-1 md:row-start-4 md:w-fit"
                     style={{ background: skyBackground }}
                 >
                     <svg
@@ -1801,7 +1800,7 @@ export default function Game({ locale }: GameProps) {
                     )}
                 </div>
 
-                <div className="grid min-h-0 gap-3">
+                <div className="grid min-h-0 gap-3 md:col-start-2 md:row-start-4">
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +

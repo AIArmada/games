@@ -5,8 +5,8 @@ export default async function verify({ page, output }) {
     await page.getByRole('heading', { name: 'Sudoku Prism', exact: true }).waitFor();
     await playPuzzle(page, output, 'sudoku-offline');
     await page.getByLabel('Language').selectOption('ms');
-    await page.getByRole('button', { name: 'Tetapan', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Tetapan', exact: true }).click();
+    await page.getByTestId('appbar-game-menu').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Tetapan', exact: true }).click();
     await page
         .getByRole('dialog')
         .getByRole('combobox', { name: /Tahap teka-teki/ })
