@@ -34,6 +34,20 @@ Main CI: .github/workflows/ci.yml; Bevy: .github/workflows/engine-probe.yml. Bro
 
 Proposed release stages: build locked server/assets, isolated staging DB/cache, migrate approved schema, health and real browser smoke, security/secret checks, cache policy, rollback plan, controlled rollout, observe error rate/latency/resource/queue saturation, then production. Keep assets content-hashed; active games remain version-consistent. No backward-compat shims or destructive migration rewrite on real data. Document rollout/rollback and DB recovery with tested procedures before first launch. Do not delete or reset a user environment without explicit approval.
 
+### Staging redeploy on this host (Supervisor)
+
+Staging (`https://games.masyuk.com`) is not a packaged deployment: Supervisor programs `aiarmada-games-staging-web` (`target/release/games serve`, behind nginx on its `SERVER_PORT`) and `aiarmada-games-staging-reverb` (`reverb:start`) run directly from this checkout, so `public/build/` and `target/release/games` on disk are the deployment. The running web server caches its asset manifest at startup. Rebuilding assets in this directory (for example a local `npm run build` during verification) without restarting the web program leaves the served HTML referencing hashed asset files that no longer exist — every `/build/assets/*` request 404s and the site renders blank. Never build frontend assets in this checkout while staging is serving from it unless the restart below follows in the same operation.
+
+Redeploy with the script, which builds assets and the release binary, restarts both Supervisor programs, and verifies that every asset referenced by the homepage returns HTTP 200:
+
+```sh
+tools/redeploy-staging.sh
+```
+
+The script refuses a dirty working tree (`ALLOW_DIRTY_REDEPLOY=1` overrides for an explicit operator decision), restarts programs by their `:instance` names (`aiarmada-games-staging-web:*` — the bare program name reports “no such process”), and polls the upstream `/up` health endpoint before verifying assets. `SITE_URL` overrides the verification URL; `DRY_RUN=1` prints the commands without executing them. Logs: `~/.forge/daemon-games-masyuk-staging-web.log` and `~/.forge/daemon-games-masyuk-staging-reverb.log`.
+
+Before redeploying a revision that changes party round serialization, manifest versions, or schema, complete the room drain in the paragraphs below first; the script does not drain rooms or run migrations. Rollback: check out the previous known-good commit (clean tree) and re-run the same script, which rebuilds the matching assets and binary and restarts both programs; verify the homepage assets again with the script’s output.
+
 ## Cargo build cache
 
 The repository's .cargo/config.toml uses the framework's shared build directory, and Cargo.toml retains reduced debug info for dependencies. Preview cleanup with cargo clean --dry-run; prefer cargo clean --workspace for the current application. Unqualified cargo clean can remove the shared cache used by other Laravel Rust projects. Do not perform shared cleanup without authorization.
