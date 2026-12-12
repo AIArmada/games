@@ -1202,7 +1202,7 @@ export default function Game({ locale }: GameProps) {
             onKeyDown={keyboard}
             onPointerDown={() => unlockAudio(preferences.sound)}
             data-sg-reduced={preferences.reduceMotion}
-            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:w-full md:grid-cols-[auto_22rem] md:justify-center md:gap-x-4 md:gap-y-2"
+            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:w-full md:grid-cols-[auto_22rem] md:justify-center md:gap-x-4 md:gap-y-2 md:p-4"
         >
             <style>{SCENE_CSS}</style>
             <div className="px-2 pt-2 sm:px-0 sm:pt-0 md:contents">
@@ -1400,7 +1400,13 @@ export default function Game({ locale }: GameProps) {
                 >
                     <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-0">
                         <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_11rem)))] md:max-w-[1280px]"
+                            className={`mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:max-w-[1280px] ${
+                                coach
+                                    ? 'md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_11rem)))]'
+                                    : notice || hint || visionDigit
+                                      ? 'md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_9rem)))]'
+                                      : 'md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_6rem)))]'
+                            }`}
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
