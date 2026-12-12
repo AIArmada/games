@@ -27,7 +27,7 @@ benchmarks/multiplayer-load/target/release/multiplayer-load \
 | `--players` | 8 | Approved players per room, host excluded (1–8) |
 | `--hz` | 10 | Offered input rate per player (1–20; Fast Tap rejects taps closer than 35 ms) |
 | `--duration-secs` | 8 | Input window per room (1–9; within the 10 s Fast Tap play window after its 3 s countdown) |
-| `--redis-url` | unset | Optional `redis://…` URL; samples `INFO stats` `total_commands_processed` before/after and reports delta ops/sec and ops/sec/room |
+| `--redis-url` | unset | Optional `redis://…` URL; samples `INFO stats commandstats` before/after and reports total and per-command deltas, ops/sec and ops/sec/room |
 
 Every flag also accepts a `MULTIPLAYER_LOAD_*` environment equivalent
 (`MULTIPLAYER_LOAD_BASE_URL`, `MULTIPLAYER_LOAD_ROOMS`, …).
@@ -36,15 +36,15 @@ Every flag also accepts a `MULTIPLAYER_LOAD_*` environment equivalent
 
 - Input latency p50/p95/p99 in ms (target: p99 < 25 ms), plus p99 scheduling lateness.
 - Planned, scheduled, attempted, skipped, accepted and failed input counts.
-- Every successful input must return an exact sequence, revision and authoritative score. Every SSE observer must reach a valid terminal snapshot whose scores and sequences match the acknowledged commands.
+- Every successful input must return an exact sequence, revision and authoritative score. Every SSE observer must reach a valid terminal snapshot whose scores and sequences match the acknowledged commands. During the offered input window each observer must also receive live data without a gap above max(500 ms, two offered input periods).
 - The process exits nonzero if any room, input, SSE stream, convergence check, workload completeness check or the p99 target fails. Report JSON is still emitted.
 - HTTP status counts for inputs and SSE opens (targets: zero `503` CAS
   exhaustion, zero `429` reservation-cap rejections).
 - Peak concurrent SSE streams held, data frames and keep-alive comments
   received.
-- Redis `total_commands_processed` delta → ops/sec and ops/sec/room
-  when `--redis-url` is given. On a shared Redis instance this includes
-  unrelated clients; use an isolated instance/namespace for clean runs.
+- Redis `total_commands_processed` and per-command call deltas, ops/sec and ops/sec/room
+  when `--redis-url` is given. Global counters include unrelated clients and Lua command calls;
+  use a dedicated instance for comparable runs (a namespace alone cannot isolate counters).
 
 The final line is `REPORT_JSON=…` with the same values machine-readable.
 

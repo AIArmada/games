@@ -390,9 +390,13 @@ async fn concurrent_authenticated_inputs_commit_distinct_revisions_and_converge(
     final_room.assert_ok().assert_json_count_at("round.scores", 4);
     let final_body = final_room.json();
     assert_eq!(final_body["revision"].as_u64(), revisions.last().copied());
-    assert!(final_body["round"]["scores"].as_array().unwrap().iter().all(|score| {
-        score["sequence"].as_u64() == Some(1) && score["score"].as_u64() == Some(1)
-    }));
+    assert!(
+        final_body["round"]["scores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|score| { score["sequence"].as_u64() == Some(1) && score["score"].as_u64() == Some(1) })
+    );
     app.delete(&path).party(&host).await.assert_ok();
 }
 

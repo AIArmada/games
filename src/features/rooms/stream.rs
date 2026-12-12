@@ -182,7 +182,9 @@ async fn broadcast_updates<F: std::future::Future<Output = bool>>(
             let room = receiver.borrow_and_update().clone();
             let Some(room) = room else { break };
             next = Instant::now() + BROADCAST_PERIOD;
-            let delivered = tokio::time::timeout(NOTIFY_TIMEOUT, notify(room)).await.unwrap_or(false);
+            let delivered = tokio::time::timeout(NOTIFY_TIMEOUT, notify(room))
+                .await
+                .unwrap_or(false);
             if delivered || receiver.has_changed().is_err() {
                 break;
             }
@@ -495,8 +497,8 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn invalidations_deliver_the_last_revision_even_without_further_updates() {
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn invalidations_deliver_the_last_revision_even_without_further_updates() -> laravel::Result<()> {
         let (updates, receiver) = watch::channel(None);
         let (sent, mut observed) = tokio::sync::mpsc::unbounded_channel();
         let worker = tokio::spawn(broadcast_updates(receiver, move |room| {
@@ -508,7 +510,9 @@ mod tests {
         }));
         updates.send_replace(Some(Arc::new(test_room("TEST"))));
         assert_eq!(
-            tokio::time::timeout(Duration::from_secs(2), observed.recv()).await.unwrap(),
+            tokio::time::timeout(Duration::from_secs(2), observed.recv())
+                .await
+                .unwrap(),
             Some(0)
         );
         let mut intermediate = test_room("TEST");
@@ -520,15 +524,18 @@ mod tests {
         updates.send_replace(Some(Arc::new(latest)));
         drop(updates);
         assert_eq!(
-            tokio::time::timeout(Duration::from_secs(2), observed.recv()).await.unwrap(),
+            tokio::time::timeout(Duration::from_secs(2), observed.recv())
+                .await
+                .unwrap(),
             Some(2)
         );
         worker.await.unwrap();
         assert_eq!(observed.recv().await, None);
+        Ok(())
     }
 
-    #[tokio::test]
-    async fn failed_invalidation_retries_without_waiting_for_a_new_revision() {
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn failed_invalidation_retries_without_waiting_for_a_new_revision() -> laravel::Result<()> {
         let (updates, receiver) = watch::channel(None);
         let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (sent, mut observed) = tokio::sync::mpsc::unbounded_channel();
@@ -544,13 +551,16 @@ mod tests {
         updates.send_replace(Some(Arc::new(test_room("TEST"))));
         for _ in 0..2 {
             assert_eq!(
-                tokio::time::timeout(Duration::from_secs(2), observed.recv()).await.unwrap(),
+                tokio::time::timeout(Duration::from_secs(2), observed.recv())
+                    .await
+                    .unwrap(),
                 Some(0)
             );
         }
         drop(updates);
         worker.await.unwrap();
         assert_eq!(observed.recv().await, None);
+        Ok(())
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]
@@ -558,7 +568,11 @@ mod tests {
         let key = format!("hub-error-{}:party:room:TEST", str::random(12));
         let room = test_room("TEST");
         let generation = room.instance().to_owned();
-        let _: String = redis::default_connection()?.command("SET").arg(&key).arg("invalid").await?;
+        let _: String = redis::default_connection()?
+            .command("SET")
+            .arg(&key)
+            .arg("invalid")
+            .await?;
         let (hub, mut receiver) = hub_for(&key, &generation, Some(room));
         assert!(
             tokio::time::timeout(Duration::from_secs(2), receiver.changed())
