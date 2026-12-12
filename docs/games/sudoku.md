@@ -2,7 +2,7 @@
 
 Sudoku Prism is a solo 9 by 9 Sudoku. The player wakes a night garden one deduction at a time. Completed rows, columns, and 3 by 3 gardens move the stage from dusk toward dawn. One lantern lights for each completed garden.
 
-The manifest in `games/sudoku/game.json` declares version 0.7.2 and `renderer: "dom"` for solo mode. The board is 81 DOM buttons. WebGL is not required. Rust rules run locally in WASM. The source is `games/sudoku/rules.rs`, exported through `games/sudoku/wasm.rs` and loaded by `games/sudoku/wasm.ts`.
+The manifest in `games/sudoku/game.json` declares version 0.7.3 and `renderer: "dom"` for solo mode. The board is 81 DOM buttons. WebGL is not required. Rust rules run locally in WASM. The source is `games/sudoku/rules.rs`, exported through `games/sudoku/wasm.rs` and loaded by `games/sudoku/wasm.ts`.
 
 The manifest marks results as `practice-only`. Browser scores, times, and saved puzzles stay on the device. No cartridge code sends them to a server. Treat every browser value as untrusted practice data, not a competitive or account result.
 
