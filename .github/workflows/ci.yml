@@ -173,6 +173,7 @@ jobs:
             - name: Check formatting
               run: |
                   cargo fmt --check
+                  cargo fmt --manifest-path benchmarks/multiplayer-load/Cargo.toml --check
                   find games -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
 
             - uses: Swatinem/rust-cache@v2
@@ -180,7 +181,10 @@ jobs:
                   cache-on-failure: true
 
             - name: Lint
-              run: cargo clippy --locked --all-targets -- -D warnings
+              run: |
+                  cargo clippy --locked --all-targets -- -D warnings
+                  cargo clippy --locked --manifest-path benchmarks/multiplayer-load/Cargo.toml --all-targets -- -D warnings
+                  cargo test --locked --manifest-path benchmarks/multiplayer-load/Cargo.toml
 
             - name: Pre-create PostgreSQL test slot databases
               env:
@@ -547,6 +551,7 @@ jobs:
                   BROWSER_REVERB_HOST: 127.0.0.1
                   BROWSER_REVERB_PORT: 8080
                   BROWSER_REVERB_SCHEME: http
+                  ROOM_LOAD_PROFILE: ${{ inputs.room_load_profile || (contains(github.event.pull_request.labels.*.name, 'sustained-load') && 'sustained' || 'smoke') }}
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
@@ -571,10 +576,23 @@ jobs:
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
                   node tools/release-preflight.mjs "$APP_URL" --local
+                  if [[ "$ROOM_LOAD_PROFILE" == sustained ]]; then
+                      set -o pipefail
+                      cargo run --release --locked --manifest-path benchmarks/multiplayer-load/Cargo.toml -- \
+                          --base-url "$APP_URL" --rooms 20 --players 8 --hz 10 --duration-secs 8 \
+                          --redis-url "$REDIS_URL" | tee "$RUNNER_TEMP/multiplayer-load.log"
+                  fi
                   kill -0 "$reverb"
                   kill "$server" "$reverb"
                   wait "$server" "$reverb" || true
                   trap - EXIT
+            - name: Multiplayer load evidence
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: multiplayer-load
+                  path: ${{ runner.temp }}/multiplayer-load.log
+                  if-no-files-found: ignore
             - name: Publish verified release archive
               uses: actions/upload-artifact@v4
               with:

@@ -171,7 +171,10 @@ fn remove_hub(key: &HubKey, hub: &Arc<RoomHub>, idle_only: bool) -> bool {
     true
 }
 
-async fn broadcast_updates(mut receiver: watch::Receiver<Option<Arc<Room>>>) {
+async fn broadcast_updates<F: std::future::Future<Output = bool>>(
+    mut receiver: watch::Receiver<Option<Arc<Room>>>,
+    notify: impl Fn(Arc<Room>) -> F,
+) {
     let mut next = Instant::now();
     while receiver.changed().await.is_ok() {
         loop {
@@ -179,9 +182,7 @@ async fn broadcast_updates(mut receiver: watch::Receiver<Option<Arc<Room>>>) {
             let room = receiver.borrow_and_update().clone();
             let Some(room) = room else { break };
             next = Instant::now() + BROADCAST_PERIOD;
-            let delivered = tokio::time::timeout(NOTIFY_TIMEOUT, super::realtime::notify(room.active_channels()))
-                .await
-                .unwrap_or(false);
+            let delivered = tokio::time::timeout(NOTIFY_TIMEOUT, notify(room)).await.unwrap_or(false);
             if delivered || receiver.has_changed().is_err() {
                 break;
             }
@@ -219,7 +220,12 @@ async fn poll_hub(key: HubKey, hub: Arc<RoomHub>, updates: watch::Sender<Option<
 
 async fn run_hub(key: HubKey, hub: Arc<RoomHub>) {
     let (updates, receiver) = watch::channel(None);
-    tokio::join!(poll_hub(key, hub, updates), broadcast_updates(receiver));
+    tokio::join!(
+        poll_hub(key, hub, updates),
+        broadcast_updates(receiver, |room| async move {
+            super::realtime::notify(room.active_channels()).await
+        })
+    );
 }
 
 fn current_round(snapshot: &Snapshot, id: &str) -> bool {
@@ -486,6 +492,83 @@ mod tests {
         drop(receiver);
         wait_unregistered(&key).await;
         storage::change_from(&key, None, |_room, _at| Ok(Change::Delete(()))).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn invalidations_deliver_the_last_revision_even_without_further_updates() {
+        let (updates, receiver) = watch::channel(None);
+        let (sent, mut observed) = tokio::sync::mpsc::unbounded_channel();
+        let worker = tokio::spawn(broadcast_updates(receiver, move |room| {
+            let sent = sent.clone();
+            async move {
+                sent.send(room.revision()).unwrap();
+                true
+            }
+        }));
+        updates.send_replace(Some(Arc::new(test_room("TEST"))));
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), observed.recv()).await.unwrap(),
+            Some(0)
+        );
+        let mut intermediate = test_room("TEST");
+        intermediate.set_locked(true);
+        updates.send_replace(Some(Arc::new(intermediate)));
+        let mut latest = test_room("TEST");
+        latest.set_locked(true);
+        latest.set_locked(false);
+        updates.send_replace(Some(Arc::new(latest)));
+        drop(updates);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), observed.recv()).await.unwrap(),
+            Some(2)
+        );
+        worker.await.unwrap();
+        assert_eq!(observed.recv().await, None);
+    }
+
+    #[tokio::test]
+    async fn failed_invalidation_retries_without_waiting_for_a_new_revision() {
+        let (updates, receiver) = watch::channel(None);
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (sent, mut observed) = tokio::sync::mpsc::unbounded_channel();
+        let worker = tokio::spawn(broadcast_updates(receiver, move |room| {
+            let sent = sent.clone();
+            let attempts = attempts.clone();
+            async move {
+                let attempt = attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                sent.send(room.revision()).unwrap();
+                attempt > 0
+            }
+        }));
+        updates.send_replace(Some(Arc::new(test_room("TEST"))));
+        for _ in 0..2 {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(2), observed.recv()).await.unwrap(),
+                Some(0)
+            );
+        }
+        drop(updates);
+        worker.await.unwrap();
+        assert_eq!(observed.recv().await, None);
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn malformed_redis_room_terminates_the_hub() -> laravel::Result<()> {
+        let key = format!("hub-error-{}:party:room:TEST", str::random(12));
+        let room = test_room("TEST");
+        let generation = room.instance().to_owned();
+        let _: String = redis::default_connection()?.command("SET").arg(&key).arg("invalid").await?;
+        let (hub, mut receiver) = hub_for(&key, &generation, Some(room));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), receiver.changed())
+                .await
+                .is_ok_and(|result| result.is_ok())
+        );
+        assert!(receiver.borrow().is_none());
+        assert!(!hub_registered(&key));
+        drop(hub);
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
         Ok(())
     }
 

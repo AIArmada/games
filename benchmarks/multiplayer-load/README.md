@@ -14,9 +14,8 @@ admission, rate-limit, and reservation rules.
 
 ```sh
 cargo build --release --manifest-path benchmarks/multiplayer-load/Cargo.toml
-# server defaults this harness targets (example):
-ROOM_REDIS_NAMESPACE=bench-local \
-  benchmarks/multiplayer-load/target/release/multiplayer-load \
+# Start the release server separately with its own Redis instance and namespace.
+benchmarks/multiplayer-load/target/release/multiplayer-load \
   --base-url http://127.0.0.1:8000 --rooms 20 --players 8 --hz 10 \
   --duration-secs 8 --redis-url redis://127.0.0.1:6379/0
 ```
@@ -64,5 +63,6 @@ The final line is `REPORT_JSON=…` with the same values machine-readable.
   abuse ceilings; real clients behind one NAT remain subject to those
   ceilings. Requires a platform that routes the loopback /8 locally
   (Linux does).
-- Numbers from one local debug server on one host are a bounded
+- The CI sustained-load profile runs this strict workload against the packaged release and publishes the log. Default CI compiles and tests the standalone harness without asserting noisy runner tail latency.
+- Numbers from one local server on one host are a bounded
   qualification, not a production capacity or WAN claim.

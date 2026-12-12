@@ -201,7 +201,13 @@ export default function Index({
             realtime,
             () => {
                 if (
-                    !hasLiveFrameStream(frameHealth.current, current, credentials.channel, activeRound.current, performance.now())
+                    !hasLiveFrameStream(
+                        frameHealth.current,
+                        current,
+                        credentials.channel,
+                        activeRound.current,
+                        performance.now(),
+                    )
                 ) {
                     invalidate();
                 }

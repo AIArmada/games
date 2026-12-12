@@ -90,6 +90,7 @@ struct Stats {
     schedule_lag_ms: Mutex<Vec<f64>>,
     scheduled: AtomicU64,
     skipped: AtomicU64,
+    accepted: AtomicU64,
     input_status: Mutex<HashMap<u16, u64>>,
     sse_status: Mutex<HashMap<u16, u64>>,
     frames: AtomicU64,
@@ -334,9 +335,9 @@ async fn stream_task(
                     let snapshot: Value = serde_json::from_str(data)?;
                     let revision = snapshot["revision"].as_u64().ok_or("missing SSE revision")?;
                     let clock = snapshot["server_now_ms"].as_i64().ok_or("missing SSE clock")?;
-                    if snapshot["code"].as_str() != Some(&code)
-                        || snapshot["channel"].as_str() != Some(&admission.channel)
-                        || snapshot["round"]["id"].as_str() != Some(&round_id)
+                    if snapshot["code"].as_str() != Some(code.as_str())
+                        || snapshot["channel"].as_str() != Some(admission.channel.as_str())
+                        || snapshot["round"]["id"].as_str() != Some(round_id.as_str())
                         || previous.is_some_and(|(rev, time)| revision < rev || clock < time)
                     {
                         return Err("invalid SSE identity or ordering".into());
@@ -438,6 +439,7 @@ async fn run_room_inner(
                     Ok(Some(next)) if next >= score => {
                         sequence = tick + 1;
                         score = next;
+                        stats.accepted.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(_) => failed = true,
                     Err(error) => {
@@ -466,7 +468,10 @@ async fn run_room_inner(
     for handle in stream_handles {
         match handle.await {
             Ok(Ok(snapshot)) => {
-                let scores = snapshot["round"]["scores"].as_array().ok_or("missing SSE final scores")?;
+                let Some(scores) = snapshot["round"]["scores"].as_array() else {
+                    failed = true;
+                    continue;
+                };
                 if scores.len() != expected.len()
                     || !expected.iter().all(|(id, sequence, score)| {
                         scores.iter().any(|entry| {
@@ -613,7 +618,7 @@ async fn main() -> BenchResult<()> {
     let planned = config.rooms as u64 * config.players as u64 * config.hz * config.duration_secs;
     let scheduled = stats.scheduled.load(Ordering::Relaxed);
     let skipped = stats.skipped.load(Ordering::Relaxed);
-    let accepted = input_status.get(&200).copied().unwrap_or_default();
+    let accepted = stats.accepted.load(Ordering::Relaxed);
     let streams_expected = (config.rooms * (config.players + 1)) as u64;
     let streams_opened = sse_status.get(&200).copied().unwrap_or_default();
     let mut schedule_lag = stats.schedule_lag_ms.lock().unwrap().clone();
