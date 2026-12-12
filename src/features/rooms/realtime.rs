@@ -16,12 +16,14 @@ impl Broadcast for RoomChanged {
     }
 }
 
-pub async fn notify(mut channels: Vec<String>) {
+pub async fn notify(mut channels: Vec<String>) -> bool {
     channels.sort_unstable();
     channels.dedup();
     if let Err(error) = (RoomChanged { channels }).dispatch().await {
         laravel::report(error);
+        return false;
     }
+    true
 }
 
 pub fn channels() -> Channels {

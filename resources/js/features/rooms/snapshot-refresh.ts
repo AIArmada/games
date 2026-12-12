@@ -12,3 +12,28 @@ export function snapshotWaitMs(cadence: number, lastStartedAt: number, now: numb
     const wait = cadence === 250 ? lastStartedAt + cadence - now : cadence;
     return Math.max(0, wait, blockedUntil - now);
 }
+
+export interface FrameHealth {
+    generation: number;
+    channel: string;
+    round: string;
+    receivedFrame: boolean;
+    activityAt: number;
+}
+
+export function hasLiveFrameStream(
+    frame: FrameHealth | null,
+    generation: number,
+    channel: string,
+    round: string | null,
+    now: number,
+): boolean {
+    return (
+        frame !== null &&
+        frame.generation === generation &&
+        frame.channel === channel &&
+        frame.round === round &&
+        frame.receivedFrame &&
+        now - frame.activityAt < 1000
+    );
+}

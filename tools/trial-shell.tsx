@@ -35,15 +35,15 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
                     </select>
                 </label>
             </header>
-            <main id="main-content" tabIndex={-1} className="mx-auto grid max-w-6xl gap-4 px-4 pb-10 sm:px-8">
-                <div>
+            <main id="main-content" tabIndex={-1} className="grid w-full gap-4 pb-10">
+                <div className="mx-auto w-full max-w-6xl px-4 sm:px-8">
                     <h1 className="text-3xl font-black sm:text-4xl">{title}</h1>
                     <p className="mt-1 text-sm text-[#51645e]">{manifest.translations[locale].description}</p>
                 </div>
                 <CartridgeBoundary fallback={<p role="alert">{messages[locale].unavailable}</p>}>
                     <Game locale={locale} />
                 </CartridgeBoundary>
-                <p className="text-sm text-[#51645e]">
+                <p className="mx-auto w-full max-w-6xl px-4 text-sm text-[#51645e] sm:px-8">
                     {locale === 'ms'
                         ? 'Percubaan solo luar talian. Keputusan tidak dihantar ke pelayan.'
                         : 'Offline solo trial. Results are not sent to a server.'}

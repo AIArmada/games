@@ -346,6 +346,61 @@ async fn realtime_inputs_return_an_ack_without_a_room_changed_broadcast(app: App
 }
 
 #[laravel::test(app = app::testing::create_without_database)]
+async fn concurrent_authenticated_inputs_commit_distinct_revisions_and_converge(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+    let mut players = Vec::new();
+    for _ in 0..4 {
+        let joined = app.post(format!("{path}/members")).await;
+        joined.assert_ok();
+        let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+        app.post(format!("{path}/members/{id}/approval"))
+            .party(&host)
+            .await
+            .assert_ok();
+        players.push(AdmissionAuth::from(&joined));
+    }
+    let started = app.post(format!("{path}/rounds/fast-tap")).party(&host).await;
+    started.assert_ok();
+    let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
+    app.travel(4.seconds());
+    let input = format!("{path}/rounds/{round}/inputs/1/0");
+    let (a, b, c, d) = tokio::join!(
+        async { app.post(&input).party(&players[0]).await },
+        async { app.post(&input).party(&players[1]).await },
+        async { app.post(&input).party(&players[2]).await },
+        async { app.post(&input).party(&players[3]).await },
+    );
+    let mut revisions = Vec::new();
+    for response in [a, b, c, d] {
+        response
+            .assert_ok()
+            .assert_json_path("sequence", 1)
+            .assert_json_path("score", 1)
+            .assert_json_missing_path("round");
+        revisions.push(response.json()["revision"].as_u64().unwrap());
+    }
+    revisions.sort_unstable();
+    revisions.dedup();
+    assert_eq!(revisions.len(), 4);
+    let final_room = app.get(&path).party(&host).await;
+    final_room.assert_ok().assert_json_count_at("round.scores", 4);
+    let final_body = final_room.json();
+    assert_eq!(final_body["revision"].as_u64(), revisions.last().copied());
+    assert!(
+        final_body["round"]["scores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|score| { score["sequence"].as_u64() == Some(1) && score["score"].as_u64() == Some(1) })
+    );
+    app.delete(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test(app = app::testing::create_without_database)]
 async fn turn_based_inputs_return_a_snapshot_and_broadcast_room_changed(app: Application) {
     app.freeze_time();
     let broadcasts = laravel::broadcast::fake();

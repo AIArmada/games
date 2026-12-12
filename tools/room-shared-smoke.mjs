@@ -61,257 +61,264 @@ async function authorize(base, channel, auth, expected) {
     }
 }
 
-const crossOrigin = await fetch(primary + '/api/rooms', {
-    method: 'POST',
-    headers: { Accept: 'application/json', Origin: 'https://unrelated.example' },
-});
-assert.equal(crossOrigin.status, 403);
-assert.match(crossOrigin.headers.get('cache-control') ?? '', /no-store/);
-const oversized = await fetch(primary + '/api/rooms', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: 'x'.repeat(4096) }),
-});
-assert.equal(oversized.status, 413);
-
-const host = await request(primary, '', 'POST');
-const path = '/' + host.code;
-const auth = host.auth;
-try {
-    assert.equal((await request(peer, path, 'GET', auth)).role, 'host');
-    await authorize(peer, host.room.channel, auth, 200);
-    await authorize(peer, host.room.channel, undefined, 403);
-    const subscriptionResults = await Promise.all(
-        Array.from({ length: 12 }, async (_, index) => {
-            const response = await fetch((index % 2 ? peer : primary) + '/api/room-broadcast/auth', {
-                method: 'POST',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Party-Admission': auth.channel,
-                    Cookie: auth.cookie,
-                },
-                body: JSON.stringify({ socket_id: '1.2', channel_name: 'private-' + host.room.channel }),
-                signal: AbortSignal.timeout(10000),
-            });
-            assert.match(response.headers.get('cache-control') ?? '', /no-store/);
-            if (response.status === 429) assert.ok(response.headers.get('retry-after'));
-            return response.status;
-        }),
-    );
-    assert.equal(subscriptionResults.filter((status) => status === 200).length, 11);
-    assert.equal(subscriptionResults.filter((status) => status === 429).length, 1);
-    await authorize(peer, host.room.channel.replace(/\.[0-9a-f-]{36}\./, '.old-instance.'), auth, 403);
-    const members = path + '/members';
-    const guests = await Promise.all(
-        Array.from({ length: 8 }, (_, index) => request(index % 2 ? primary : peer, members, 'POST')),
-    );
-    assert.equal(new Set(guests.map((guest) => guest.room.own_id)).size, 8);
-    for (const guest of guests) {
-        await authorize(primary, guest.room.channel, guest.auth, 200);
-        await authorize(peer, host.room.channel, guest.auth, 403);
-        await authorize(peer, guest.room.channel, auth, 403);
-    }
-    assert.equal(new Set(guests.map((guest) => guest.room.pair)).size, 8);
-    assert.equal((await request(primary, path, 'GET', auth)).pending.length, 8);
-    await Promise.all(
-        guests.map((guest, index) =>
-            request(index % 2 ? peer : primary, members + '/' + guest.room.own_id + '/approval', 'POST', auth),
-        ),
-    );
-    const approved = await request(peer, path, 'GET', auth);
-    assert.equal(approved.players.length, 8);
-    assert.equal(approved.pending.length, 0);
-    for (const guest of guests) {
-        const snapshot = await request(primary, path, 'GET', guest.auth);
-        assert.equal(snapshot.role, 'player');
-        assert.equal(snapshot.players.length, 8);
-    }
-    const started = await request(primary, path + '/rounds/fast-tap', 'POST', auth);
-    assert.equal(started.round.scores.length, 8);
-    const round = path + '/rounds/' + started.round.id + '/inputs/';
-    await delay(Math.max(0, started.round.starts_at - started.server_now_ms) + 100);
-
-    const latencies = [];
-    const tapsPerPlayer = 8;
-    const began = performance.now();
-    await Promise.all(
-        guests.map(async (guest, index) => {
-            for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
-                const sent = performance.now();
-                const ack = await request(
-                    (index + sequence) % 2 ? primary : peer,
-                    round + sequence + '/0',
-                    'POST',
-                    guest.auth,
-                );
-                latencies.push(performance.now() - sent);
-                assert.equal(ack.sequence, sequence);
-                assert.equal(ack.score, sequence);
-                if (sequence < tapsPerPlayer) await delay(75);
-            }
-        }),
-    );
-    const elapsed = performance.now() - began;
-    const scored = await request(peer, path, 'GET', auth);
-    assert.equal(scored.round.scores.length, guests.length);
-    assert.ok(scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer));
-    await request(primary, round + tapsPerPlayer + '/0', 'POST', guests[0].auth, 409);
-    const replay = await request(peer, path, 'GET', auth);
-    assert.deepEqual(replay.round.scores, scored.round.scores);
-
-    const samples = latencies.toSorted((a, b) => a - b);
-    const percentile = (fraction) => Math.round(samples[Math.ceil(fraction * samples.length) - 1] * 100) / 100;
-    const metrics = {
-        workload: 'one eight-player Fast Tap round, paced 75 ms, two app processes, synchronous Reverb',
-        players: guests.length,
-        acceptedInputs: samples.length,
-        elapsedMs: Math.round(elapsed),
-        requestLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
-        exactScorePerPlayer: tapsPerPlayer,
-    };
-    const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
-    await mkdir(output, { recursive: true });
-    await writeFile(join(output, 'room-load.json'), JSON.stringify(metrics, null, 2) + '\n');
-    console.log('Bounded room scoring smoke: ' + JSON.stringify(metrics));
-
-    await delay(Math.max(0, scored.round.ends_at - scored.server_now_ms) + 100);
-    const rapid = await request(peer, path + '/rounds/fast-tap', 'POST', auth);
-    const rapidInput = path + '/rounds/' + rapid.round.id + '/inputs/';
-    const hz = 20;
-    const ticks = 60;
-    const start = performance.now() + Math.max(0, rapid.round.starts_at - rapid.server_now_ms) + 150;
-    const reports = await Promise.all(
-        guests.map((guest, index) =>
-            paceInputs({
-                start,
-                hz,
-                ticks,
-                send: async (sequence) => {
-                    const base = (index + sequence) % 2 ? primary : peer;
-                    const response = await fetch(base + '/api/rooms' + rapidInput + sequence + '/0', {
-                        method: 'POST',
-                        headers: {
-                            Accept: 'application/json',
-                            'X-Party-Admission': guest.auth.channel,
-                            Cookie: guest.auth.cookie,
-                        },
-                        signal: AbortSignal.timeout(10000),
-                    });
-                    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
-                    if ([429, 503].includes(response.status)) {
-                        await response.arrayBuffer();
-                        return { status: response.status };
-                    }
-                    assert.equal(response.status, 200, 'Paced input must be accepted or explicitly backpressured');
-                    const ack = await response.json();
-                    assert.equal(ack.round, undefined);
-                    assert.equal(ack.sequence, sequence);
-                    assert.ok(ack.score >= 1 && ack.score <= sequence);
-                    return { status: 200, score: { sequence: ack.sequence, score: ack.score } };
-                },
-            }),
-        ),
-    );
-    const rapidResult = await request(primary, path, 'GET', auth);
-    const samplesRapid = reports.flatMap((report) => report.samples);
-    for (const [index, report] of reports.entries()) {
-        assert.equal(report.attempted + report.skipped, ticks);
-        const own = rapidResult.round.scores.find((entry) => entry.id === guests[index].room.own_id);
-        assert.ok(report.latest, 'Each player must commit at least one input');
-        assert.equal(own.sequence, report.latest.sequence);
-        assert.equal(own.score, report.latest.score);
-    }
-    const rapidMetrics = {
-        workload: 'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
-        players: guests.length,
-        targetHzPerPlayer: hz,
-        scheduledTicks: guests.length * ticks,
-        attempted: samplesRapid.length,
-        skipped: reports.reduce((sum, report) => sum + report.skipped, 0),
-        accepted: samplesRapid.filter((sample) => sample.status === 200).length,
-        throttled: samplesRapid.filter((sample) => sample.status === 429).length,
-        unavailable: samplesRapid.filter((sample) => sample.status === 503).length,
-        requestLatencyMs: latencySummary(samplesRapid.map((sample) => sample.latency)),
-        schedulingLatenessMs: latencySummary(samplesRapid.map((sample) => sample.lateness)),
-        playersCommittedScores: rapidResult.round.scores.map(({ number, score, sequence }) => ({
-            number,
-            score,
-            sequence,
-        })),
-    };
-    await writeFile(join(output, 'room-paced-inputs.json'), JSON.stringify(rapidMetrics, null, 2) + '\n');
-    console.log('Paced input baseline: ' + JSON.stringify(rapidMetrics));
-
-    const framePath = path + '/rounds/' + rapid.round.id + '/frames';
-    const deniedFrame = await openFrames(primary, framePath);
-    assert.equal(deniedFrame.status, 404);
-    await deniedFrame.arrayBuffer();
-    const wrongRound = await openFrames(primary, path + '/rounds/not-current/frames', guests[0].auth);
-    assert.equal(wrongRound.status, 404);
-    await wrongRound.arrayBuffer();
-    const frameResponse = await openFrames(primary, framePath, guests[0].auth);
-    assert.equal(frameResponse.status, 200);
-    assert.match(frameResponse.headers.get('content-type') ?? '', /^text\/event-stream/);
-    assert.match(frameResponse.headers.get('cache-control') ?? '', /no-store/);
-    assert.equal(frameResponse.headers.get('x-accel-buffering'), 'no');
-    const frameReader = frameResponse.body.getReader();
-    const decoded = [];
-    const frameDecoder = createFrameDecoder(
-        (snapshot) => decoded.push(snapshot),
-        () => {},
-    );
-    const utf8 = new TextDecoder();
-    async function readFrameChunk() {
-        const { done, value } = await frameReader.read();
-        if (done) {
-            frameDecoder.push(utf8.decode());
-            frameDecoder.finish();
-            return false;
-        }
-        frameDecoder.push(utf8.decode(value, { stream: true }));
-        return true;
-    }
-    try {
-        while (!decoded.length) assert.ok(await readFrameChunk(), 'Expected an authorized frame');
-        assert.equal(decoded[0].channel, guests[0].auth.channel);
-        assert.equal(decoded[0].role, 'player');
-        assert.equal(decoded[0].round.id, rapid.round.id);
-        assert.deepEqual(decoded[0].pending, []);
-        const duplicate = await openFrames(peer, framePath, guests[0].auth);
-        assert.equal(duplicate.status, 429, 'One reservation per admission and round across processes');
-        await duplicate.arrayBuffer();
-        await request(peer, path + '/admission', 'DELETE', guests[0].auth);
-        const revokedAt = Date.now();
-        while (await readFrameChunk()) {
-            assert.ok(decoded.length < 100, 'Revoked stream must close promptly');
-        }
-        assert.ok(decoded.every((snapshot) => snapshot.server_now_ms <= revokedAt));
-    } finally {
-        await frameReader.cancel();
-    }
-    const revokedFrame = await openFrames(peer, framePath, guests[0].auth);
-    assert.equal(revokedFrame.status, 404);
-    await revokedFrame.arrayBuffer();
-    console.log('Authorized frame stream: cross-process duplicate denied, revoked stream closed, new stream denied');
-    await request(primary, path, 'GET', guests[0].auth, 404);
-    await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
-    assert.equal((await request(primary, path, 'GET', auth)).players.length, 7);
-    await request(peer, path + '/lock', 'POST', auth);
-    await request(primary, members, 'POST', undefined, 409);
-    await request(primary, path, 'DELETE', auth);
-    await request(peer, path, 'GET', auth, 404);
-    await authorize(peer, host.room.channel, auth, 403);
-    for (const guest of guests) await request(peer, path, 'GET', guest.auth, 404);
-    console.log(
-        'Two-server room test passed: shared state, eight simultaneous admissions/approvals, revocation, lock and closure',
-    );
-} finally {
-    await fetch(primary + '/api/rooms' + path, {
-        method: 'DELETE',
-        headers: { 'X-Party-Admission': auth.channel, Cookie: auth.cookie, Accept: 'application/json' },
-        signal: AbortSignal.timeout(10000),
+async function roomContracts() {
+    const crossOrigin = await fetch(primary + '/api/rooms', {
+        method: 'POST',
+        headers: { Accept: 'application/json', Origin: 'https://unrelated.example' },
     });
+    assert.equal(crossOrigin.status, 403);
+    assert.match(crossOrigin.headers.get('cache-control') ?? '', /no-store/);
+    const oversized = await fetch(primary + '/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: 'x'.repeat(4096) }),
+    });
+    assert.equal(oversized.status, 413);
+
+    const host = await request(primary, '', 'POST');
+    const path = '/' + host.code;
+    const auth = host.auth;
+    try {
+        assert.equal((await request(peer, path, 'GET', auth)).role, 'host');
+        await authorize(peer, host.room.channel, auth, 200);
+        await authorize(peer, host.room.channel, undefined, 403);
+        const subscriptionResults = await Promise.all(
+            Array.from({ length: 12 }, async (_, index) => {
+                const response = await fetch((index % 2 ? peer : primary) + '/api/room-broadcast/auth', {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-Party-Admission': auth.channel,
+                        Cookie: auth.cookie,
+                    },
+                    body: JSON.stringify({ socket_id: '1.2', channel_name: 'private-' + host.room.channel }),
+                    signal: AbortSignal.timeout(10000),
+                });
+                assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+                if (response.status === 429) assert.ok(response.headers.get('retry-after'));
+                return response.status;
+            }),
+        );
+        assert.equal(subscriptionResults.filter((status) => status === 200).length, 11);
+        assert.equal(subscriptionResults.filter((status) => status === 429).length, 1);
+        await authorize(peer, host.room.channel.replace(/\.[0-9a-f-]{36}\./, '.old-instance.'), auth, 403);
+        const members = path + '/members';
+        const guests = await Promise.all(
+            Array.from({ length: 8 }, (_, index) => request(index % 2 ? primary : peer, members, 'POST')),
+        );
+        assert.equal(new Set(guests.map((guest) => guest.room.own_id)).size, 8);
+        for (const guest of guests) {
+            await authorize(primary, guest.room.channel, guest.auth, 200);
+            await authorize(peer, host.room.channel, guest.auth, 403);
+            await authorize(peer, guest.room.channel, auth, 403);
+        }
+        assert.equal(new Set(guests.map((guest) => guest.room.pair)).size, 8);
+        assert.equal((await request(primary, path, 'GET', auth)).pending.length, 8);
+        await Promise.all(
+            guests.map((guest, index) =>
+                request(index % 2 ? peer : primary, members + '/' + guest.room.own_id + '/approval', 'POST', auth),
+            ),
+        );
+        const approved = await request(peer, path, 'GET', auth);
+        assert.equal(approved.players.length, 8);
+        assert.equal(approved.pending.length, 0);
+        for (const guest of guests) {
+            const snapshot = await request(primary, path, 'GET', guest.auth);
+            assert.equal(snapshot.role, 'player');
+            assert.equal(snapshot.players.length, 8);
+        }
+        const started = await request(primary, path + '/rounds/fast-tap', 'POST', auth);
+        assert.equal(started.round.scores.length, 8);
+        const round = path + '/rounds/' + started.round.id + '/inputs/';
+        await delay(Math.max(0, started.round.starts_at - started.server_now_ms) + 100);
+
+        const latencies = [];
+        const tapsPerPlayer = 8;
+        const began = performance.now();
+        await Promise.all(
+            guests.map(async (guest, index) => {
+                for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
+                    const sent = performance.now();
+                    const ack = await request(
+                        (index + sequence) % 2 ? primary : peer,
+                        round + sequence + '/0',
+                        'POST',
+                        guest.auth,
+                    );
+                    latencies.push(performance.now() - sent);
+                    assert.equal(ack.sequence, sequence);
+                    assert.equal(ack.score, sequence);
+                    if (sequence < tapsPerPlayer) await delay(75);
+                }
+            }),
+        );
+        const elapsed = performance.now() - began;
+        const scored = await request(peer, path, 'GET', auth);
+        assert.equal(scored.round.scores.length, guests.length);
+        assert.ok(
+            scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer),
+        );
+        await request(primary, round + tapsPerPlayer + '/0', 'POST', guests[0].auth, 409);
+        const replay = await request(peer, path, 'GET', auth);
+        assert.deepEqual(replay.round.scores, scored.round.scores);
+
+        const samples = latencies.toSorted((a, b) => a - b);
+        const percentile = (fraction) => Math.round(samples[Math.ceil(fraction * samples.length) - 1] * 100) / 100;
+        const metrics = {
+            workload: 'one eight-player Fast Tap round, paced 75 ms, two app processes, synchronous Reverb',
+            players: guests.length,
+            acceptedInputs: samples.length,
+            elapsedMs: Math.round(elapsed),
+            requestLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
+            exactScorePerPlayer: tapsPerPlayer,
+        };
+        const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+        await mkdir(output, { recursive: true });
+        await writeFile(join(output, 'room-load.json'), JSON.stringify(metrics, null, 2) + '\n');
+        console.log('Bounded room scoring smoke: ' + JSON.stringify(metrics));
+
+        await delay(Math.max(0, scored.round.ends_at - scored.server_now_ms) + 100);
+        const rapid = await request(peer, path + '/rounds/fast-tap', 'POST', auth);
+        const rapidInput = path + '/rounds/' + rapid.round.id + '/inputs/';
+        const hz = 20;
+        const ticks = 60;
+        const start = performance.now() + Math.max(0, rapid.round.starts_at - rapid.server_now_ms) + 150;
+        const reports = await Promise.all(
+            guests.map((guest, index) =>
+                paceInputs({
+                    start,
+                    hz,
+                    ticks,
+                    send: async (sequence) => {
+                        const base = (index + sequence) % 2 ? primary : peer;
+                        const response = await fetch(base + '/api/rooms' + rapidInput + sequence + '/0', {
+                            method: 'POST',
+                            headers: {
+                                Accept: 'application/json',
+                                'X-Party-Admission': guest.auth.channel,
+                                Cookie: guest.auth.cookie,
+                            },
+                            signal: AbortSignal.timeout(10000),
+                        });
+                        assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+                        if ([429, 503].includes(response.status)) {
+                            await response.arrayBuffer();
+                            return { status: response.status };
+                        }
+                        assert.equal(response.status, 200, 'Paced input must be accepted or explicitly backpressured');
+                        const ack = await response.json();
+                        assert.equal(ack.round, undefined);
+                        assert.equal(ack.sequence, sequence);
+                        assert.ok(ack.score >= 1 && ack.score <= sequence);
+                        return { status: 200, score: { sequence: ack.sequence, score: ack.score } };
+                    },
+                }),
+            ),
+        );
+        const rapidResult = await request(primary, path, 'GET', auth);
+        const samplesRapid = reports.flatMap((report) => report.samples);
+        for (const [index, report] of reports.entries()) {
+            assert.equal(report.attempted + report.skipped, ticks);
+            const own = rapidResult.round.scores.find((entry) => entry.id === guests[index].room.own_id);
+            assert.ok(report.latest, 'Each player must commit at least one input');
+            assert.equal(own.sequence, report.latest.sequence);
+            assert.equal(own.score, report.latest.score);
+        }
+        const rapidMetrics = {
+            workload:
+                'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
+            players: guests.length,
+            targetHzPerPlayer: hz,
+            scheduledTicks: guests.length * ticks,
+            attempted: samplesRapid.length,
+            skipped: reports.reduce((sum, report) => sum + report.skipped, 0),
+            accepted: samplesRapid.filter((sample) => sample.status === 200).length,
+            throttled: samplesRapid.filter((sample) => sample.status === 429).length,
+            unavailable: samplesRapid.filter((sample) => sample.status === 503).length,
+            requestLatencyMs: latencySummary(samplesRapid.map((sample) => sample.latency)),
+            schedulingLatenessMs: latencySummary(samplesRapid.map((sample) => sample.lateness)),
+            playersCommittedScores: rapidResult.round.scores.map(({ number, score, sequence }) => ({
+                number,
+                score,
+                sequence,
+            })),
+        };
+        await writeFile(join(output, 'room-paced-inputs.json'), JSON.stringify(rapidMetrics, null, 2) + '\n');
+        console.log('Paced input baseline: ' + JSON.stringify(rapidMetrics));
+
+        const framePath = path + '/rounds/' + rapid.round.id + '/frames';
+        const deniedFrame = await openFrames(primary, framePath);
+        assert.equal(deniedFrame.status, 404);
+        await deniedFrame.arrayBuffer();
+        const wrongRound = await openFrames(primary, path + '/rounds/not-current/frames', guests[0].auth);
+        assert.equal(wrongRound.status, 404);
+        await wrongRound.arrayBuffer();
+        const frameResponse = await openFrames(primary, framePath, guests[0].auth);
+        assert.equal(frameResponse.status, 200);
+        assert.match(frameResponse.headers.get('content-type') ?? '', /^text\/event-stream/);
+        assert.match(frameResponse.headers.get('cache-control') ?? '', /no-store/);
+        assert.equal(frameResponse.headers.get('x-accel-buffering'), 'no');
+        const frameReader = frameResponse.body.getReader();
+        const decoded = [];
+        const frameDecoder = createFrameDecoder(
+            (snapshot) => decoded.push(snapshot),
+            () => {},
+        );
+        const utf8 = new TextDecoder();
+        async function readFrameChunk() {
+            const { done, value } = await frameReader.read();
+            if (done) {
+                frameDecoder.push(utf8.decode());
+                frameDecoder.finish();
+                return false;
+            }
+            frameDecoder.push(utf8.decode(value, { stream: true }));
+            return true;
+        }
+        try {
+            while (!decoded.length) assert.ok(await readFrameChunk(), 'Expected an authorized frame');
+            assert.equal(decoded[0].channel, guests[0].auth.channel);
+            assert.equal(decoded[0].role, 'player');
+            assert.equal(decoded[0].round.id, rapid.round.id);
+            assert.deepEqual(decoded[0].pending, []);
+            const duplicate = await openFrames(peer, framePath, guests[0].auth);
+            assert.equal(duplicate.status, 429, 'One reservation per admission and round across processes');
+            await duplicate.arrayBuffer();
+            await request(peer, path + '/admission', 'DELETE', guests[0].auth);
+            const revokedAt = Date.now();
+            while (await readFrameChunk()) {
+                assert.ok(decoded.length < 100, 'Revoked stream must close promptly');
+            }
+            assert.ok(decoded.every((snapshot) => snapshot.server_now_ms <= revokedAt));
+        } finally {
+            await frameReader.cancel();
+        }
+        const revokedFrame = await openFrames(peer, framePath, guests[0].auth);
+        assert.equal(revokedFrame.status, 404);
+        await revokedFrame.arrayBuffer();
+        console.log(
+            'Authorized frame stream: cross-process duplicate denied, revoked stream closed, new stream denied',
+        );
+        await request(primary, path, 'GET', guests[0].auth, 404);
+        await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
+        assert.equal((await request(primary, path, 'GET', auth)).players.length, 7);
+        await request(peer, path + '/lock', 'POST', auth);
+        await request(primary, members, 'POST', undefined, 409);
+        await request(primary, path, 'DELETE', auth);
+        await request(peer, path, 'GET', auth, 404);
+        await authorize(peer, host.room.channel, auth, 403);
+        for (const guest of guests) await request(peer, path, 'GET', guest.auth, 404);
+        console.log(
+            'Two-server room test passed: shared state, eight simultaneous admissions/approvals, revocation, lock and closure',
+        );
+    } finally {
+        await fetch(primary + '/api/rooms' + path, {
+            method: 'DELETE',
+            headers: { 'X-Party-Admission': auth.channel, Cookie: auth.cookie, Accept: 'application/json' },
+            signal: AbortSignal.timeout(10000),
+        });
+    }
 }
 
 async function multiRoomPlaylists() {
@@ -717,37 +724,49 @@ async function continuousNetworkQualification(displayCount = 0) {
     }
 }
 
-const pulseOutput = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
-await mkdir(pulseOutput, { recursive: true });
-const pulseReport = await continuousNetworkQualification();
-await writeFile(join(pulseOutput, 'pulse-network-qualification.json'), JSON.stringify(pulseReport, null, 2) + '\n');
-console.log('Pulse Dash network qualification: ' + JSON.stringify(pulseReport));
+async function networkQualification() {
+    const pulseOutput = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+    await mkdir(pulseOutput, { recursive: true });
+    const pulseReport = await continuousNetworkQualification();
+    await writeFile(join(pulseOutput, 'pulse-network-qualification.json'), JSON.stringify(pulseReport, null, 2) + '\n');
+    console.log('Pulse Dash network qualification: ' + JSON.stringify(pulseReport));
 
-if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
-    await delay(61000);
-    const began = performance.now();
-    const results = await Promise.allSettled([continuousNetworkQualification(4), continuousNetworkQualification(4)]);
-    const reports = results.map((result) => {
-        if (result.status === 'rejected') throw result.reason;
-        return result.value;
-    });
-    const observers = reports.flatMap((report) => report.concurrentFrameStreams);
-    assert.equal(observers.length, 18);
-    assert.equal(observers.filter((observer) => observer.role === 'display').length, 8);
-    const overlapMs =
-        Math.min(...observers.map((observer) => observer.lastActiveAtMs)) -
-        Math.max(...observers.map((observer) => observer.firstActiveAtMs));
-    assert.ok(overlapMs >= 8000, 'All 18 streams must overlap during active gameplay');
-    const report = {
-        profile: 'sustained',
-        activeStreamOverlapMs: overlapMs,
-        rooms: reports,
-        observers: observers.length,
-        elapsedMs: Math.round(performance.now() - began),
-    };
-    await writeFile(join(pulseOutput, 'pulse-multiroom-qualification.json'), JSON.stringify(report, null, 2) + '\n');
-    console.log('Concurrent Pulse Dash rooms: ' + JSON.stringify(report));
-    await delay(61000);
+    if (process.env.ROOM_LOAD_PROFILE === 'sustained') {
+        await delay(61000);
+        const began = performance.now();
+        const results = await Promise.allSettled([
+            continuousNetworkQualification(4),
+            continuousNetworkQualification(4),
+        ]);
+        const reports = results.map((result) => {
+            if (result.status === 'rejected') throw result.reason;
+            return result.value;
+        });
+        const observers = reports.flatMap((report) => report.concurrentFrameStreams);
+        assert.equal(observers.length, 18);
+        assert.equal(observers.filter((observer) => observer.role === 'display').length, 8);
+        const overlapMs =
+            Math.min(...observers.map((observer) => observer.lastActiveAtMs)) -
+            Math.max(...observers.map((observer) => observer.firstActiveAtMs));
+        assert.ok(overlapMs >= 8000, 'All 18 streams must overlap during active gameplay');
+        const report = {
+            profile: 'sustained',
+            activeStreamOverlapMs: overlapMs,
+            rooms: reports,
+            observers: observers.length,
+            elapsedMs: Math.round(performance.now() - began),
+        };
+        await writeFile(
+            join(pulseOutput, 'pulse-multiroom-qualification.json'),
+            JSON.stringify(report, null, 2) + '\n',
+        );
+        console.log('Concurrent Pulse Dash rooms: ' + JSON.stringify(report));
+    }
 }
 
-await multiRoomPlaylists();
+const suite = process.argv[2] ?? 'all';
+assert.ok(['all', 'contracts', 'network', 'playlists'].includes(suite), 'Unknown shared room test suite: ' + suite);
+if (suite === 'all' || suite === 'contracts') await roomContracts();
+if (suite === 'all' || suite === 'network') await networkQualification();
+if (suite === 'all' && process.env.ROOM_LOAD_PROFILE === 'sustained') await delay(61000);
+if (suite === 'all' || suite === 'playlists') await multiRoomPlaylists();

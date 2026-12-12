@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 
@@ -87,12 +87,18 @@ fn parse_env<T: std::str::FromStr>(name: &str, default: T) -> T {
 #[derive(Default)]
 struct Stats {
     latencies_ms: Mutex<Vec<f64>>,
+    schedule_lag_ms: Mutex<Vec<f64>>,
+    scheduled: AtomicU64,
+    skipped: AtomicU64,
+    accepted: AtomicU64,
     input_status: Mutex<HashMap<u16, u64>>,
     sse_status: Mutex<HashMap<u16, u64>>,
     frames: AtomicU64,
     keepalives: AtomicU64,
     streams_held: AtomicUsize,
     streams_peak: AtomicUsize,
+    streams_converged: AtomicUsize,
+    max_live_gap_ms: AtomicU64,
 }
 
 impl Stats {
@@ -215,7 +221,15 @@ impl BenchClient {
         Ok((round_id, starts_at, server_now))
     }
 
-    async fn input(&self, code: &str, round_id: &str, admission: &Admission, sequence: u32) -> BenchResult<u16> {
+    async fn input(
+        &self,
+        code: &str,
+        round_id: &str,
+        admission: &Admission,
+        sequence: u32,
+        stats: &Stats,
+    ) -> BenchResult<Option<u32>> {
+        let started = Instant::now();
         let response = self
             .authenticated(
                 reqwest::Method::POST,
@@ -223,18 +237,33 @@ impl BenchClient {
                 admission,
             )
             .send()
-            .await?;
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(error) => {
+                stats.record_input(0, started.elapsed());
+                return Err(error.into());
+            }
+        };
         let status = response.status().as_u16();
-        let _ = response.text().await;
-        Ok(status)
-    }
-
-    async fn input_timed(&self, code: &str, round_id: &str, admission: &Admission, sequence: u32, stats: &Stats) {
-        let started = Instant::now();
-        match self.input(code, round_id, admission, sequence).await {
-            Ok(status) => stats.record_input(status, started.elapsed()),
-            Err(_) => stats.record_input(0, started.elapsed()),
+        let body = response.text().await;
+        stats.record_input(status, started.elapsed());
+        let body = body?;
+        if status != 200 {
+            return Ok(None);
         }
+        let ack: Value = serde_json::from_str(&body)?;
+        if ack["sequence"].as_u64() != Some(u64::from(sequence))
+            || ack["revision"].as_u64().is_none()
+            || ack.get("round").is_some()
+        {
+            return Err("invalid realtime acknowledgement".into());
+        }
+        let score = ack["score"].as_u64().ok_or("acknowledgement missing score")?;
+        if score > u64::from(sequence) {
+            return Err("score exceeds sequence".into());
+        }
+        Ok(Some(score as u32))
     }
 
     async fn close_room(&self, code: &str, host: &Admission) {
@@ -257,50 +286,105 @@ fn cookie_from(headers: &reqwest::header::HeaderMap) -> BenchResult<String> {
 
 async fn stream_task(
     http: reqwest::Client,
-    base_url: String,
+    config: Config,
     code: String,
     round_id: String,
     admission: Admission,
     stats: Arc<Stats>,
-) {
+) -> BenchResult<Value> {
     let request = http
-        .get(format!("{base_url}/api/rooms/{code}/rounds/{round_id}/frames"))
+        .get(format!("{}/api/rooms/{code}/rounds/{round_id}/frames", config.base_url))
+        .timeout(Duration::from_secs(18))
         .header("accept", "text/event-stream")
         .header("x-party-admission", &admission.channel)
         .header("cookie", &admission.cookie);
     let response = match request.send().await {
         Ok(response) => response,
-        Err(_) => {
+        Err(error) => {
             stats.record_sse_open(0);
-            return;
+            return Err(error.into());
         }
     };
     let status = response.status().as_u16();
     stats.record_sse_open(status);
     if status != 200 {
-        let _ = response.text().await;
-        return;
+        return Err(format!("SSE returned {status}").into());
+    }
+    if !response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"))
+    {
+        return Err("invalid SSE content type".into());
     }
     stats.stream_opened();
-    let mut buffer = String::new();
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let Ok(chunk) = chunk else { break };
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(end) = buffer.find("\n\n") {
-            let frame = buffer[..end].to_owned();
-            buffer.drain(..end + 2);
-            if frame.starts_with(':') {
-                stats.keepalives.fetch_add(1, Ordering::Relaxed);
-            } else if frame.starts_with("event:") || frame.starts_with("data:") {
-                stats.frames.fetch_add(1, Ordering::Relaxed);
+    let result: BenchResult<Value> = async {
+        let mut buffer = Vec::new();
+        let mut stream = response.bytes_stream();
+        let mut previous = None;
+        let mut last = None;
+        let mut live_frames = 0;
+        let mut last_live_clock = None;
+        let mut max_live_gap = 0;
+        while let Some(chunk) = stream.next().await {
+            buffer.extend_from_slice(&chunk?);
+            while let Some(end) = buffer.windows(2).position(|pair| pair == b"\n\n") {
+                let frame = std::str::from_utf8(&buffer[..end])?;
+                if frame.starts_with(':') {
+                    stats.keepalives.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    let data = frame.strip_prefix("event: update\ndata: ").ok_or("invalid SSE frame")?;
+                    let snapshot: Value = serde_json::from_str(data)?;
+                    let revision = snapshot["revision"].as_u64().ok_or("missing SSE revision")?;
+                    let clock = snapshot["server_now_ms"].as_i64().ok_or("missing SSE clock")?;
+                    if snapshot["code"].as_str() != Some(code.as_str())
+                        || snapshot["channel"].as_str() != Some(admission.channel.as_str())
+                        || snapshot["round"]["id"].as_str() != Some(round_id.as_str())
+                        || previous.is_some_and(|(rev, time)| revision < rev || clock < time)
+                    {
+                        return Err("invalid SSE identity or ordering".into());
+                    }
+                    previous = Some((revision, clock));
+                    let starts = snapshot["round"]["starts_at"].as_i64().ok_or("missing round start")?;
+                    let live_end = starts + (config.duration_secs * 1_000) as i64;
+                    if (starts..=live_end).contains(&clock) {
+                        let gap = clock - last_live_clock.unwrap_or(starts);
+                        max_live_gap = max_live_gap.max(gap);
+                        last_live_clock = Some(clock);
+                        live_frames += 1;
+                    }
+                    stats.frames.fetch_add(1, Ordering::Relaxed);
+                    last = Some(snapshot);
+                }
+                buffer.drain(..end + 2);
+            }
+            if buffer.len() > 128 * 1024 {
+                return Err("oversized SSE frame".into());
             }
         }
-        if buffer.len() > 256 * 1024 {
-            break;
+        if !buffer.is_empty() {
+            return Err("incomplete SSE frame".into());
         }
+        let last = last.ok_or("SSE returned no snapshots")?;
+        let clock = last["server_now_ms"].as_i64().ok_or("missing final SSE clock")?;
+        let end = last["round"]["ends_at"].as_i64().ok_or("missing round end")?;
+        if clock < end {
+            return Err("SSE ended before the terminal snapshot".into());
+        }
+        let starts = last["round"]["starts_at"].as_i64().ok_or("missing round start")?;
+        let live_end = starts + (config.duration_secs * 1_000) as i64;
+        max_live_gap = max_live_gap.max(live_end - last_live_clock.unwrap_or(starts));
+        stats.max_live_gap_ms.fetch_max(max_live_gap as u64, Ordering::Relaxed);
+        let gap_limit = (2_000 / config.hz).max(500) as i64;
+        if live_frames == 0 || max_live_gap > gap_limit {
+            return Err(format!("SSE live frame gap {max_live_gap}ms exceeds {gap_limit}ms or no live data").into());
+        }
+        Ok(last)
     }
+    .await;
     stats.stream_closed();
+    result
 }
 
 async fn run_room(config: Config, stats: Arc<Stats>, index: usize) -> BenchResult<()> {
@@ -325,15 +409,15 @@ async fn run_room_inner(
     for _ in 0..config.players {
         let (admission, id) = client.join_room(code).await?;
         client.approve(code, host, &id).await?;
-        players.push(admission);
+        players.push((admission, id));
     }
     let (round_id, starts_at, server_now) = client.start_round(code, host).await?;
 
     let mut stream_handles = Vec::new();
-    for admission in std::iter::once(host.clone()).chain(players.iter().cloned()) {
+    for admission in std::iter::once(host.clone()).chain(players.iter().map(|(admission, _)| admission.clone())) {
         stream_handles.push(tokio::spawn(stream_task(
             client.http.clone(),
-            client.base_url.clone(),
+            config.clone(),
             code.to_owned(),
             round_id.clone(),
             admission,
@@ -345,37 +429,94 @@ async fn run_room_inner(
     if wait_ms > 0 {
         tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;
     }
-    let stop = Instant::now() + Duration::from_secs(config.duration_secs);
+    let start = Instant::now();
+    let period = Duration::from_secs_f64(1.0 / config.hz as f64);
+    let ticks = (config.duration_secs * config.hz) as u32;
     let mut input_handles = Vec::new();
-    for admission in &players {
+    for (admission, id) in &players {
         let client = client.clone();
         let stats = stats.clone();
         let code = code.to_owned();
         let round_id = round_id.clone();
         let admission = admission.clone();
-        let hz = config.hz;
+        let id = id.clone();
         input_handles.push(tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_millis(1_000 / hz.max(1)));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut sequence = 0u32;
-            loop {
-                ticker.tick().await;
-                if Instant::now() >= stop {
-                    break;
+            let mut sequence = 0;
+            let mut score = 0;
+            let mut failed = false;
+            for tick in 0..ticks {
+                stats.scheduled.fetch_add(1, Ordering::Relaxed);
+                let scheduled_at = start + period * tick;
+                tokio::time::sleep_until(scheduled_at).await;
+                let lag = Instant::now().saturating_duration_since(scheduled_at);
+                if lag >= period {
+                    stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    continue;
                 }
-                sequence += 1;
-                client.input_timed(&code, &round_id, &admission, sequence, &stats).await;
+                stats.schedule_lag_ms.lock().unwrap().push(lag.as_secs_f64() * 1_000.0);
+                match client.input(&code, &round_id, &admission, tick + 1, &stats).await {
+                    Ok(Some(next)) if next >= score => {
+                        sequence = tick + 1;
+                        score = next;
+                        stats.accepted.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Ok(_) => failed = true,
+                    Err(error) => {
+                        eprintln!("input failed: {error}");
+                        failed = true;
+                    }
+                }
             }
+            (id, sequence, score, failed)
         }));
     }
+    let mut expected = Vec::new();
+    let mut failed = false;
     for handle in input_handles {
-        let _ = handle.await;
-    }
-    for handle in &stream_handles {
-        handle.abort();
+        match handle.await {
+            Ok((id, sequence, score, input_failed)) => {
+                expected.push((id, sequence, score));
+                failed |= input_failed || sequence == 0;
+            }
+            Err(error) => {
+                eprintln!("input task failed: {error}");
+                failed = true;
+            }
+        }
     }
     for handle in stream_handles {
-        let _ = handle.await;
+        match handle.await {
+            Ok(Ok(snapshot)) => {
+                let Some(scores) = snapshot["round"]["scores"].as_array() else {
+                    failed = true;
+                    continue;
+                };
+                if scores.len() != expected.len()
+                    || !expected.iter().all(|(id, sequence, score)| {
+                        scores.iter().any(|entry| {
+                            entry["id"].as_str() == Some(id.as_str())
+                                && entry["sequence"].as_u64() == Some(u64::from(*sequence))
+                                && entry["score"].as_u64() == Some(u64::from(*score))
+                        })
+                    })
+                {
+                    failed = true;
+                } else {
+                    stats.streams_converged.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            Ok(Err(error)) => {
+                eprintln!("SSE observer failed: {error}");
+                failed = true;
+            }
+            Err(error) => {
+                eprintln!("SSE task failed: {error}");
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        return Err("input or SSE convergence qualification failed".into());
     }
     Ok(())
 }
@@ -398,59 +539,81 @@ fn format_counts(counts: &HashMap<u16, u64>) -> String {
         .join(" ")
 }
 
-async fn redis_total_commands(redis_url: &str) -> BenchResult<u64> {
+struct RedisSnapshot {
+    total: u64,
+    commands: HashMap<String, u64>,
+}
+
+fn parse_redis_info(info: &str) -> BenchResult<RedisSnapshot> {
+    let mut total = None;
+    let mut commands = HashMap::new();
+    for line in info.lines() {
+        if let Some(value) = line.strip_prefix("total_commands_processed:") {
+            total = Some(value.parse()?);
+        } else if let Some((command, values)) = line.strip_prefix("cmdstat_").and_then(|line| line.split_once(':')) {
+            let calls = values
+                .split(',')
+                .find_map(|value| value.strip_prefix("calls="))
+                .ok_or("commandstats missing calls")?;
+            commands.insert(command.to_owned(), calls.parse()?);
+        }
+    }
+    Ok(RedisSnapshot {
+        total: total.ok_or("INFO stats missing total_commands_processed")?,
+        commands,
+    })
+}
+
+async fn redis_snapshot(redis_url: &str) -> BenchResult<RedisSnapshot> {
     let rest = redis_url
         .strip_prefix("redis://")
         .ok_or("redis url must start with redis://")?;
-    let (authority, _db) = match rest.split_once('/') {
-        Some((authority, _)) => (authority, ()),
-        None => (rest, ()),
-    };
+    let authority = rest.split('/').next().ok_or("missing Redis authority")?;
     let (password, hostport) = match authority.rsplit_once('@') {
         Some((userinfo, hostport)) => {
-            let password = userinfo.split(':').nth(1).unwrap_or_default().to_owned();
-            (password, hostport.to_owned())
+            let password = userinfo.split_once(':').map_or("", |(_, password)| password);
+            (password, hostport)
         }
-        None => (String::new(), authority.to_owned()),
+        None => ("", authority),
     };
     let addr = if hostport.contains(':') {
-        hostport
+        hostport.to_owned()
     } else {
         format!("{hostport}:6379")
     };
-    let mut stream = TcpStream::connect(&addr).await?;
-    if !password.is_empty() {
-        stream.write_all(format!("AUTH {password}\r\n").as_bytes()).await?;
-        read_line(&mut stream).await?;
-    }
-    stream.write_all(b"INFO stats\r\n").await?;
-    let mut buffer = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        let mut chunk = [0u8; 4096];
-        match tokio::time::timeout(Duration::from_millis(500), stream.read(&mut chunk)).await {
-            Ok(Ok(0)) => break,
-            Ok(Ok(read)) => {
-                buffer.extend_from_slice(&chunk[..read]);
-                let text = String::from_utf8_lossy(&buffer);
-                if let Some(pos) = text.find("total_commands_processed:") {
-                    let rest = &text[pos + "total_commands_processed:".len()..];
-                    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    if !digits.is_empty() && rest[digits.len()..].starts_with("\r\n") {
-                        return Ok(digits.parse()?);
-                    }
-                }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut stream = BufReader::new(TcpStream::connect(&addr).await?);
+        if !password.is_empty() {
+            stream
+                .write_all(format!("*2\r\n$4\r\nAUTH\r\n${}\r\n{password}\r\n", password.len()).as_bytes())
+                .await?;
+            let mut response = String::new();
+            stream.read_line(&mut response).await?;
+            if response != "+OK\r\n" {
+                return Err("Redis AUTH failed".into());
             }
-            _ => break,
         }
-    }
-    Err("INFO stats response missing total_commands_processed".into())
-}
-
-async fn read_line(stream: &mut TcpStream) -> BenchResult<()> {
-    let mut buffer = [0u8; 128];
-    let _ = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut buffer)).await;
-    Ok(())
+        stream.write_all(b"INFO stats commandstats\r\n").await?;
+        let mut header = String::new();
+        stream.read_line(&mut header).await?;
+        let length: usize = header
+            .strip_prefix('$')
+            .ok_or("invalid Redis INFO response")?
+            .trim_end()
+            .parse()?;
+        if length > 2 * 1024 * 1024 {
+            return Err("oversized Redis INFO response".into());
+        }
+        let mut body = vec![0; length];
+        stream.read_exact(&mut body).await?;
+        let mut terminator = [0; 2];
+        stream.read_exact(&mut terminator).await?;
+        if terminator != *b"\r\n" {
+            return Err("invalid Redis INFO terminator".into());
+        }
+        parse_redis_info(std::str::from_utf8(&body)?)
+    })
+    .await?
 }
 
 #[tokio::main(flavor = "multi_thread")]
@@ -458,7 +621,7 @@ async fn main() -> BenchResult<()> {
     let config = parse_config();
     let stats = Arc::new(Stats::default());
     let redis_before = match &config.redis_url {
-        Some(url) => Some(redis_total_commands(url).await?),
+        Some(url) => Some(redis_snapshot(url).await?),
         None => None,
     };
     let started = Instant::now();
@@ -484,7 +647,7 @@ async fn main() -> BenchResult<()> {
     }
     let elapsed = started.elapsed();
     let redis_after = match &config.redis_url {
-        Some(url) => Some(redis_total_commands(url).await?),
+        Some(url) => Some(redis_snapshot(url).await?),
         None => None,
     };
     let mut latencies = stats.latencies_ms.lock().unwrap().clone();
@@ -495,12 +658,39 @@ async fn main() -> BenchResult<()> {
     let input_status = stats.input_status.lock().unwrap().clone();
     let sse_status = stats.sse_status.lock().unwrap().clone();
     let total_inputs: u64 = input_status.values().sum();
+    let planned = config.rooms as u64 * config.players as u64 * config.hz * config.duration_secs;
+    let scheduled = stats.scheduled.load(Ordering::Relaxed);
+    let skipped = stats.skipped.load(Ordering::Relaxed);
+    let accepted = stats.accepted.load(Ordering::Relaxed);
+    let streams_expected = (config.rooms * (config.players + 1)) as u64;
+    let streams_opened = sse_status.get(&200).copied().unwrap_or_default();
+    let streams_converged = stats.streams_converged.load(Ordering::Relaxed) as u64;
+    let mut schedule_lag = stats.schedule_lag_ms.lock().unwrap().clone();
+    schedule_lag.sort_by(f64::total_cmp);
+    let schedule_p99 = percentile(&schedule_lag, 99.0);
+    let qualified = failures == 0
+        && scheduled == planned
+        && skipped == 0
+        && total_inputs == planned
+        && accepted == planned
+        && streams_opened == streams_expected
+        && streams_converged == streams_expected
+        && p99 < 25.0;
     let redis_report = match (redis_before, redis_after) {
         (Some(before), Some(after)) => {
-            let delta = after.saturating_sub(before);
+            let delta = after.total.saturating_sub(before.total);
+            let commands: HashMap<_, _> = after
+                .commands
+                .into_iter()
+                .filter_map(|(name, calls)| {
+                    let count = calls.saturating_sub(before.commands.get(&name).copied().unwrap_or_default());
+                    (count > 0).then_some((name, count))
+                })
+                .collect();
             let ops_per_sec = delta as f64 / elapsed.as_secs_f64().max(0.001);
             Some(serde_json::json!({
                 "total_commands_delta": delta,
+                "command_calls_delta": commands,
                 "ops_per_sec": ops_per_sec,
                 "ops_per_sec_per_room": ops_per_sec / config.rooms.max(1) as f64,
             }))
@@ -519,6 +709,9 @@ async fn main() -> BenchResult<()> {
         total_inputs
     );
     println!("input_latency_ms p50={p50:.2} p95={p95:.2} p99={p99:.2}");
+    println!(
+        "planned={planned} scheduled={scheduled} attempted={total_inputs} skipped={skipped} accepted={accepted} schedule_lag_p99_ms={schedule_p99:.2} qualified={qualified}"
+    );
     println!("input_status_counts {}", format_counts(&input_status));
     println!("sse_open_status_counts {}", format_counts(&sse_status));
     println!(
@@ -548,17 +741,51 @@ async fn main() -> BenchResult<()> {
             "elapsed_secs": elapsed.as_secs_f64(),
             "rooms_failed": failures,
             "inputs": total_inputs,
+            "planned": planned,
+            "scheduled": scheduled,
+            "skipped": skipped,
+            "accepted": accepted,
+            "failed_inputs": total_inputs - accepted,
+            "schedule_lag_p99_ms": schedule_p99,
+            "qualified": qualified,
             "input_latency_ms": { "p50": p50, "p95": p95, "p99": p99 },
             "input_status_counts": input_status,
             "sse_open_status_counts": sse_status,
             "sse_streams_peak": stats.streams_peak.load(Ordering::Relaxed),
+            "sse_streams_converged": streams_converged,
+            "sse_max_live_gap_ms": stats.max_live_gap_ms.load(Ordering::Relaxed),
             "sse_frames": stats.frames.load(Ordering::Relaxed),
             "sse_keepalives": stats.keepalives.load(Ordering::Relaxed),
             "redis": redis_report,
         })
     );
-    if failures > 0 {
-        return Err(format!("{failures} room(s) failed setup").into());
+    if !qualified {
+        return Err("multiplayer workload did not meet correctness, completeness or p99 qualification".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redis_info_reports_total_and_individual_commands() {
+        let snapshot = parse_redis_info(
+            "# Stats\r\ntotal_commands_processed:100\r\n# Commandstats\r\ncmdstat_hmget:calls=40,usec=100\r\ncmdstat_eval:calls=30,usec=10\r\n",
+        )
+        .unwrap();
+        assert_eq!(snapshot.total, 100);
+        assert_eq!(snapshot.commands["hmget"], 40);
+        assert_eq!(snapshot.commands["eval"], 30);
+        assert!(parse_redis_info("cmdstat_eval:calls=1").is_err());
+    }
+
+    #[test]
+    fn percentiles_use_nearest_rank_and_expose_the_tail() {
+        let values: Vec<_> = (1..=100).map(f64::from).collect();
+        assert_eq!(percentile(&values, 50.0), 50.0);
+        assert_eq!(percentile(&values, 99.0), 99.0);
+        assert_eq!(percentile(&[], 99.0), 0.0);
+    }
 }

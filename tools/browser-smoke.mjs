@@ -26,6 +26,11 @@ if (!local) {
 }
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
 const selected = cartridges(process.argv[2]);
+const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
+assert.ok(['all', 'solo-local', 'party'].includes(suite), 'Unknown browser test suite: ' + suite);
+assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
+const browserModes = suite !== 'party';
+const partyModes = suite !== 'solo-local';
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch({
@@ -98,7 +103,7 @@ try {
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
 
-    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.solo)) {
+    for (const { directory, manifest } of selected.filter(({ manifest }) => browserModes && manifest.modes.solo)) {
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
         const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
@@ -120,7 +125,7 @@ try {
         console.log('Browser solo journey passed: ' + manifest.id);
     }
 
-    for (const { directory, manifest } of selected) {
+    for (const { directory, manifest } of browserModes ? selected : []) {
         for (const mode of Object.keys(manifest.modes).filter((mode) => mode.startsWith('local-'))) {
             await page.locator('a[href="/play/' + manifest.id + '"]').click();
             const labels = {
@@ -146,7 +151,7 @@ try {
         }
     }
 
-    if (!process.argv[2]) {
+    if (browserModes && !process.argv[2]) {
         await verifyCartridgeRecovery(browser, base);
         await verifyDeviceCapabilities(chromium, browser, base);
         for (const [locale, heading, expected] of [
@@ -174,7 +179,7 @@ try {
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
     }
-    if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party)) {
+    if (partyModes && (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party))) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();
         const creation = page.waitForResponse(
             (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
@@ -652,7 +657,7 @@ try {
         await guestContext.close();
     }
     assert.deepEqual(errors, []);
-    console.log('Discovered browser journeys passed');
+    console.log('Discovered browser journeys passed: ' + suite);
 } catch (error) {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
     throw error;

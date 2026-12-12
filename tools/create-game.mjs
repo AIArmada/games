@@ -45,6 +45,7 @@ function wasmAdapter(names) {
     return (
         "import { loadWasm } from '../../resources/js/features/games/loadWasm';\n" +
         "import url from './rules.wasm?url';\n\n" +
+        'export const wasmUrl = url;\n\n' +
         'export async function loadRules() {\n' +
         '    const exported = await loadWasm(url);\n' +
         '    return {\n' +

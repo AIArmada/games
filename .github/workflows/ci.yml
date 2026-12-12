@@ -124,8 +124,8 @@ jobs:
                   path: target/dune/
                   if-no-files-found: ignore
 
-    rust:
-        name: Rust
+    rust_native:
+        name: Rust / native
         runs-on: ubuntu-24.04
         services:
             postgres:
@@ -173,6 +173,7 @@ jobs:
             - name: Check formatting
               run: |
                   cargo fmt --check
+                  cargo fmt --manifest-path benchmarks/multiplayer-load/Cargo.toml --check
                   find games -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
 
             - uses: Swatinem/rust-cache@v2
@@ -180,7 +181,10 @@ jobs:
                   cache-on-failure: true
 
             - name: Lint
-              run: cargo clippy --locked --all-targets -- -D warnings
+              run: |
+                  cargo clippy --locked --all-targets -- -D warnings
+                  cargo clippy --locked --manifest-path benchmarks/multiplayer-load/Cargo.toml --all-targets -- -D warnings
+                  cargo test --locked --manifest-path benchmarks/multiplayer-load/Cargo.toml
 
             - name: Pre-create PostgreSQL test slot databases
               env:
@@ -218,14 +222,76 @@ jobs:
                   git diff --exit-code -- Cargo.lock
                   printf 'Version-matched documentation: %s\n' "$docs_dir"
 
+    rust_browser:
+        name: Rust / ${{ matrix.suite }}
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                suite: [room-contract, network, playlists, browser-solo-local, browser-party, recovery, offline]
+        services:
+            postgres:
+                image: postgres:19.0-bookworm
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+
+            - name: Verify PostgreSQL 19 and Redis 8 service baseline
+              env:
+                  CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
+              run: bash tools/verify-service-versions.sh "$CI_POSTGRES_CONTAINER" "$CI_REDIS_CONTAINER"
+
+            - name: Prepare temporary party-only verification cartridge
+              run: node tools/create-party-verification-fixture.mjs
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: rust-browser
+                  cache-on-failure: true
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
             - name: Install browser verification dependencies
+              run: npm ci
+
+            - name: Install Chromium
+              if: contains(fromJSON('["browser-solo-local","browser-party","recovery","offline"]'), matrix.suite)
               run: |
-                  npm ci
-                  rustup target add wasm32-unknown-unknown
                   npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
                   "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
 
-            - name: Build and verify actual browser gameplay
+            - name: Build and qualify ${{ matrix.suite }}
               env:
                   APP_ENV: local
                   APP_URL: http://127.0.0.1:8000
@@ -250,6 +316,7 @@ jobs:
                   QUEUE_CONNECTION: sync
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
                   CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+                  CI_SUITE: ${{ matrix.suite }}
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
@@ -262,8 +329,38 @@ jobs:
                   cargo run --locked -- key:generate
                   cargo run --locked -- migrate --force
                   cargo run --locked -- route:list
-                  bash tools/postgres-restore-drill.sh "$CI_POSTGRES_CONTAINER" laravel
+                  if [[ "$CI_SUITE" == room-contract ]]; then
+                      bash tools/postgres-restore-drill.sh "$CI_POSTGRES_CONTAINER" laravel
+                  fi
                   cargo build --locked
+                  if [[ "$CI_SUITE" == recovery ]]; then
+                      ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
+                      exit 0
+                  fi
+                  if [[ "$CI_SUITE" == offline ]]; then
+                      fixture_entry="$(node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file")"
+                      rm -rf games/verification-party-fixture public/build
+                      npm run build
+                      node tools/asset-budget.mjs
+                      node tools/verify-party-assets.mjs
+                      cargo build --locked
+                      test ! -e "public/build/$fixture_entry"
+                      npm run release:package -- build target/debug/games release-artifacts/pr-stage
+                      npm run release:package -- verify release-artifacts/pr-stage
+                      target/debug/games > "$RUNNER_TEMP/games-release.log" 2>&1 &
+                      release_server=$!
+                      trap 'kill "$release_server" 2>/dev/null || true' EXIT
+                      for attempt in $(seq 1 60); do
+                          if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
+                          if ! kill -0 "$release_server" 2>/dev/null; then break; fi
+                          sleep 2
+                      done
+                      curl --fail --silent "$APP_URL/up" >/dev/null
+                      node tools/release-preflight.mjs "$APP_URL" --local
+                      node tools/offline-smoke.mjs
+                      test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
+                      exit 0
+                  fi
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
                   reverb=$!
                   target/debug/games > "$RUNNER_TEMP/games-server.log" 2>&1 &
@@ -291,72 +388,40 @@ jobs:
                           exit 1
                       fi
                   done
-                  node --test tools/release-preflight.test.mjs
-                  node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
-                  node tools/runtime-realtime-smoke.mjs
-                  node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs tools/cartridge-prefetch.test.mjs games/pulse-dash/motion.test.mjs
-                  node tools/room-shared-smoke.mjs
-                  node tools/browser-smoke.mjs
-                  kill -KILL "$server" "$peer" "$reverb" 2>/dev/null || true
-                  wait "$server" "$peer" "$reverb" 2>/dev/null || true
-                  trap - EXIT
-                  ROOM_RECOVERY_EXECUTABLE="$PWD/target/debug/games" node tools/room-recovery-smoke.mjs
-
-                  # Qualify the actual catalog without the generated integration cartridge.
-                  fixture_entry="$(node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file")"
-                  rm -rf games/verification-party-fixture public/build
-                  npm run build
-                  node tools/asset-budget.mjs
-                  node tools/verify-party-assets.mjs
-                  cargo build --locked
-                  test ! -e "public/build/$fixture_entry"
-                  npm run release:package -- build target/debug/games release-artifacts/pr-stage
-                  npm run release:package -- verify release-artifacts/pr-stage
-                  target/debug/games > "$RUNNER_TEMP/games-release.log" 2>&1 &
-                  release_server=$!
-                  trap 'kill "$release_server" 2>/dev/null || true' EXIT
-                  for attempt in $(seq 1 60); do
-                      if curl --fail --silent "$APP_URL/up" >/dev/null; then break; fi
-                      if ! kill -0 "$release_server" 2>/dev/null; then break; fi
-                      sleep 2
-                  done
-                  curl --fail --silent "$APP_URL/up" >/dev/null
-                  node tools/release-preflight.mjs "$APP_URL" --local
-                  node tools/offline-smoke.mjs
-                  test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
+                  case "$CI_SUITE" in
+                      room-contract)
+                          node --test tools/release-preflight.test.mjs
+                          node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
+                          node tools/runtime-realtime-smoke.mjs
+                          node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs tools/cartridge-prefetch.test.mjs games/pulse-dash/motion.test.mjs
+                          node tools/room-shared-smoke.mjs contracts
+                          ;;
+                      network)
+                          node tools/room-shared-smoke.mjs network
+                          ;;
+                      playlists)
+                          node tools/room-shared-smoke.mjs playlists
+                          ;;
+                      browser-solo-local)
+                          BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
+                          ;;
+                      browser-party)
+                          BROWSER_TEST_SUITE=party node tools/browser-smoke.mjs
+                          ;;
+                      *)
+                          exit 1
+                          ;;
+                  esac
 
             - name: Remove temporary party-only verification cartridge
               if: always()
               run: rm -rf games/verification-party-fixture
 
-            - name: Build and verify portable game trial
-              env:
-                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
-              run: |
-                  npm run games:trial -- skyline-sprint
-                  node tools/trial-smoke.mjs skyline-sprint
-                  npm run games:trial -- sudoku
-                  node tools/trial-smoke.mjs sudoku
-
-            - name: Portable Skyline Sprint trial
-              uses: actions/upload-artifact@v4
-              with:
-                  name: skyline-sprint-trial
-                  path: trial-artifacts/skyline-sprint*
-                  if-no-files-found: error
-
-            - name: Portable Sudoku Prism trial
-              uses: actions/upload-artifact@v4
-              with:
-                  name: sudoku-trial
-                  path: trial-artifacts/sudoku*
-                  if-no-files-found: error
-
             - name: Browser verification evidence
               if: always()
               uses: actions/upload-artifact@v4
               with:
-                  name: browser-verification
+                  name: browser-verification-${{ matrix.suite }}
                   path: |
                       browser-artifacts/
                       ${{ runner.temp }}/games-server.log
@@ -364,6 +429,64 @@ jobs:
                       ${{ runner.temp }}/games-reverb.log
                       ${{ runner.temp }}/games-release.log
                   if-no-files-found: ignore
+
+    rust_portable:
+        name: Rust / portable ${{ matrix.game }}
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                game: [skyline-sprint, sudoku]
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+            - name: Install browser verification dependencies
+              run: |
+                  npm ci
+                  npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund --save-exact playwright@1.56.1
+                  "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+            - name: Build and verify portable game trial
+              env:
+                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+                  TRIAL_GAME: ${{ matrix.game }}
+              run: |
+                  npm run games:trial -- "$TRIAL_GAME"
+                  node tools/trial-smoke.mjs "$TRIAL_GAME"
+            - name: Portable game trial
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ matrix.game }}-trial
+                  path: trial-artifacts/${{ matrix.game }}*
+                  if-no-files-found: error
+            - name: Portable trial failure evidence
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: portable-failure-${{ matrix.game }}
+                  path: trial-artifacts/
+                  if-no-files-found: ignore
+
+    rust:
+        name: Rust
+        if: always()
+        needs: [rust_native, rust_browser, rust_portable]
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Require every Rust verification shard
+              env:
+                  NATIVE_RESULT: ${{ needs.rust_native.result }}
+                  BROWSER_RESULT: ${{ needs.rust_browser.result }}
+                  PORTABLE_RESULT: ${{ needs.rust_portable.result }}
+              run: |
+                  test "$NATIVE_RESULT" = success
+                  test "$BROWSER_RESULT" = success
+                  test "$PORTABLE_RESULT" = success
 
     frontend:
         name: Frontend
@@ -463,7 +586,7 @@ jobs:
 
     release:
         name: Release artifact
-        if: github.event_name != 'pull_request' || needs.frontend.outputs.release_qualification == 'true'
+        if: github.event_name != 'pull_request' || needs.frontend.outputs.release_qualification == 'true' || contains(github.event.pull_request.labels.*.name, 'sustained-load')
         needs: [dune, rust, frontend]
         runs-on: ubuntu-24.04
         services:
@@ -547,6 +670,7 @@ jobs:
                   BROWSER_REVERB_HOST: 127.0.0.1
                   BROWSER_REVERB_PORT: 8080
                   BROWSER_REVERB_SCHEME: http
+                  ROOM_LOAD_PROFILE: ${{ inputs.room_load_profile || (contains(github.event.pull_request.labels.*.name, 'sustained-load') && 'sustained' || 'smoke') }}
               run: |
                   export REVERB_APP_SECRET="$(openssl rand -hex 32)"
                   echo "::add-mask::$REVERB_APP_SECRET"
@@ -571,10 +695,23 @@ jobs:
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
                   node tools/release-preflight.mjs "$APP_URL" --local
+                  if [[ "$ROOM_LOAD_PROFILE" == sustained ]]; then
+                      set -o pipefail
+                      cargo run --release --locked --manifest-path benchmarks/multiplayer-load/Cargo.toml -- \
+                          --base-url "$APP_URL" --rooms 20 --players 8 --hz 10 --duration-secs 8 \
+                          --redis-url "$REDIS_URL" | tee "$RUNNER_TEMP/multiplayer-load.log"
+                  fi
                   kill -0 "$reverb"
                   kill "$server" "$reverb"
                   wait "$server" "$reverb" || true
                   trap - EXIT
+            - name: Multiplayer load evidence
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: multiplayer-load
+                  path: ${{ runner.temp }}/multiplayer-load.log
+                  if-no-files-found: ignore
             - name: Publish verified release archive
               uses: actions/upload-artifact@v4
               with:

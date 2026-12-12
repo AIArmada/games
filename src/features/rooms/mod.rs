@@ -35,10 +35,6 @@ async fn load(key: &str) -> laravel::Result<Room> {
     storage::read(key).await?.ok_or_else(|| laravel::abort(404))
 }
 
-async fn load_version(key: &str) -> laravel::Result<storage::Version> {
-    storage::version(key).await?.ok_or_else(|| laravel::abort(404))
-}
-
 #[derive(Serialize)]
 pub struct InputAck {
     revision: u64,
@@ -81,8 +77,8 @@ async fn create() -> laravel::Result<Admission> {
 
 async fn join(code: &str, kind: AdmissionKind) -> laravel::Result<Admission> {
     let key = key(code)?;
-    let current = load_version(&key).await?;
-    let instance = current.room.channel(Role::Host);
+    let current = storage::begin(&key).await?;
+    let instance = current.stored.room.channel(Role::Host);
     Action::Join.enforce(&instance).await?;
 
     let (admission, channels) = storage::change_from(&key, Some(current), |room, at| {
@@ -139,11 +135,11 @@ enum HostAction {
 
 async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
-    let current = load_version(&key).await?;
-    if credential.role(&current.room, now_ms()) != Some(Role::Host) {
+    let current = storage::begin(&key).await?;
+    if credential.role(&current.stored.room, now_ms()) != Some(Role::Host) {
         return Err(laravel::abort(404));
     }
-    Action::Manage.enforce(&current.room.channel(Role::Host)).await?;
+    Action::Manage.enforce(&current.stored.room.channel(Role::Host)).await?;
 
     let (snapshot, channels) = storage::change_from(&key, Some(current), |room, at| {
         if credential.role(room, at) != Some(Role::Host) {
@@ -198,11 +194,12 @@ async fn input(
     value: u32,
 ) -> laravel::Result<InputOutcome> {
     let key = key(code)?;
-    let current = load_version(&key).await?;
+    let current = storage::begin(&key).await?;
     let role = credential
-        .role(&current.room, now_ms())
+        .role(&current.stored.room, now_ms())
         .ok_or_else(|| laravel::abort(404))?;
-    Action::Input.enforce(&current.room.channel(role)).await?;
+    Action::Input.enforce(&current.stored.room.channel(role)).await?;
+    let generation = current.stored.room.instance().to_owned();
 
     let (outcome, channels) = storage::change_from(&key, Some(current), |room, at| {
         room.prune_expired_pending(at);
@@ -211,16 +208,9 @@ async fn input(
             return Err(laravel::abort(409));
         }
 
-        let snapshot = room.snapshot(role, at);
-        if let Some(round) = &snapshot.round
-            && rounds::realtime_party(round.game)
-        {
-            let score = snapshot
-                .own_id()
-                .and_then(|own| round.scores.iter().find(|score| score.id == own))
-                .map_or(0, |score| score.score);
+        if let Some(score) = room.realtime_score(role, at) {
             let ack = InputAck {
-                revision: snapshot.revision(),
+                revision: room.revision(),
                 sequence,
                 score,
             };
@@ -228,11 +218,14 @@ async fn input(
         }
 
         let channels = room.active_channels();
-        Ok(Change::Save((InputOutcome::Snapshot(Box::new(snapshot)), channels)))
+        Ok(Change::Save((
+            InputOutcome::Snapshot(Box::new(room.snapshot(role, at))),
+            channels,
+        )))
     })
     .await?;
     if matches!(outcome, InputOutcome::Ack(_)) {
-        stream::ensure_hub(&key);
+        stream::ensure_hub(&key, &generation);
     } else if !channels.is_empty() {
         realtime::notify(channels).await;
     }

@@ -24,6 +24,8 @@ const RESERVATION_MS: i64 = 20_000;
 const BROADCAST_PERIOD: Duration = Duration::from_millis(250);
 const HUB_IDLE_GRACE: Duration = Duration::from_secs(1);
 const KEEPALIVE: Duration = Duration::from_millis(250);
+const REDIS_TIMEOUT: Duration = Duration::from_millis(250);
+const NOTIFY_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Section)]
 struct StreamLimits {
@@ -84,8 +86,23 @@ impl RoomHub {
     }
 }
 
-fn hubs() -> &'static Mutex<HashMap<String, Arc<RoomHub>>> {
-    static HUBS: OnceLock<Mutex<HashMap<String, Arc<RoomHub>>>> = OnceLock::new();
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct HubKey {
+    storage: String,
+    generation: String,
+}
+
+impl HubKey {
+    fn new(key: &str, generation: &str) -> Self {
+        Self {
+            storage: key.to_owned(),
+            generation: generation.to_owned(),
+        }
+    }
+}
+
+fn hubs() -> &'static Mutex<HashMap<HubKey, Arc<RoomHub>>> {
+    static HUBS: OnceLock<Mutex<HashMap<HubKey, Arc<RoomHub>>>> = OnceLock::new();
     HUBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -94,90 +111,123 @@ fn hub_registered(key: &str) -> bool {
     hubs()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .contains_key(key)
+        .keys()
+        .any(|entry| entry.storage == key)
 }
 
-fn hub_for(key: &str, seed: Option<Room>) -> (Arc<RoomHub>, watch::Receiver<Option<Arc<Room>>>) {
-    let (hub, created) = {
+fn publish(hub: &RoomHub, room: Arc<Room>) -> bool {
+    hub.tx.send_if_modified(|current| match current {
+        Some(existing) if existing.revision() >= room.revision() => false,
+        _ => {
+            *current = Some(room);
+            true
+        }
+    })
+}
+
+fn hub_for(key: &str, generation: &str, seed: Option<Room>) -> (Arc<RoomHub>, watch::Receiver<Option<Arc<Room>>>) {
+    let key = HubKey::new(key, generation);
+    let (hub, receiver, created) = {
         let mut hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
-        match hubs.get(key) {
+        let (hub, created) = match hubs.get(&key) {
             Some(hub) => (hub.clone(), false),
             None => {
-                let (tx, _) = watch::channel(seed.map(Arc::new));
+                let (tx, _) = watch::channel(None);
                 let hub = Arc::new(RoomHub {
                     tx,
                     last_activity: Mutex::new(Instant::now()),
                 });
-                hubs.insert(key.to_owned(), hub.clone());
+                hubs.insert(key.clone(), hub.clone());
                 (hub, true)
             }
+        };
+        if let Some(room) = seed {
+            publish(&hub, Arc::new(room));
         }
+        hub.touch();
+        let receiver = hub.tx.subscribe();
+        (hub, receiver, created)
     };
-    hub.touch();
-    let receiver = hub.tx.subscribe();
     if created {
-        laravel::task::spawn(run_hub(key.to_owned(), hub.clone()));
+        laravel::task::spawn(run_hub(key, hub.clone()));
     }
     (hub, receiver)
 }
 
-pub(super) fn ensure_hub(key: &str) {
-    hub_for(key, None);
+pub(super) fn ensure_hub(key: &str, generation: &str) {
+    hub_for(key, generation, None);
 }
 
-fn remove_hub(key: &str, hub: &Arc<RoomHub>) {
+fn remove_hub(key: &HubKey, hub: &Arc<RoomHub>, idle_only: bool) -> bool {
     let mut hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
-    if hubs.get(key).is_some_and(|current| Arc::ptr_eq(current, hub)) {
-        hubs.remove(key);
+    if !hubs.get(key).is_some_and(|current| Arc::ptr_eq(current, hub)) {
+        return true;
+    }
+    if idle_only && (hub.tx.receiver_count() != 0 || hub.idle_for() < HUB_IDLE_GRACE) {
+        return false;
+    }
+    hub.tx.send_replace(None);
+    hubs.remove(key);
+    true
+}
+
+async fn broadcast_updates<F: std::future::Future<Output = bool>>(
+    mut receiver: watch::Receiver<Option<Arc<Room>>>,
+    notify: impl Fn(Arc<Room>) -> F,
+) {
+    let mut next = Instant::now();
+    while receiver.changed().await.is_ok() {
+        loop {
+            tokio::time::sleep_until(next.into()).await;
+            let room = receiver.borrow_and_update().clone();
+            let Some(room) = room else { break };
+            next = Instant::now() + BROADCAST_PERIOD;
+            let delivered = tokio::time::timeout(NOTIFY_TIMEOUT, notify(room))
+                .await
+                .unwrap_or(false);
+            if delivered || receiver.has_changed().is_err() {
+                break;
+            }
+        }
     }
 }
 
-async fn run_hub(key: String, hub: Arc<RoomHub>) {
-    let mut last_broadcast_revision = hub.tx.borrow().as_ref().map(|room| room.revision());
-    let mut last_broadcast_at = Instant::now()
-        .checked_sub(BROADCAST_PERIOD)
-        .unwrap_or_else(Instant::now);
+async fn poll_hub(key: HubKey, hub: Arc<RoomHub>, updates: watch::Sender<Option<Arc<Room>>>) {
+    let mut last_queued_revision = None;
     loop {
         tokio::time::sleep(FRAME_PERIOD).await;
-        let receivers = hub.tx.receiver_count();
-        let room = match storage::read(&key).await {
-            Ok(room) => room,
-            Err(error) => {
+        let room = match tokio::time::timeout(REDIS_TIMEOUT, storage::read(&key.storage)).await {
+            Ok(Ok(Some(room))) if room.instance() == key.generation => room,
+            Ok(Err(error)) => {
                 laravel::report(error);
                 break;
             }
-        };
-        let Some(room) = room else {
-            hub.tx.send_if_modified(|current| {
-                let was_some = current.is_some();
-                *current = None;
-                was_some
-            });
-            break;
+            _ => break,
         };
         let revision = room.revision();
-        let arc = Arc::new(room);
-        let published = hub.tx.send_if_modified(|current| match current {
-            Some(existing) if existing.revision() == revision => false,
-            _ => {
-                *current = Some(arc.clone());
-                true
-            }
-        });
-        if published {
+        let room = Arc::new(room);
+        if publish(&hub, room.clone()) {
             hub.touch();
-            if last_broadcast_revision != Some(revision) && last_broadcast_at.elapsed() >= BROADCAST_PERIOD {
-                super::realtime::notify(arc.active_channels()).await;
-                last_broadcast_revision = Some(revision);
-                last_broadcast_at = Instant::now();
-                hub.touch();
-            }
         }
-        if receivers == 0 && hub.idle_for() >= HUB_IDLE_GRACE {
-            break;
+        if last_queued_revision.is_none_or(|previous| revision > previous) {
+            updates.send_replace(Some(room));
+            last_queued_revision = Some(revision);
+        }
+        if remove_hub(&key, &hub, true) {
+            return;
         }
     }
-    remove_hub(&key, &hub);
+    remove_hub(&key, &hub, false);
+}
+
+async fn run_hub(key: HubKey, hub: Arc<RoomHub>) {
+    let (updates, receiver) = watch::channel(None);
+    tokio::join!(
+        poll_hub(key, hub, updates),
+        broadcast_updates(receiver, |room| async move {
+            super::realtime::notify(room.active_channels()).await
+        })
+    );
 }
 
 fn current_round(snapshot: &Snapshot, id: &str) -> bool {
@@ -209,7 +259,8 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
     Action::Read.enforce(&initial.channel).await?;
     reserve(&initial.channel, &id).await?;
     let initial_ends_at = initial.round.as_ref().expect("current round checked").ends_at;
-    let (_, mut receiver) = hub_for(&key, Some(room));
+    let generation = room.instance().to_owned();
+    let (_, mut receiver) = hub_for(&key, &generation, Some(room));
     let now = Instant::now();
     let deadline = now + MAX_LIFETIME;
     Ok(EventStream::new(stream! {
@@ -221,15 +272,17 @@ pub(super) async fn open(code: &str, id: String, credential: Credential) -> lara
                 break;
             }
             let tick_started = Instant::now();
-            match tokio::time::timeout(FRAME_PERIOD, receiver.changed()).await {
-                Ok(Ok(())) => {}
-                Ok(Err(_)) => break,
-                Err(_) => {}
+            if last_sent_revision.is_some() {
+                match tokio::time::timeout(FRAME_PERIOD, receiver.changed()).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(_)) => break,
+                    Err(_) => {}
+                }
             }
             if Instant::now() >= deadline {
                 break;
             }
-            let Some(room) = receiver.borrow().as_ref().map(Arc::clone) else {
+            let Some(room) = receiver.borrow_and_update().as_ref().map(Arc::clone) else {
                 break;
             };
             let at = now_ms();
@@ -308,8 +361,9 @@ mod tests {
         assert!(storage::create(&key, &test_room("TEST")).await?);
         let seed = storage::read(&key).await?.unwrap();
         let seed_revision = seed.revision();
-        let (hub, mut first) = hub_for(&key, Some(seed));
-        let (again, mut second) = hub_for(&key, None);
+        let generation = seed.instance().to_owned();
+        let (hub, mut first) = hub_for(&key, &generation, Some(seed));
+        let (again, mut second) = hub_for(&key, &generation, None);
         assert!(Arc::ptr_eq(&hub, &again));
         drop(again);
 
@@ -351,8 +405,16 @@ mod tests {
         let second_instance = second_room.instance().to_owned();
         assert!(storage::create(&first_key, &first_room).await?);
         assert!(storage::create(&second_key, &second_room).await?);
-        let (first_hub, mut first) = hub_for(&first_key, Some(storage::read(&first_key).await?.unwrap()));
-        let (second_hub, mut second) = hub_for(&second_key, Some(storage::read(&second_key).await?.unwrap()));
+        let (first_hub, mut first) = hub_for(
+            &first_key,
+            &first_instance,
+            Some(storage::read(&first_key).await?.unwrap()),
+        );
+        let (second_hub, mut second) = hub_for(
+            &second_key,
+            &second_instance,
+            Some(storage::read(&second_key).await?.unwrap()),
+        );
         assert!(!Arc::ptr_eq(&first_hub, &second_hub));
         assert_eq!(first.borrow().as_ref().unwrap().instance(), first_instance);
         assert_eq!(second.borrow().as_ref().unwrap().instance(), second_instance);
@@ -381,6 +443,146 @@ mod tests {
         wait_unregistered(&second_key).await;
         storage::change_from(&first_key, None, |_room, _at| Ok(Change::Delete(()))).await?;
         storage::change_from(&second_key, None, |_room, _at| Ok(Change::Delete(()))).await?;
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn late_subscriber_prevents_idle_teardown_and_seeds_uninitialized_hub() -> laravel::Result<()> {
+        let key = format!("hub-late-{}:party:room:TEST", str::random(12));
+        let room = test_room("TEST");
+        let generation = room.instance().to_owned();
+        assert!(storage::create(&key, &room).await?);
+        let (hub, first) = hub_for(&key, &generation, None);
+        drop(first);
+        *hub.last_activity.lock().unwrap() = Instant::now() - HUB_IDLE_GRACE;
+        let (same, second) = hub_for(&key, &generation, Some(room));
+        assert!(Arc::ptr_eq(&hub, &same));
+        assert_eq!(second.borrow().as_ref().unwrap().instance(), generation);
+        assert!(!remove_hub(&HubKey::new(&key, &generation), &hub, true));
+        assert!(hub_registered(&key));
+        drop(second);
+        drop(same);
+        drop(hub);
+        wait_unregistered(&key).await;
+        storage::change_from(&key, None, |_room, _at| Ok(Change::Delete(()))).await?;
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn reused_room_code_has_independent_hub_generation() -> laravel::Result<()> {
+        let key = format!("hub-reuse-{}:party:room:TEST", str::random(12));
+        let room = test_room("TEST");
+        let generation = room.instance().to_owned();
+        assert!(storage::create(&key, &room).await?);
+        let (old, mut receiver) = hub_for(&key, &generation, Some(room));
+        storage::change_from(&key, None, |_room, _at| Ok(Change::Delete(()))).await?;
+        let new_room = test_room("TEST");
+        let new_generation = new_room.instance().to_owned();
+        assert!(storage::create(&key, &new_room).await?);
+        let (new, fresh) = hub_for(&key, &new_generation, Some(new_room));
+        assert!(!Arc::ptr_eq(&old, &new));
+        assert_eq!(fresh.borrow().as_ref().unwrap().instance(), new_generation);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), receiver.changed())
+                .await
+                .is_ok()
+        );
+        assert!(receiver.borrow().is_none());
+        drop(fresh);
+        drop(new);
+        drop(old);
+        drop(receiver);
+        wait_unregistered(&key).await;
+        storage::change_from(&key, None, |_room, _at| Ok(Change::Delete(()))).await?;
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn invalidations_deliver_the_last_revision_even_without_further_updates() -> laravel::Result<()> {
+        let (updates, receiver) = watch::channel(None);
+        let (sent, mut observed) = tokio::sync::mpsc::unbounded_channel();
+        let worker = tokio::spawn(broadcast_updates(receiver, move |room| {
+            let sent = sent.clone();
+            async move {
+                sent.send(room.revision()).unwrap();
+                true
+            }
+        }));
+        updates.send_replace(Some(Arc::new(test_room("TEST"))));
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), observed.recv())
+                .await
+                .unwrap(),
+            Some(0)
+        );
+        let mut intermediate = test_room("TEST");
+        intermediate.set_locked(true);
+        updates.send_replace(Some(Arc::new(intermediate)));
+        let mut latest = test_room("TEST");
+        latest.set_locked(true);
+        latest.set_locked(false);
+        updates.send_replace(Some(Arc::new(latest)));
+        drop(updates);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), observed.recv())
+                .await
+                .unwrap(),
+            Some(2)
+        );
+        worker.await.unwrap();
+        assert_eq!(observed.recv().await, None);
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn failed_invalidation_retries_without_waiting_for_a_new_revision() -> laravel::Result<()> {
+        let (updates, receiver) = watch::channel(None);
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (sent, mut observed) = tokio::sync::mpsc::unbounded_channel();
+        let worker = tokio::spawn(broadcast_updates(receiver, move |room| {
+            let sent = sent.clone();
+            let attempts = attempts.clone();
+            async move {
+                let attempt = attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                sent.send(room.revision()).unwrap();
+                attempt > 0
+            }
+        }));
+        updates.send_replace(Some(Arc::new(test_room("TEST"))));
+        for _ in 0..2 {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(2), observed.recv())
+                    .await
+                    .unwrap(),
+                Some(0)
+            );
+        }
+        drop(updates);
+        worker.await.unwrap();
+        assert_eq!(observed.recv().await, None);
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn malformed_redis_room_terminates_the_hub() -> laravel::Result<()> {
+        let key = format!("hub-error-{}:party:room:TEST", str::random(12));
+        let room = test_room("TEST");
+        let generation = room.instance().to_owned();
+        let _: String = redis::default_connection()?
+            .command("SET")
+            .arg(&key)
+            .arg("invalid")
+            .await?;
+        let (hub, mut receiver) = hub_for(&key, &generation, Some(room));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), receiver.changed())
+                .await
+                .is_ok_and(|result| result.is_ok())
+        );
+        assert!(receiver.borrow().is_none());
+        assert!(!hub_registered(&key));
+        drop(hub);
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
         Ok(())
     }
 

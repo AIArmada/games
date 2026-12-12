@@ -50,6 +50,10 @@ try {
             manifest.translations.en.title +
             ' played and finished with Chromium offline, no external requests',
     );
+} catch (error) {
+    await page.screenshot({ path: output + '/' + id + '-failure.png', fullPage: true }).catch(() => {});
+    console.error('Portable viewport:', await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
+    throw error;
 } finally {
     await browser.close();
 }

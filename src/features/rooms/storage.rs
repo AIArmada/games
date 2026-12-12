@@ -187,37 +187,75 @@ fn prune_room_lock(key: &str) {
     }
 }
 
+struct RoomLease {
+    key: String,
+    lock: Option<Arc<tokio::sync::Mutex<()>>>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl RoomLease {
+    async fn acquire(key: &str) -> Self {
+        let mut lease = Self {
+            key: key.to_owned(),
+            lock: Some(room_lock(key)),
+            guard: None,
+        };
+        lease.guard = Some(lease.lock.as_ref().unwrap().clone().lock_owned().await);
+        lease
+    }
+}
+
+impl Drop for RoomLease {
+    fn drop(&mut self) {
+        drop(self.guard.take());
+        drop(self.lock.take());
+        prune_room_lock(&self.key);
+    }
+}
+
+pub(super) struct Mutation {
+    lease: RoomLease,
+    pub(super) stored: Version,
+}
+
+pub(super) async fn begin(key: &str) -> laravel::Result<Mutation> {
+    let lease = RoomLease::acquire(key).await;
+    let stored = version(key).await?.ok_or_else(|| laravel::abort(404))?;
+    Ok(Mutation { lease, stored })
+}
+
 pub(super) async fn change_from<T>(
     key: &str,
-    mut base: Option<Version>,
+    mut base: Option<Mutation>,
     apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>,
 ) -> laravel::Result<T> {
     for attempt in 0..MAX_RETRIES {
-        let lock = room_lock(key);
-        let outcome: laravel::Result<(bool, T)> = async {
-            let _guard = lock.clone().lock_owned().await;
-            let mut stored = if attempt == 0 {
-                match base.take() {
-                    Some(stored) => stored,
-                    None => version(key).await?.ok_or_else(|| laravel::abort(404))?,
+        let Mutation { lease, mut stored } = match base.take() {
+            Some(mutation) => mutation,
+            None => begin(key).await?,
+        };
+        let result = match apply(&mut stored.room, now_ms()) {
+            Ok(result) => result,
+            Err(error) => {
+                let unchanged = version(key)
+                    .await?
+                    .is_some_and(|current| current.rev == stored.rev && current.generation == stored.generation);
+                if unchanged {
+                    return Err(error);
                 }
-            } else {
-                version(key).await?.ok_or_else(|| laravel::abort(404))?
-            };
-            let result = apply(&mut stored.room, now_ms())?;
-            if stored.room.expires_at * 1_000 <= now_ms() {
-                Err::<(), laravel::Error>(laravel::abort(404))?;
+                drop(lease);
+                tokio::time::sleep(Duration::from_millis(1 + attempt.min(8))).await;
+                continue;
             }
-            let (committed, result) = match result {
-                Change::Save(result) => (replace(key, &stored).await?, result),
-                Change::Delete(result) => (delete(key, &stored).await?, result),
-            };
-            Ok((committed, result))
+        };
+        if stored.room.expires_at * 1_000 <= now_ms() {
+            return Err(laravel::abort(404));
         }
-        .await;
-        drop(lock);
-        prune_room_lock(key);
-        let (committed, result) = outcome?;
+        let (committed, result) = match result {
+            Change::Save(result) => (replace(key, &stored).await?, result),
+            Change::Delete(result) => (delete(key, &stored).await?, result),
+        };
+        drop(lease);
         if committed {
             return Ok(result);
         }
@@ -416,6 +454,19 @@ mod tests {
         assert!(!locks.contains_key(&second));
     }
 
+    #[tokio::test]
+    async fn cancelled_waiter_does_not_leak_room_lock() {
+        let key = format!("cancel-{}:party:room:TEST", str::random(12));
+        let held = RoomLease::acquire(&key).await;
+        let waiting_key = key.clone();
+        let waiter = tokio::spawn(async move { RoomLease::acquire(&waiting_key).await });
+        tokio::task::yield_now().await;
+        waiter.abort();
+        assert!(waiter.await.is_err());
+        drop(held);
+        assert!(!room_locks().lock().unwrap().contains_key(&key));
+    }
+
     #[laravel::test(app = crate::testing::create_without_database)]
     async fn burst_concurrent_changes_commit_once_each_without_cas_exhaustion() -> laravel::Result<()> {
         let key = key("TEST")?;
@@ -424,7 +475,8 @@ mod tests {
         for index in 0..32u32 {
             let key = key.clone();
             handles.push(laravel::task::spawn(async move {
-                change_from(&key, None, |room, _at| {
+                let base = begin(&key).await?;
+                change_from(&key, Some(base), |room, _at| {
                     room.set_locked(index.is_multiple_of(2));
                     Ok(Change::Save(()))
                 })
