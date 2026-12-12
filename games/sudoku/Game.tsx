@@ -42,6 +42,9 @@ const en = {
     calm: 'Calm · gentle patterns',
     flow: 'Flow · pattern hunter',
     master: 'Master · deep patterns',
+    calmShort: 'Calm',
+    flowShort: 'Flow',
+    masterShort: 'Master',
     mode: 'Game mode',
     restoreMode: 'Restore — no clock',
     rushMode: 'Dawn Rush — beat the night',
@@ -85,6 +88,9 @@ const en = {
     saved: 'Progress saved on this device',
     unsaved: 'Progress is not saved in this browser',
     resumed: 'Puzzle resumed',
+    savedShort: 'Saved',
+    unsavedShort: 'Not saved',
+    resumedShort: 'Resumed',
     settings: 'Settings',
     close: 'Close',
     timer: 'Timer',
@@ -168,6 +174,9 @@ const ms: { [K in keyof typeof en]: string } = {
     calm: 'Tenang · corak lembut',
     flow: 'Lancar · pemburu corak',
     master: 'Pakar · corak dalam',
+    calmShort: 'Tenang',
+    flowShort: 'Lancar',
+    masterShort: 'Pakar',
     mode: 'Mod permainan',
     restoreMode: 'Pulihkan — tanpa jam',
     rushMode: 'Dawn Rush — kalahkan malam',
@@ -211,6 +220,9 @@ const ms: { [K in keyof typeof en]: string } = {
     saved: 'Kemajuan disimpan pada peranti ini',
     unsaved: 'Kemajuan tidak disimpan dalam pelayar ini',
     resumed: 'Teka-teki disambung',
+    savedShort: 'Disimpan',
+    unsavedShort: 'Tidak disimpan',
+    resumedShort: 'Disambung',
     settings: 'Tetapan',
     close: 'Tutup',
     timer: 'Pemasa',
@@ -1250,12 +1262,12 @@ export default function Game({ locale }: GameProps) {
             onKeyDown={keyboard}
             onPointerDown={() => unlockAudio(preferences.sound)}
             data-sg-reduced={preferences.reduceMotion}
-            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-lg:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6"
+            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:w-full"
         >
             <style>{SCENE_CSS}</style>
             <div className="px-2 pt-2 sm:px-0 sm:pt-0">
                 <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
-                    <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold">
+                    <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold md:hidden">
                         {difficultyLabel}
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
@@ -1288,7 +1300,7 @@ export default function Game({ locale }: GameProps) {
                     {saved !== null && (
                         <p
                             data-testid="sudoku-save-status"
-                            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 sm:px-3 sm:py-1.5"
+                            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 sm:px-3 sm:py-1.5 md:max-w-72"
                         >
                             <span
                                 aria-hidden="true"
@@ -1296,9 +1308,13 @@ export default function Game({ locale }: GameProps) {
                                     'size-1.5 shrink-0 rounded-full ' + (saved ? 'bg-emerald-300' : 'bg-rose-300')
                                 }
                             />
-                            <span className="truncate">
+                            <span className="truncate md:sr-only">
                                 {resumed ? copy.resumed + ' · ' : ''}
                                 {saved ? copy.saved : copy.unsaved}
+                            </span>
+                            <span className="hidden md:inline">
+                                {resumed ? copy.resumedShort + ' · ' : ''}
+                                {saved ? copy.savedShort : copy.unsavedShort}
                             </span>
                         </p>
                     )}
@@ -1321,29 +1337,36 @@ export default function Game({ locale }: GameProps) {
                             {duration(rushLeft)}
                         </span>
                     )}
-                    <div className="hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex">
-                        <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.elapsed}</span>
-                        <span className="text-sm font-black tabular-nums">
-                            <Clock
-                                running={running}
-                                offset={clockOffset}
-                                resetKey={clockKey}
-                                onElapsed={onElapsed}
-                                visible={preferences.timer === 'always'}
-                            />
-                        </span>
+                    <div className="flex shrink-0 items-center gap-2 md:ml-auto">
+                        <div
+                            className={
+                                'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex' +
+                                (preferences.timer === 'always' ? '' : ' md:hidden')
+                            }
+                        >
+                            <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.elapsed}</span>
+                            <span className="text-sm font-black tabular-nums">
+                                <Clock
+                                    running={running}
+                                    offset={clockOffset}
+                                    resetKey={clockKey}
+                                    onElapsed={onElapsed}
+                                    visible={preferences.timer === 'always'}
+                                />
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            aria-label={copy.settings}
+                            onClick={() => setSettingsOpen(true)}
+                            className="hidden size-9 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 md:grid"
+                        >
+                            ⚙
+                        </button>
                     </div>
-                    <button
-                        type="button"
-                        aria-label={copy.settings}
-                        onClick={() => setSettingsOpen(true)}
-                        className="hidden size-9 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-lg shadow-sm transition hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-amber-300 lg:grid"
-                    >
-                        ⚙
-                    </button>
                 </div>
 
-                <div className="mt-1.5 hidden items-center gap-2 sm:flex" aria-label={copy.bloom}>
+                <div className="mt-1.5 hidden items-center gap-2 sm:flex md:hidden" aria-label={copy.bloom}>
                     <span className="hidden text-[0.65rem] font-black tracking-widest text-teal-100/60 sm:inline">
                         {copy.bloom}
                     </span>
@@ -1372,7 +1395,7 @@ export default function Game({ locale }: GameProps) {
                 )}
 
                 {coach && (
-                    <div className="mt-3 hidden items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm sm:flex">
+                    <div className="mt-3 hidden items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm sm:flex md:max-w-[42rem]">
                         <div className="min-w-0">
                             <p className="font-black">{copy.coachTitle}</p>
                             <p className="text-teal-100/70">{copy.coachBody}</p>
@@ -1393,7 +1416,7 @@ export default function Game({ locale }: GameProps) {
 
             <div
                 className={
-                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm' +
+                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:min-h-7 md:w-fit md:max-w-[36rem]' +
                     (coach ? ' sm:hidden' : '')
                 }
                 role="status"
@@ -1429,9 +1452,10 @@ export default function Game({ locale }: GameProps) {
                 )}
             </div>
 
-            <div className="mt-2 grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="mt-2 grid min-h-0 flex-1 gap-4 md:grid-cols-[auto_22rem] md:justify-center">
                 <div
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem]"
+                    data-testid="sudoku-stage"
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:w-fit"
                     style={{ background: skyBackground }}
                 >
                     <svg
@@ -1466,7 +1490,7 @@ export default function Game({ locale }: GameProps) {
                                 }}
                             />
                         ))}
-                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 lg:justify-center">
+                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-center md:pb-12">
                         <div
                             className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-end justify-center gap-2 sm:gap-3"
                             aria-label={copy.gardens}
@@ -1483,7 +1507,7 @@ export default function Game({ locale }: GameProps) {
                             ))}
                         </div>
                         <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] sm:mt-2 sm:rounded-3xl sm:p-2"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:w-[min(1280px,max(300px,calc(100vw_-_28.5rem)))] md:max-w-[1280px]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
@@ -1540,7 +1564,7 @@ export default function Game({ locale }: GameProps) {
                                         onFocus={() => select(index, false)}
                                         onPointerEnter={(event) => cellSwept(index, event)}
                                         className={
-                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-xl font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 sm:text-3xl ' +
+                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-[transform,filter,box-shadow] focus-visible:outline-3 focus-visible:outline-amber-300 ' +
                                             (cell?.given
                                                 ? 'border-stone-700 bg-linear-to-b from-stone-600 to-stone-800 text-amber-50 shadow-[inset_0_2px_0_rgba(255,255,255,.18),inset_0_-3px_0_rgba(0,0,0,.35)]'
                                                 : cell?.value
@@ -1618,7 +1642,7 @@ export default function Game({ locale }: GameProps) {
                                                 {cell.value}
                                             </span>
                                         ) : cell?.notes ? (
-                                            <span className="grid w-full grid-cols-3 px-1 text-[0.55rem] leading-tight text-teal-100/85 sm:text-xs">
+                                            <span className="grid w-full grid-cols-3 px-1 text-[clamp(0.55rem,1.7cqi,1.4rem)] leading-tight text-teal-100/85">
                                                 {numbers.map((n) => (
                                                     <span
                                                         key={n}
@@ -1777,13 +1801,33 @@ export default function Game({ locale }: GameProps) {
                     )}
                 </div>
 
-                <div className="grid min-h-0 gap-3 lg:overflow-y-auto lg:pr-1">
+                <div className="grid min-h-0 gap-3">
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +
-                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 lg:static lg:rounded-[1.6rem] lg:border lg:p-5'
+                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:rounded-[1.6rem] md:border md:p-5'
                         }
                     >
+                        <div className="hidden items-center gap-1.5 md:flex" role="group" aria-label={copy.difficulty}>
+                            {[copy.calmShort, copy.flowShort, copy.masterShort].map((label, level) => (
+                                <button
+                                    key={level}
+                                    type="button"
+                                    data-testid={'sudoku-difficulty-' + level}
+                                    aria-pressed={difficulty === level}
+                                    disabled={status !== 'playing' || finished}
+                                    onClick={() => requestReset(level, mode)}
+                                    className={
+                                        'min-h-9 flex-1 rounded-full px-2 text-xs font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 ' +
+                                        (difficulty === level
+                                            ? 'bg-amber-400 text-teal-950'
+                                            : 'bg-white/10 text-teal-50 hover:bg-white/20')
+                                    }
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
                         <div className="hidden items-center justify-between gap-2 sm:flex">
                             <div>
                                 <h3 className="text-xl font-black">{copy.palette}</h3>
@@ -1814,7 +1858,7 @@ export default function Game({ locale }: GameProps) {
                                 disabled={status !== 'playing' || finished}
                                 onClick={() => switchMode('restore')}
                                 className={
-                                    'min-h-7 shrink-0 rounded-full px-2.5 text-[0.65rem] font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-8 sm:px-3 lg:min-h-9 lg:px-4 lg:text-xs ' +
+                                    'min-h-7 shrink-0 rounded-full px-2.5 text-[0.65rem] font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-8 sm:px-3 md:min-h-9 md:px-4 md:text-xs ' +
                                     (mode === 'restore'
                                         ? 'bg-amber-400 text-teal-950'
                                         : 'bg-white/10 text-teal-50 hover:bg-white/20')
@@ -1829,7 +1873,7 @@ export default function Game({ locale }: GameProps) {
                                 disabled={status !== 'playing' || finished}
                                 onClick={() => switchMode('rush')}
                                 className={
-                                    'min-h-7 shrink-0 rounded-full px-2.5 text-[0.65rem] font-black transition focus-visible:outline-3 focus-visible:outline-rose-300 disabled:opacity-40 sm:min-h-8 sm:px-3 lg:min-h-9 lg:px-4 lg:text-xs ' +
+                                    'min-h-7 shrink-0 rounded-full px-2.5 text-[0.65rem] font-black transition focus-visible:outline-3 focus-visible:outline-rose-300 disabled:opacity-40 sm:min-h-8 sm:px-3 md:min-h-9 md:px-4 md:text-xs ' +
                                     (mode === 'rush'
                                         ? 'bg-rose-400 text-rose-950'
                                         : 'bg-white/10 text-rose-100 hover:bg-rose-400/20')
@@ -1843,7 +1887,7 @@ export default function Game({ locale }: GameProps) {
                                 </span>
                             )}
                         </div>
-                        <div className="grid grid-cols-9 gap-1" aria-label={copy.score}>
+                        <div className="grid grid-cols-9 gap-1 md:grid-cols-3 md:gap-2" aria-label={copy.score}>
                             {numbers.map((number) => {
                                 const done = count(number) === 9;
                                 return (
@@ -1920,13 +1964,16 @@ export default function Game({ locale }: GameProps) {
                                 {copy.newPuzzle}
                             </button>
                         </div>
-                        <p className="hidden rounded-2xl bg-black/25 p-3 text-xs leading-relaxed text-teal-100/65 lg:block">
+                        <p className="hidden rounded-2xl bg-black/25 p-3 text-xs leading-relaxed text-teal-100/65 md:block">
                             {copy.instructions}
                         </p>
-                        <div className="hidden rounded-2xl bg-black/25 p-3 text-xs text-teal-100/70 lg:block">
+                        <div className="hidden rounded-2xl bg-black/25 p-3 text-xs text-teal-100/70 md:block">
                             <p className="font-black text-amber-200">{copy.sanctuary}</p>
                             <p>
                                 {format(copy.sanctuaryLine, { puzzles: sanctuary.puzzles, gardens: sanctuary.gardens })}
+                            </p>
+                            <p className="mt-1">
+                                {copy.bloom}: {rowsDone + colsDone + gardensDone}/27
                             </p>
                             {sanctuary.techniques.length > 0 && (
                                 <p className="mt-1">
@@ -2076,7 +2123,7 @@ export default function Game({ locale }: GameProps) {
                 <div
                     role="region"
                     aria-label={copy.allDone}
-                    className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-3xl border border-amber-300/40 bg-[#10233c]/95 p-4 text-teal-50 shadow-2xl backdrop-blur lg:right-8 lg:bottom-8 lg:left-auto lg:max-w-sm"
+                    className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-3xl border border-amber-300/40 bg-[#10233c]/95 p-4 text-teal-50 shadow-2xl backdrop-blur md:right-8 md:bottom-8 md:left-auto md:max-w-sm"
                 >
                     <p className="text-xs font-black tracking-[0.2em] text-amber-200">{copy.complete}</p>
                     <h3 className="mt-1 text-2xl font-black">{copy.allDone}</h3>

@@ -5,7 +5,7 @@ const cell = (page, index) => page.getByTestId('sudoku-cell-' + index);
 const digit = (page, number) => page.getByTestId('sudoku-number-' + number);
 const settingsButton = (page) => page.getByRole('button', { name: /^(Settings|Tetapan)$/ });
 const closeButton = (page) => page.getByRole('button', { name: /^(Close|Tutup)$/ });
-const levelSelect = (page) => page.getByLabel(/Puzzle level|Tahap teka-teki/);
+const levelSelect = (page) => page.getByRole('combobox', { name: /Puzzle level|Tahap teka-teki/ });
 
 async function boardValues(page) {
     await cell(page, 80).waitFor();
@@ -399,6 +399,94 @@ export default async function verify({ page, browser, base, output, errors }) {
         await page.getByTestId('sudoku-save-status').filter({ hasText: 'Progress saved on this device' }).waitFor();
         assert.equal(await page.getByTestId('sudoku-filled').textContent(), '42/81');
         assert.equal(await page.getByTestId('sudoku-hints').textContent(), '3/3');
+    }
+    for (const [width, height] of [
+        [1440, 900],
+        [1280, 720],
+    ]) {
+        const desktopContext = await browser.newContext({
+            viewport: { width, height },
+            reducedMotion: 'reduce',
+        });
+        try {
+            const desktop = await desktopContext.newPage();
+            desktop.on('pageerror', (error) => errors.push(error.message));
+            await desktop.goto(base + '/play/sudoku');
+            await boardValues(desktop);
+            await desktop.waitForTimeout(400);
+            const sectionRect = await desktop.evaluate(() => {
+                const rect = document
+                    .querySelector('[data-testid="sudoku-cell-0"]')
+                    .closest('section')
+                    .getBoundingClientRect();
+                return { x: rect.x, y: rect.y, width: rect.width, bottom: rect.bottom };
+            });
+            assert.ok(
+                sectionRect.width === width && sectionRect.x === 0,
+                'desktop section spans the full width under the app bar at ' + width + 'x' + height,
+            );
+            const firstCell = await cell(desktop, 0).boundingBox();
+            const lastCell = await cell(desktop, 80).boundingBox();
+            assert.ok(firstCell && lastCell, 'desktop board cells have bounding boxes');
+            assert.ok(firstCell.y >= 0, 'desktop board starts within the viewport at ' + width + 'x' + height);
+            assert.ok(
+                lastCell.y + lastCell.height <= sectionRect.bottom - 24,
+                'desktop board ends inside the section at ' + width + 'x' + height,
+            );
+            const rail = await desktop.locator('[aria-label="Gardens restored"]').boundingBox();
+            assert.ok(rail, 'lantern rail has a bounding box');
+            assert.ok(
+                rail.y >= lastCell.y + lastCell.height - 6,
+                'lantern rail does not overlap the board last row at ' + width + 'x' + height,
+            );
+            const digit9Box = await digit(desktop, 9).boundingBox();
+            assert.ok(digit9Box, 'sudoku-number-9 has a bounding box');
+            assert.ok(digit9Box.width >= 60, 'desktop number pad buttons stay wide at ' + width + 'x' + height);
+            assert.ok(
+                digit9Box.y + digit9Box.height <= height,
+                'desktop number pad ends within the viewport at ' + width + 'x' + height,
+            );
+            await desktop.mouse.move(firstCell.x + firstCell.width / 2, firstCell.y + firstCell.height / 2);
+            await desktop.mouse.wheel(0, 600);
+            await desktop.waitForFunction(() => window.scrollY > 0, null, { timeout: 5000 });
+            await desktop.evaluate(() => window.scrollTo(0, 0));
+            const stageBox = await desktop.getByTestId('sudoku-stage').boundingBox();
+            const digit1Box = await digit(desktop, 1).boundingBox();
+            assert.ok(stageBox && digit1Box, 'stage and pad have bounding boxes');
+            assert.ok(
+                digit1Box.x - (lastCell.x + lastCell.width) <= 110,
+                'desktop pad sits beside the board at ' + width + 'x' + height,
+            );
+            assert.ok(
+                stageBox.width - (lastCell.x + lastCell.width - firstCell.x) <= 96,
+                'desktop stage hugs the board at ' + width + 'x' + height,
+            );
+            const boardHeight = async () => {
+                const first = await cell(desktop, 0).boundingBox();
+                const last = await cell(desktop, 80).boundingBox();
+                return last.y + last.height - first.y;
+            };
+            const beforeResize = await boardHeight();
+            await desktop.setViewportSize({ width: width + 400, height });
+            await desktop.waitForFunction(
+                (before) => {
+                    const first = document.querySelector('[data-testid="sudoku-cell-0"]').getBoundingClientRect();
+                    const last = document.querySelector('[data-testid="sudoku-cell-80"]').getBoundingClientRect();
+                    return last.bottom - first.top >= before + 120;
+                },
+                beforeResize,
+                { timeout: 5000 },
+            );
+            await desktop.setViewportSize({ width, height });
+            const master = desktop.getByTestId('sudoku-difficulty-2');
+            assert.ok(await master.isVisible(), 'desktop difficulty pills are visible');
+            await master.click();
+            await desktop.getByTestId('sudoku-filled').filter({ hasText: '28/81' }).waitFor();
+            await desktop.getByTestId('sudoku-difficulty-0').click();
+            await desktop.getByTestId('sudoku-filled').filter({ hasText: '42/81' }).waitFor();
+        } finally {
+            await desktopContext.close();
+        }
     }
     const context = await browser.newContext({
         viewport: { width: 390, height: 844 },

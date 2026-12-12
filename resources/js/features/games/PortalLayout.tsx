@@ -34,7 +34,7 @@ export default function PortalLayout({
         <div
             className={
                 appFrame
-                    ? 'fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#fff8ee] text-[#182b29] lg:static lg:block'
+                    ? 'fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#fff8ee] text-[#182b29] md:static md:block md:overflow-visible md:overscroll-auto'
                     : 'min-h-dvh bg-[#fff8ee] text-[#182b29]'
             }
         >
@@ -67,7 +67,7 @@ export default function PortalLayout({
                 </header>
             )}
             {appFrame && (
-                <div className="z-40 flex h-[52px] shrink-0 items-center justify-between gap-1 border-b border-white/20 bg-[#196f62]/90 px-2 text-white backdrop-blur lg:h-14">
+                <div className="z-40 flex h-[52px] shrink-0 items-center justify-between gap-1 border-b border-white/20 bg-[#196f62]/90 px-2 text-white backdrop-blur md:h-14">
                     <div className="flex shrink-0 items-center gap-1">
                         <Link
                             href="/"
@@ -90,10 +90,10 @@ export default function PortalLayout({
                         </Link>
                         <span className="hidden sm:block text-sm font-bold">{copy.brand}</span>
                     </div>
-                    <h1 className="min-w-0 flex-1 truncate text-center font-black text-base lg:text-lg">
+                    <h1 className="min-w-0 flex-1 truncate text-center font-black text-base md:text-lg">
                         {gameTitle ?? copy.brand}
                     </h1>
-                    <GameMenuButton locale={locale} className="text-white hover:bg-white/15 lg:size-9" />
+                    <GameMenuButton locale={locale} className="text-white hover:bg-white/15 md:size-9" />
                     <div className="flex shrink-0 items-center gap-1">
                         <AppSheet
                             trigger={
@@ -103,7 +103,7 @@ export default function PortalLayout({
                             }
                             triggerLabel={copy.appLeaderboard}
                             triggerTestId="appbar-leaderboard"
-                            triggerClassName="hover:bg-white/15 lg:size-9"
+                            triggerClassName="hover:bg-white/15 md:size-9"
                             title={copy.appLeaderboard}
                             closeLabel={copy.appClose}
                         >
@@ -123,7 +123,7 @@ export default function PortalLayout({
                             }
                             triggerLabel={copy.appAbout}
                             triggerTestId="appbar-info"
-                            triggerClassName="hover:bg-white/15 lg:size-9"
+                            triggerClassName="hover:bg-white/15 md:size-9"
                             title={gameTitle ?? copy.appAbout}
                             closeLabel={copy.appClose}
                         >
@@ -138,7 +138,7 @@ export default function PortalLayout({
                             }
                             triggerLabel={copy.appAccount}
                             triggerTestId="appbar-account"
-                            triggerClassName="hover:bg-white/15 lg:size-9"
+                            triggerClassName="hover:bg-white/15 md:size-9"
                             title={copy.appAccount}
                             closeLabel={copy.appClose}
                         >
@@ -176,7 +176,7 @@ export default function PortalLayout({
                         </label>
                         <Link
                             href="/party"
-                            className="hidden lg:inline-flex items-center rounded-full bg-white/15 px-3 h-9 text-sm font-bold"
+                            className="hidden md:inline-flex items-center rounded-full bg-white/15 px-3 h-9 text-sm font-bold"
                         >
                             {copy.party}
                         </Link>
@@ -188,7 +188,7 @@ export default function PortalLayout({
                 tabIndex={-1}
                 className={
                     appFrame
-                        ? 'min-h-0 flex-1 overflow-hidden px-0 pb-0 lg:overflow-visible'
+                        ? 'min-h-0 flex-1 overflow-hidden px-0 pb-0 md:overflow-visible'
                         : 'mx-auto max-w-6xl px-5 pb-12 sm:px-8'
                 }
             >
@@ -198,7 +198,7 @@ export default function PortalLayout({
                 <footer
                     className={
                         appFrame
-                            ? 'hidden lg:block mx-auto max-w-6xl px-5 pb-8 text-sm text-[#51645e] sm:px-8'
+                            ? 'hidden md:block mx-auto max-w-6xl px-5 pb-8 text-sm text-[#51645e] sm:px-8'
                             : 'mx-auto max-w-6xl px-5 pb-8 text-sm text-[#51645e] sm:px-8'
                     }
                 >

@@ -21,7 +21,7 @@ export default defineConfig({
             input: 'resources/js/app.tsx',
             refresh: ['resources/views/**'],
             // The Rust server uses HTTP by default.
-            detectTls: false,
+            detectTls: 'games.test',
         }),
         inertia(),
         react(),
@@ -29,7 +29,7 @@ export default defineConfig({
         wasmDev(),
     ]),
     server: {
-        host: 'localhost',
+        host: 'games.test',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
         watch: { ignored: ['**/storage/**', '**/target/**', '**/.wasm-build-*/**', '**/.wasm-cache.json'] },
     },
