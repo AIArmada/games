@@ -117,7 +117,7 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
         portable: games.filter((id) => current.get(id).portable),
         partyAssets: rooms && !full ? sorted([...current.values()].filter((game) => game.modes.party).map((game) => game.id)) : games,
         nativeApps,
-        nativeGames: full ? [] : games,
+        nativeGames: full ? [] : games.filter((id) => !rooms || browser(current.get(id))),
         runtimeSuites: full ? fullSuites : rooms ? roomSuites : [],
         scopedBrowser,
         partyContract: !full && !rooms && games.some((id) => current.get(id).modes.party),
@@ -182,9 +182,18 @@ export function planImpact({ cwd = process.cwd(), base = '', head, event, forceF
 }
 
 export function workflowOutputs(plan) {
+    const expected = [
+        ...(plan.full ? ['native-full'] : []),
+        ...plan.runtimeSuites.map((suite) => 'runtime-' + suite),
+        ...plan.portable.map((id) => 'portable-' + id),
+        ...plan.nativeApps.map((feature) => 'feature-' + feature),
+        ...plan.nativeGames.map((id) => 'cartridge-' + id),
+        ...plan.scopedBrowser.map(({ name }) => 'browser-' + name),
+    ];
     return {
         full: String(plan.full),
         docs_only: String(plan.docsOnly),
+        expected_rust: JSON.stringify(expected),
         accounts: String(plan.accounts && !plan.full),
         rooms: String(plan.rooms && !plan.full),
         party_contract: String(plan.partyContract),

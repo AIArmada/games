@@ -27,10 +27,11 @@ if (!local) {
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
 const selected = cartridges(process.argv[2]);
 const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
-assert.ok(['all', 'solo-local', 'party'].includes(suite), 'Unknown browser test suite: ' + suite);
+assert.ok(['all', 'solo-local', 'party', 'application'].includes(suite), 'Unknown browser test suite: ' + suite);
 assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
-const browserModes = suite !== 'party';
-const partyModes = suite !== 'solo-local';
+const browserModes = suite === 'all' || suite === 'solo-local';
+const partyModes = suite === 'all' || suite === 'party';
+assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot select a cartridge');
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch({
@@ -56,10 +57,12 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
-    verifyHeldInput();
-    verifyGamepads();
-    verifyPlaylistSelection();
-    await verifyLifecycleProbe(browser);
+    if (!process.argv[2] && browserModes) {
+        verifyHeldInput();
+        verifyGamepads();
+        await verifyLifecycleProbe(browser);
+    }
+    if (!process.argv[2] && partyModes) verifyPlaylistSelection();
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
     assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
@@ -154,6 +157,8 @@ try {
     if (browserModes && !process.argv[2]) {
         await verifyCartridgeRecovery(browser, base);
         await verifyDeviceCapabilities(chromium, browser, base);
+    }
+    if ((browserModes && !process.argv[2]) || suite === 'application') {
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
