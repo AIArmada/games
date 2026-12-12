@@ -403,6 +403,7 @@ export default async function verify({ page, browser, base, output, errors }) {
     for (const [width, height] of [
         [1440, 900],
         [1280, 720],
+        [900, 700],
     ]) {
         const desktopContext = await browser.newContext({
             viewport: { width, height },
@@ -446,6 +447,29 @@ export default async function verify({ page, browser, base, output, errors }) {
                 digit9Box.y + digit9Box.height <= height,
                 'desktop number pad ends within the viewport at ' + width + 'x' + height,
             );
+            assert.ok(
+                digit9Box.x + digit9Box.width <= width,
+                'desktop right panel fits within the viewport width at ' + width + 'x' + height,
+            );
+            const filledBox = await desktop.getByTestId('sudoku-filled').boundingBox();
+            assert.ok(filledBox, 'sudoku-filled has a bounding box');
+            assert.ok(
+                filledBox.x > lastCell.x + lastCell.width,
+                'desktop HUD stats sit in the right panel beside the board at ' + width + 'x' + height,
+            );
+            assert.ok(
+                filledBox.y < digit9Box.y,
+                'desktop HUD stats sit above the number pad in the right panel at ' + width + 'x' + height,
+            );
+            assert.equal(
+                await desktop.getByRole('button', { name: /^(Settings|Tetapan)$/ }).count(),
+                0,
+                'no in-game settings gear on desktop; the app-bar game menu owns Settings',
+            );
+            assert.ok(
+                await desktop.getByTestId('appbar-game-menu').isVisible(),
+                'app-bar game menu is visible on desktop at ' + width + 'x' + height,
+            );
             await desktop.mouse.move(firstCell.x + firstCell.width / 2, firstCell.y + firstCell.height / 2);
             await desktop.mouse.wheel(0, 600);
             await desktop.waitForFunction(() => window.scrollY > 0, null, { timeout: 5000 });
@@ -484,6 +508,9 @@ export default async function verify({ page, browser, base, output, errors }) {
             await desktop.getByTestId('sudoku-filled').filter({ hasText: '28/81' }).waitFor();
             await desktop.getByTestId('sudoku-difficulty-0').click();
             await desktop.getByTestId('sudoku-filled').filter({ hasText: '42/81' }).waitFor();
+            await openSettings(desktop);
+            await closeButton(desktop).click();
+            await desktop.getByRole('dialog').waitFor({ state: 'hidden' });
         } finally {
             await desktopContext.close();
         }

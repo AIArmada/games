@@ -22,10 +22,7 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
                     </span>
                     <span className="text-xl font-black">Playroom · {locale === 'ms' ? 'Percubaan' : 'Trial'}</span>
                 </div>
-                <GameMenuButton
-                    locale={locale}
-                    className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20 lg:hidden"
-                />
+                <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20" />
                 <label className="flex items-center gap-2 text-sm font-semibold">
                     {messages[locale].language}
                     <select
