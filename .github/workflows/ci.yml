@@ -668,7 +668,7 @@ jobs:
                           sleep 2
                       done
                       curl --fail --silent "$APP_URL/up" >/dev/null
-                      node tools/release-preflight.mjs "$APP_URL" --local
+                      node tools/release-preflight.mjs "$APP_URL" --local --without-rooms
                       node tools/offline-smoke.mjs
                       test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$APP_URL/build/$fixture_entry")" = 404
                       exit 0
@@ -885,10 +885,17 @@ jobs:
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
                   if [[ "$CI_PREFLIGHT" == true ]]; then
-                      node tools/release-preflight.mjs "$APP_URL" --local
+                      if [[ "$CI_PARTY" == true ]]; then
+                          node tools/release-preflight.mjs "$APP_URL" --local
+                      else
+                          node tools/release-preflight.mjs "$APP_URL" --local --without-rooms
+                      fi
                   fi
                   if [[ -n "$CI_GAME" ]]; then
                       node tools/browser-smoke.mjs "$CI_GAME"
+                      if [[ "$BROWSER_TEST_SUITE" != party ]] && [[ -f "games/$CI_GAME/offline.test.mjs" ]]; then
+                          node tools/offline-smoke.mjs "$CI_GAME"
+                      fi
                   else
                       node tools/browser-smoke.mjs
                   fi

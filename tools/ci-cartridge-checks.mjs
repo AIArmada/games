@@ -13,6 +13,7 @@ const journeys = new Set([
     'party.test.mjs',
     'party-assets.test.mjs',
     'trial.test.mjs',
+    'offline.test.mjs',
 ]);
 
 export function unitTests(directory, root = directory) {

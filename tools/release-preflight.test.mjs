@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+    expectedRoomDenial,
     initialInertiaPage,
     releaseOrigin,
     verifyAsset,
@@ -142,4 +143,12 @@ await test('runtime Reverb endpoint agrees with the exact CSP source and contain
     assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, scheme: 'http' }), /differs from CSP/);
     assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, secret: 'private' }));
     assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, key: '' }));
+});
+
+await test('room service denial is explicit and local only', () => {
+    assert.equal(expectedRoomDenial(false, false, false), 404);
+    assert.equal(expectedRoomDenial(true, true, false), 404);
+    assert.equal(expectedRoomDenial(true, false, true), 503);
+    assert.throws(() => expectedRoomDenial(false, false, true), /clean local build/);
+    assert.throws(() => expectedRoomDenial(true, true, true), /clean local build/);
 });

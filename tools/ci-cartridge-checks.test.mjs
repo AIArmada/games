@@ -12,6 +12,7 @@ await test('discovers cartridge-owned units without rerunning specialized journe
         for (const name of [
             'wasm.test.mjs',
             'party.test.mjs',
+            'offline.test.mjs',
             'motion.test.mjs',
             'nested/extra.test.mjs',
             'asset.svg',
