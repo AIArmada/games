@@ -1202,7 +1202,7 @@ export default function Game({ locale }: GameProps) {
             onKeyDown={keyboard}
             onPointerDown={() => unlockAudio(preferences.sound)}
             data-sg-reduced={preferences.reduceMotion}
-            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:w-full md:grid-cols-[auto_22rem] md:justify-center md:gap-x-4 md:gap-y-2 md:p-4"
+            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:h-[calc(100dvh-3.5rem)] md:w-full md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-[auto_auto_auto_auto_minmax(0,1fr)] md:gap-x-4 md:gap-y-2 md:p-4"
         >
             <style>{SCENE_CSS}</style>
             <div className="px-2 pt-2 sm:px-0 sm:pt-0 md:contents">
@@ -1398,15 +1398,9 @@ export default function Game({ locale }: GameProps) {
                     data-testid="sudoku-stage"
                     className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:row-end-6 md:w-fit"
                 >
-                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-start md:pt-0">
+                    <div className="relative flex min-h-0 flex-1 flex-col justify-end px-0 pt-1 pb-[calc(9.5rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 md:justify-start md:pb-0 md:pt-0 [container-type:size]">
                         <div
-                            className={`mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:max-w-[1280px] ${
-                                coach
-                                    ? 'md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_11rem)))]'
-                                    : notice || hint || visionDigit
-                                      ? 'md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_9rem)))]'
-                                      : 'md:w-[max(240px,min(1280px,calc(100vw_-_28.5rem),calc(100dvh_-_6rem)))]'
-                            }`}
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:max-w-[1280px] md:w-[min(100cqw,100cqh)]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
@@ -1704,7 +1698,7 @@ export default function Game({ locale }: GameProps) {
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +
-                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:rounded-[1.6rem] md:border md:p-5'
+                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:h-full md:min-h-0 md:overflow-y-auto md:rounded-[1.6rem] md:border md:p-5'
                         }
                     >
                         <div className="hidden items-center gap-1.5 md:flex" role="group" aria-label={copy.difficulty}>

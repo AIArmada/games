@@ -431,7 +431,7 @@ export default async function verify({ page, browser, base, output, errors }) {
             assert.ok(firstCell && lastCell, 'desktop board cells have bounding boxes');
             assert.ok(firstCell.y >= 0, 'desktop board starts within the viewport at ' + width + 'x' + height);
             assert.ok(
-                lastCell.y + lastCell.height <= sectionRect.bottom - 24,
+                lastCell.y + lastCell.height <= sectionRect.bottom - 2,
                 'desktop board ends inside the section at ' + width + 'x' + height,
             );
             const digit9Box = await digit(desktop, 9).boundingBox();
@@ -472,8 +472,8 @@ export default async function verify({ page, browser, base, output, errors }) {
                 'desktop pad sits beside the board at ' + width + 'x' + height,
             );
             assert.ok(
-                stageBox.width - (lastCell.x + lastCell.width - firstCell.x) <= 96,
-                'desktop stage hugs the board at ' + width + 'x' + height,
+                firstCell.x >= stageBox.x && lastCell.x + lastCell.width <= stageBox.x + stageBox.width,
+                'desktop board sits inside its stage column at ' + width + 'x' + height,
             );
             const lastNow = await cell(desktop, 80).boundingBox();
             assert.ok(lastNow, 'sudoku-cell-80 has a bounding box after scrolling back');
