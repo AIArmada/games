@@ -1230,7 +1230,9 @@ export default function Game({ locale }: GameProps) {
                             </span>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">{copy.harmony}</span>
+                            <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">
+                                {copy.harmony}
+                            </span>
                             <span
                                 data-testid="sudoku-harmony"
                                 className="text-xs font-black tabular-nums text-amber-200 sm:text-sm md:text-amber-700"
@@ -1287,7 +1289,9 @@ export default function Game({ locale }: GameProps) {
                                     (preferences.timer === 'always' ? 'md:flex' : 'md:hidden')
                                 }
                             >
-                                <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">{copy.elapsed}</span>
+                                <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">
+                                    {copy.elapsed}
+                                </span>
                                 <span className="text-sm font-black tabular-nums">
                                     <Clock
                                         running={running}
@@ -1373,7 +1377,9 @@ export default function Game({ locale }: GameProps) {
                         >
                             {format(copy.hintPlace, { number: hint.value })}
                         </button>
-                        <span className="text-[0.65rem] font-bold text-teal-100/60 md:text-[#51645e]">{copy.hintCost}</span>
+                        <span className="text-[0.65rem] font-bold text-teal-100/60 md:text-[#51645e]">
+                            {copy.hintCost}
+                        </span>
                     </span>
                 ) : visionDigit ? (
                     <span className="flex flex-wrap items-center gap-2">
