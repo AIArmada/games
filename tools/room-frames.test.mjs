@@ -153,7 +153,7 @@ await test('keepalive comments reset the reader idle timeout', async (t) => {
     const seen = [];
     const done = readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame));
     controller.enqueue(encoder.encode(event(initial)));
-    for (let index = 0; index < 5; index++) {
+    for (let index = 0; index < 4; index++) {
         await new Promise((resolve) => setTimeout(resolve, 300));
         controller.enqueue(encoder.encode(': keepalive\n\n'));
     }

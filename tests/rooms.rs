@@ -30,7 +30,7 @@ impl PartyRequest for TestRequest {
     }
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn party_page_is_accessible_without_an_account(app: Application) {
     app.get("/party")
         .await
@@ -39,14 +39,14 @@ async fn party_page_is_accessible_without_an_account(app: Application) {
         .component("Party/Index");
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn room_code_is_not_a_credential(app: Application) {
     app.get("/api/rooms/PLAY").await.assert_not_found();
     app.get("/api/rooms/PLAY").token("PLAY").await.assert_not_found();
     app.post("/api/rooms/PLAY/members").await.assert_not_found();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok().assert_json_path("room.role", "host");
@@ -121,7 +121,7 @@ async fn private_room_lifecycle_is_authorized_and_isolated(app: Application) {
     app.get(&room_path).party(token).await.assert_not_found();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn display_admission_is_read_only_and_independently_revocable(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -186,7 +186,7 @@ async fn display_admission_is_read_only_and_independently_revocable(app: Applica
     app.delete(&path).party(&host).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok();
@@ -236,7 +236,7 @@ async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: 
     app.get(&path).party(&other_auth).await.assert_not_found();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn room_responses_are_never_cacheable(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok().assert_header("cache-control", "private, no-store");
@@ -265,7 +265,7 @@ async fn room_responses_are_never_cacheable(app: Application) {
         .assert_header("cache-control", "private, no-store");
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receiving_updates(app: Application) {
     let broadcasts = laravel::broadcast::fake();
     let created = app.post("/api/rooms").await;
@@ -304,7 +304,7 @@ async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receivin
     }
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn realtime_inputs_return_an_ack_without_a_room_changed_broadcast(app: Application) {
     app.freeze_time();
     let broadcasts = laravel::broadcast::fake();
@@ -345,7 +345,7 @@ async fn realtime_inputs_return_an_ack_without_a_room_changed_broadcast(app: App
     app.delete(&path).party(&host).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn turn_based_inputs_return_a_snapshot_and_broadcast_room_changed(app: Application) {
     app.freeze_time();
     let broadcasts = laravel::broadcast::fake();
@@ -387,7 +387,7 @@ async fn turn_based_inputs_return_a_snapshot_and_broadcast_room_changed(app: App
     app.delete(&path).party(&host).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn party_dispatch_rejects_unsupported_games_and_invalid_quiz_inputs(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -462,7 +462,7 @@ async fn party_dispatch_rejects_unsupported_games_and_invalid_quiz_inputs(app: A
     app.post(&first).party(guest_token).await.assert_status(409);
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -535,7 +535,7 @@ async fn abandoned_join_requests_expire_and_release_capacity(app: Application) {
     app.get(&path).party(expired_token).await.assert_not_found();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn room_api_rejects_cross_origin_and_cross_site_browser_requests(app: Application) {
     for origin in ["https://unrelated.example", "null", "http://localhost:9000"] {
         app.post("/api/rooms")
@@ -589,7 +589,7 @@ async fn room_api_rejects_cross_origin_and_cross_site_browser_requests(app: Appl
         .assert_json_count_at("pending", 0);
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn private_room_endpoints_bound_request_bodies(app: Application) {
     app.post("/api/rooms")
         .header("content-type", "application/json")
@@ -603,7 +603,7 @@ async fn private_room_endpoints_bound_request_bodies(app: Application) {
         .assert_status(413);
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn compiled_portal_disallows_untrusted_scripts_and_frames(app: Application) {
     app.get("/party")
         .await
@@ -614,7 +614,7 @@ async fn compiled_portal_disallows_untrusted_scripts_and_frames(app: Application
         .assert_header_contains("content-security-policy", "frame-ancestors 'none'");
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn admission_read_and_input_limits_isolate_players_on_the_same_ip(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -671,7 +671,7 @@ async fn admission_read_and_input_limits_isolate_players_on_the_same_ip(app: App
     app.post(&input).party(first_token).await.assert_status(409);
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn join_attempts_are_bounded_by_room_instance_and_refill(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -702,7 +702,7 @@ async fn join_attempts_are_bounded_by_room_instance_and_refill(app: Application)
     app.post(&members).await.assert_status(409);
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn cookie_authority_requires_exact_selector_and_cannot_fall_back_to_bearer(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok().assert_json_missing_path("token");
@@ -747,7 +747,7 @@ async fn cookie_authority_requires_exact_selector_and_cannot_fall_back_to_bearer
     app.get(&path).party(&host).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn duplicate_selected_admission_cookie_is_rejected_without_mutating_room(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok();
@@ -779,7 +779,7 @@ async fn duplicate_selected_admission_cookie_is_rejected_without_mutating_room(a
     app.delete(&path).party(&host).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn https_admission_cookies_use_secure_host_prefix(app: Application) {
     let created = app.post("https://localhost/api/rooms").await;
     created.assert_ok();
@@ -809,7 +809,7 @@ async fn https_admission_cookies_use_secure_host_prefix(app: Application) {
 }
 
 fn broad_cookie_domain() -> Application {
-    app::testing::configure()
+    app::testing::configure_without_database()
         .with_env("SESSION_DOMAIN", "example.com")
         .create()
 }
@@ -839,7 +839,7 @@ async fn room_runtime_requires_shared_redis_limits_without_affecting_catalog(app
     app.get("/api/games").await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn browser_admission_budget_preserves_live_rooms_and_prunes_revoked_cookies(app: Application) {
     app.freeze_time();
     let mut hosts = Vec::new();
@@ -877,7 +877,7 @@ async fn browser_admission_budget_preserves_live_rooms_and_prunes_revoked_cookie
     app.get(&path).party(&auth).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn pending_deadline_releases_browser_admission_budget_without_touching_other_cookies(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -900,7 +900,7 @@ async fn pending_deadline_releases_browser_admission_budget_without_touching_oth
     app.get(&path).party(&guest).await.assert_not_found();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn admission_scan_rejects_excess_cookie_names_before_allocating_room_state(app: Application) {
     let mut request = app.post("/api/rooms");
     for i in 0..33 {
@@ -912,7 +912,7 @@ async fn admission_scan_rejects_excess_cookie_names_before_allocating_room_state
     request.await.assert_status(431);
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roster(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -1040,7 +1040,7 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
 }
 
 fn small_admission_budgets() -> Application {
-    app::testing::configure()
+    app::testing::configure_without_database()
         .with_envs([("ROOM_CREATE_PER_MINUTE", "2"), ("ROOM_JOIN_PER_MINUTE", "2")])
         .create()
 }
@@ -1080,7 +1080,9 @@ async fn global_admission_budgets_are_separate_and_do_not_block_existing_rooms(a
 }
 
 fn small_room_capacity() -> Application {
-    app::testing::configure().with_env("ROOM_MAX_ACTIVE", "2").create()
+    app::testing::configure_without_database()
+        .with_env("ROOM_MAX_ACTIVE", "2")
+        .create()
 }
 
 #[laravel::test(app = small_room_capacity)]
@@ -1121,7 +1123,7 @@ async fn active_room_capacity_blocks_new_rooms_without_blocking_existing_rooms(a
         .assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn cooperative_room_inputs_require_the_current_admitted_player(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
@@ -1187,7 +1189,7 @@ async fn cooperative_room_inputs_require_the_current_admitted_player(app: Applic
     app.delete(&path).party(&host).await.assert_ok();
 }
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_database)]
 async fn team_playlist_keeps_frozen_membership_and_counts_only_completed_rounds(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;

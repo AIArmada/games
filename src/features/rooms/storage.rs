@@ -244,10 +244,12 @@ mod tests {
     }
 
     fn tiny_capacity() -> laravel::Application {
-        crate::testing::configure().with_env("ROOM_MAX_ACTIVE", "1").create()
+        crate::testing::configure_without_database()
+            .with_env("ROOM_MAX_ACTIVE", "1")
+            .create()
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn independent_redis_namespace_cannot_read_or_mutate_another_room() -> laravel::Result<()> {
         let own = key("TEST")?;
         let foreign = format!("other-{}:party:room:TEST", str::random(24));
@@ -300,12 +302,12 @@ mod tests {
             "TEST".into(),
             str::uuid7().to_string(),
             &str::random(48),
-            now_ms() / 1_000 + 2,
+            now_ms() / 1_000 + 1,
         );
         assert!(create(&first, &short).await?);
         let second = key("NEXT")?;
         assert!(create(&second, &room("NEXT")).await.is_err());
-        tokio::time::sleep(Duration::from_millis(2_100)).await;
+        tokio::time::sleep(Duration::from_millis(1_250)).await;
         assert!(read(&first).await?.is_none());
         assert!(create(&second, &room("NEXT")).await?);
         let count: i64 = redis::default_connection()?
@@ -323,7 +325,7 @@ mod tests {
         Ok(())
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn maintenance_pause_blocks_creation_without_blocking_existing_rooms() -> laravel::Result<()> {
         let first = key("TEST")?;
         let second = key("NEXT")?;
@@ -355,7 +357,7 @@ mod tests {
         Ok(())
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn stale_writes_and_deletions_cannot_overwrite_newer_or_reused_rooms() -> laravel::Result<()> {
         let key = key("TEST")?;
         let initial = room("TEST");
@@ -414,7 +416,7 @@ mod tests {
         assert!(!locks.contains_key(&second));
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn burst_concurrent_changes_commit_once_each_without_cas_exhaustion() -> laravel::Result<()> {
         let key = key("TEST")?;
         assert!(create(&key, &room("TEST")).await?);

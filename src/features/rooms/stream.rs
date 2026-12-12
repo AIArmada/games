@@ -269,7 +269,9 @@ mod tests {
     use crate::features::rooms::storage::Change;
 
     fn tiny_streams() -> laravel::Application {
-        crate::testing::configure().with_env("ROOM_MAX_STREAMS", "4").create()
+        crate::testing::configure_without_database()
+            .with_env("ROOM_MAX_STREAMS", "4")
+            .create()
     }
 
     fn test_room(code: &str) -> Room {
@@ -299,7 +301,7 @@ mod tests {
         assert!(frame_due(Some(3), 3, true));
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn hub_shares_one_publisher_per_room_and_cleans_up_after_last_subscriber_drops() -> laravel::Result<()> {
         assert_eq!(max_streams()?, 512);
         let key = format!("hub-a-{}:party:room:TEST", str::random(12));
@@ -339,7 +341,7 @@ mod tests {
         Ok(())
     }
 
-    #[laravel::test(app = crate::testing::create)]
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn hubs_are_isolated_by_full_room_key() -> laravel::Result<()> {
         let first_key = format!("hub-iso-a-{}:party:room:TEST", str::random(12));
         let second_key = format!("hub-iso-b-{}:party:room:TEST", str::random(12));
