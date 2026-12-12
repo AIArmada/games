@@ -203,6 +203,7 @@ async fn input(
         .role(&current.room, now_ms())
         .ok_or_else(|| laravel::abort(404))?;
     Action::Input.enforce(&current.room.channel(role)).await?;
+    let generation = current.room.instance().to_owned();
 
     let (outcome, channels) = storage::change_from(&key, Some(current), |room, at| {
         room.prune_expired_pending(at);
@@ -232,7 +233,7 @@ async fn input(
     })
     .await?;
     if matches!(outcome, InputOutcome::Ack(_)) {
-        stream::ensure_hub(&key);
+        stream::ensure_hub(&key, &generation);
     } else if !channels.is_empty() {
         realtime::notify(channels).await;
     }
