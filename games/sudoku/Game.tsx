@@ -1402,7 +1402,7 @@ export default function Game({ locale }: GameProps) {
             <div className="mt-2 grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:row-end-6 md:w-fit"
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:row-end-6"
                 >
                     <div className="relative flex min-h-0 flex-1 flex-col justify-end px-0 pt-1 pb-[calc(9.5rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 md:justify-start md:pb-0 md:pt-0 [container-type:size]">
                         <div
