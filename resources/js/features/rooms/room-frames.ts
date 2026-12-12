@@ -19,8 +19,8 @@ export function createFrameDecoder(onFrame: (snapshot: Snapshot) => void, onActi
                     if (!frame.startsWith(prefix)) throw new Error('Unexpected room frame');
                     const data = frame.slice(prefix.length);
                     if (data.includes('\n')) throw new Error('Unexpected multiline room frame');
-                    onActivity();
                     onFrame(JSON.parse(data) as Snapshot);
+                    onActivity();
                 }
                 end = buffer.indexOf('\n\n');
             }
@@ -37,6 +37,7 @@ export async function readRoomFrames(
     round: string,
     signal: AbortSignal,
     onFrame: (snapshot: Snapshot) => void,
+    onActivity: () => void,
 ) {
     if (signal.aborted) return;
     const controller = new AbortController();
@@ -68,23 +69,29 @@ export async function readRoomFrames(
         let revision = -1;
         let serverTime = -Infinity;
         const decoder = new TextDecoder('utf-8', { fatal: true });
-        const frames = createFrameDecoder((next) => {
-            if (
-                next.code !== credentials.code ||
-                next.channel !== credentials.channel ||
-                !['host', 'player', 'display'].includes(next.role) ||
-                next.round?.id !== round ||
-                !Number.isSafeInteger(next.revision) ||
-                !Number.isSafeInteger(next.server_now_ms) ||
-                next.revision < revision ||
-                next.server_now_ms < serverTime
-            ) {
-                throw new Error('Invalid room frame');
-            }
-            revision = next.revision;
-            serverTime = next.server_now_ms;
-            if (!signal.aborted && !controller.signal.aborted) onFrame(next);
-        }, resetIdle);
+        const frames = createFrameDecoder(
+            (next) => {
+                if (
+                    next.code !== credentials.code ||
+                    next.channel !== credentials.channel ||
+                    !['host', 'player', 'display'].includes(next.role) ||
+                    next.round?.id !== round ||
+                    !Number.isSafeInteger(next.revision) ||
+                    !Number.isSafeInteger(next.server_now_ms) ||
+                    next.revision < revision ||
+                    next.server_now_ms < serverTime
+                ) {
+                    throw new Error('Invalid room frame');
+                }
+                revision = next.revision;
+                serverTime = next.server_now_ms;
+                if (!signal.aborted && !controller.signal.aborted) onFrame(next);
+            },
+            () => {
+                resetIdle();
+                if (!signal.aborted && !controller.signal.aborted) onActivity();
+            },
+        );
         while (!signal.aborted && !controller.signal.aborted) {
             const { done, value } = await reader.read();
             if (done) {

@@ -66,7 +66,7 @@ await test('reader authenticates the canonical endpoint and permits equal revisi
         new Response(event(initial) + event(next), { headers: { 'content-type': 'text/event-stream; charset=utf-8' } }),
     );
     const seen = [];
-    await readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame));
+    await readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame), () => {});
     assert.deepEqual(seen, [initial, next]);
     assert.equal(transport.mock.callCount(), 1);
     const [url, options] = transport.mock.calls[0].arguments;
@@ -97,7 +97,7 @@ await test('reader rejects wrong scope, pending role and regressing or invalid c
             headers: { 'content-type': 'text/event-stream' },
         });
         const seen = [];
-        await readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame));
+        await readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame), () => {});
         assert.deepEqual(seen, [initial], JSON.stringify(change));
     }
 });
@@ -113,7 +113,7 @@ await test('reader fails closed on non-SSE, rejected admission and invalid UTF-8
     ]) {
         response = rejected;
         const seen = [];
-        await readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame));
+        await readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame), () => {});
         assert.deepEqual(seen, []);
     }
     assert.equal(transport.mock.callCount(), 3);
@@ -128,7 +128,7 @@ await test('reader skips aborted generations and stops delivering buffered frame
     );
     const stale = new AbortController();
     stale.abort();
-    await readRoomFrames(credentials, round, stale.signal, () => assert.fail('unexpected frame'));
+    await readRoomFrames(credentials, round, stale.signal, () => assert.fail('unexpected frame'), () => {});
     assert.equal(transport.mock.callCount(), 0);
 
     const live = new AbortController();
@@ -136,7 +136,7 @@ await test('reader skips aborted generations and stops delivering buffered frame
     await readRoomFrames(credentials, round, live.signal, (frame) => {
         seen.push(frame);
         live.abort();
-    });
+    }, () => {});
     assert.deepEqual(seen, [initial]);
     assert.equal(transport.mock.callCount(), 1);
 });
@@ -151,7 +151,8 @@ await test('keepalive comments reset the reader idle timeout', async (t) => {
     });
     installTransport(t, new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
     const seen = [];
-    const done = readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame));
+    let activity = 0;
+    const done = readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame), () => activity++);
     controller.enqueue(encoder.encode(event(initial)));
     for (let index = 0; index < 4; index++) {
         await new Promise((resolve) => setTimeout(resolve, 300));
@@ -162,4 +163,5 @@ await test('keepalive comments reset the reader idle timeout', async (t) => {
     controller.close();
     await done;
     assert.deepEqual(seen, [initial, next]);
+    assert.equal(activity, 6);
 });
