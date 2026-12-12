@@ -2,7 +2,7 @@ import type { Credentials, Snapshot } from './client';
 
 const MAX_FRAME = 128 * 1024;
 
-export function createFrameDecoder(onFrame: (snapshot: Snapshot) => void) {
+export function createFrameDecoder(onFrame: (snapshot: Snapshot) => void, onActivity: () => void) {
     let buffer = '';
     return {
         push(chunk: string) {
@@ -12,11 +12,14 @@ export function createFrameDecoder(onFrame: (snapshot: Snapshot) => void) {
                 if (end > MAX_FRAME) throw new Error('Oversized room frame');
                 const frame = buffer.slice(0, end);
                 buffer = buffer.slice(end + 2);
-                if (!frame.startsWith(':')) {
+                if (frame.startsWith(':')) {
+                    onActivity();
+                } else {
                     const prefix = 'event: update\ndata: ';
                     if (!frame.startsWith(prefix)) throw new Error('Unexpected room frame');
                     const data = frame.slice(prefix.length);
                     if (data.includes('\n')) throw new Error('Unexpected multiline room frame');
+                    onActivity();
                     onFrame(JSON.parse(data) as Snapshot);
                 }
                 end = buffer.indexOf('\n\n');
@@ -80,9 +83,8 @@ export async function readRoomFrames(
             }
             revision = next.revision;
             serverTime = next.server_now_ms;
-            resetIdle();
             if (!signal.aborted && !controller.signal.aborted) onFrame(next);
-        });
+        }, resetIdle);
         while (!signal.aborted && !controller.signal.aborted) {
             const { done, value } = await reader.read();
             if (done) {

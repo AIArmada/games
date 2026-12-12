@@ -257,7 +257,10 @@ try {
     assert.equal(frameResponse.headers.get('x-accel-buffering'), 'no');
     const frameReader = frameResponse.body.getReader();
     const decoded = [];
-    const frameDecoder = createFrameDecoder((snapshot) => decoded.push(snapshot));
+    const frameDecoder = createFrameDecoder(
+        (snapshot) => decoded.push(snapshot),
+        () => {},
+    );
     const utf8 = new TextDecoder();
     async function readFrameChunk() {
         const { done, value } = await frameReader.read();
@@ -481,39 +484,42 @@ async function observeFrames(base, code, round, observer, signal) {
     let lastActiveAt = null;
     const intervals = [];
     let receivedAt = null;
-    const decoder = createFrameDecoder((snapshot) => {
-        const now = performance.now();
-        assert.equal(snapshot.code, code);
-        assert.equal(snapshot.channel, observer.auth.channel);
-        assert.equal(snapshot.role, observer.role);
-        assert.equal(snapshot.round.id, round.id);
-        assert.equal(snapshot.round.game, 'pulse-dash');
-        assert.ok(Number.isSafeInteger(snapshot.revision));
-        assert.ok(Number.isSafeInteger(snapshot.server_now_ms));
-        const tick = snapshot.round.data.tick;
-        assert.ok(Number.isSafeInteger(tick) && tick >= 0 && tick <= snapshot.round.data.ticks);
-        if (observer.role !== 'host') {
-            assert.deepEqual(snapshot.pending, []);
-            assert.deepEqual(snapshot.displays, []);
-        }
-        if (observer.role === 'display') assert.equal(snapshot.own_id, null);
-        if (last) {
-            assert.ok(snapshot.revision >= last.revision);
-            assert.ok(snapshot.server_now_ms >= last.server_now_ms);
-            assert.ok(tick >= last.round.data.tick);
-            intervals.push(now - receivedAt);
-        } else {
-            firstFrameMs = Math.round(now - began);
-        }
-        if (snapshot.server_now_ms >= round.starts_at) {
-            activeTicks.add(tick);
-            firstActiveAt ??= now;
-            lastActiveAt = now;
-        }
-        receivedAt = now;
-        last = snapshot;
-        assert.ok(++frames <= 400, 'Bounded frame stream must not exceed its lifetime/cadence');
-    });
+    const decoder = createFrameDecoder(
+        (snapshot) => {
+            const now = performance.now();
+            assert.equal(snapshot.code, code);
+            assert.equal(snapshot.channel, observer.auth.channel);
+            assert.equal(snapshot.role, observer.role);
+            assert.equal(snapshot.round.id, round.id);
+            assert.equal(snapshot.round.game, 'pulse-dash');
+            assert.ok(Number.isSafeInteger(snapshot.revision));
+            assert.ok(Number.isSafeInteger(snapshot.server_now_ms));
+            const tick = snapshot.round.data.tick;
+            assert.ok(Number.isSafeInteger(tick) && tick >= 0 && tick <= snapshot.round.data.ticks);
+            if (observer.role !== 'host') {
+                assert.deepEqual(snapshot.pending, []);
+                assert.deepEqual(snapshot.displays, []);
+            }
+            if (observer.role === 'display') assert.equal(snapshot.own_id, null);
+            if (last) {
+                assert.ok(snapshot.revision >= last.revision);
+                assert.ok(snapshot.server_now_ms >= last.server_now_ms);
+                assert.ok(tick >= last.round.data.tick);
+                intervals.push(now - receivedAt);
+            } else {
+                firstFrameMs = Math.round(now - began);
+            }
+            if (snapshot.server_now_ms >= round.starts_at) {
+                activeTicks.add(tick);
+                firstActiveAt ??= now;
+                lastActiveAt = now;
+            }
+            receivedAt = now;
+            last = snapshot;
+            assert.ok(++frames <= 400, 'Bounded frame stream must not exceed its lifetime/cadence');
+        },
+        () => {},
+    );
     try {
         for (;;) {
             const { done, value } = await reader.read();

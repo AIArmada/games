@@ -344,7 +344,10 @@ export default function Index({
                 credentials.channel,
             );
             if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
-            if (!('round' in next)) return { accepted: true };
+            if (!('round' in next)) {
+                if (performance.now() - frameAt.current > 500) invalidateRef.current?.();
+                return { accepted: true };
+            }
             setRoom((previous) => newestSnapshot(previous, next));
             return { accepted: true };
         } catch (failure) {

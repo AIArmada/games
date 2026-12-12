@@ -231,7 +231,9 @@ async fn input(
         Ok(Change::Save((InputOutcome::Snapshot(Box::new(snapshot)), channels)))
     })
     .await?;
-    if !channels.is_empty() {
+    if matches!(outcome, InputOutcome::Ack(_)) {
+        stream::ensure_hub(&key);
+    } else if !channels.is_empty() {
         realtime::notify(channels).await;
     }
     Ok(outcome)

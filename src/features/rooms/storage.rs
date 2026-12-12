@@ -1,5 +1,7 @@
 use laravel::config::Section;
 use laravel::redis;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use super::{MAX_ROOM_AGE, now_ms, state::Room};
@@ -169,28 +171,57 @@ pub async fn change<T>(key: &str, apply: impl Fn(&mut Room, i64) -> laravel::Res
     change_from(key, None, apply).await
 }
 
+fn room_locks() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn room_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut locks = room_locks().lock().unwrap_or_else(|error| error.into_inner());
+    locks
+        .entry(key.to_owned())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+fn prune_room_lock(key: &str) {
+    let mut locks = room_locks().lock().unwrap_or_else(|error| error.into_inner());
+    if locks.get(key).is_some_and(|lock| Arc::strong_count(lock) == 1) {
+        locks.remove(key);
+    }
+}
+
 pub(super) async fn change_from<T>(
     key: &str,
     mut base: Option<Version>,
     apply: impl Fn(&mut Room, i64) -> laravel::Result<Change<T>>,
 ) -> laravel::Result<T> {
     for attempt in 0..MAX_RETRIES {
-        let mut stored = if attempt == 0 {
-            match base.take() {
-                Some(stored) => stored,
-                None => version(key).await?.ok_or_else(|| laravel::abort(404))?,
+        let lock = room_lock(key);
+        let outcome: laravel::Result<(bool, T)> = async {
+            let _guard = lock.clone().lock_owned().await;
+            let mut stored = if attempt == 0 {
+                match base.take() {
+                    Some(stored) => stored,
+                    None => version(key).await?.ok_or_else(|| laravel::abort(404))?,
+                }
+            } else {
+                version(key).await?.ok_or_else(|| laravel::abort(404))?
+            };
+            let result = apply(&mut stored.room, now_ms())?;
+            if stored.room.expires_at * 1_000 <= now_ms() {
+                Err::<(), laravel::Error>(laravel::abort(404))?;
             }
-        } else {
-            version(key).await?.ok_or_else(|| laravel::abort(404))?
-        };
-        let result = apply(&mut stored.room, now_ms())?;
-        if stored.room.expires_at * 1_000 <= now_ms() {
-            return Err(laravel::abort(404));
+            let (committed, result) = match result {
+                Change::Save(result) => (replace(key, &stored).await?, result),
+                Change::Delete(result) => (delete(key, &stored).await?, result),
+            };
+            Ok((committed, result))
         }
-        let (committed, result) = match result {
-            Change::Save(result) => (replace(key, &stored).await?, result),
-            Change::Delete(result) => (delete(key, &stored).await?, result),
-        };
+        .await;
+        drop(lock);
+        prune_room_lock(key);
+        let (committed, result) = outcome?;
         if committed {
             return Ok(result);
         }
@@ -346,6 +377,48 @@ mod tests {
         let current = version(&key).await?.unwrap();
         assert_eq!(current.room.channel(Role::Host), replacement.channel(Role::Host));
         assert!(delete(&key, &current).await?);
+        Ok(())
+    }
+
+    #[test]
+    fn room_locks_are_keyed_by_full_room_key_and_pruned_when_unreferenced() {
+        let first = format!("lock-a-{}:party:room:TEST", str::random(12));
+        let second = format!("lock-b-{}:party:room:TEST", str::random(12));
+        let lock = room_lock(&first);
+        assert!(Arc::ptr_eq(&lock, &room_lock(&first)));
+        assert!(!Arc::ptr_eq(&lock, &room_lock(&second)));
+        prune_room_lock(&first);
+        assert!(room_locks().lock().unwrap().contains_key(&first));
+        drop(lock);
+        drop(room_lock(&second));
+        prune_room_lock(&second);
+        prune_room_lock(&first);
+        let locks = room_locks().lock().unwrap();
+        assert!(!locks.contains_key(&first));
+        assert!(!locks.contains_key(&second));
+    }
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn burst_concurrent_changes_commit_once_each_without_cas_exhaustion() -> laravel::Result<()> {
+        let key = key("TEST")?;
+        assert!(create(&key, &room("TEST")).await?);
+        let mut handles = Vec::new();
+        for index in 0..32u32 {
+            let key = key.clone();
+            handles.push(laravel::task::spawn(async move {
+                change(&key, |room, _at| {
+                    room.set_locked(index.is_multiple_of(2));
+                    Ok(Change::Save(()))
+                })
+                .await
+            }));
+        }
+        for handle in handles {
+            handle.await.unwrap()?;
+        }
+        let stored = version(&key).await?.unwrap();
+        assert_eq!(stored.rev, 32);
+        assert!(delete(&key, &stored).await?);
         Ok(())
     }
 }

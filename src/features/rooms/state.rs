@@ -163,6 +163,10 @@ impl Room {
         &self.instance
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn new(code: String, instance: String, token: &str, expires_at: i64) -> Self {
         Self {
             code,

@@ -4,11 +4,16 @@ import { createFrameDecoder, readRoomFrames } from '../resources/js/features/roo
 
 await test('canonical server events decode across arbitrary chunk boundaries', () => {
     const seen = [];
-    const decoder = createFrameDecoder((frame) => seen.push(frame));
+    let activity = 0;
+    const decoder = createFrameDecoder(
+        (frame) => seen.push(frame),
+        () => activity++,
+    );
     const source = 'event: update\ndata: {"revision":1}\n\n: keepalive\n\nevent: update\ndata: {"revision":2}\n\n';
     for (const character of source) decoder.push(character);
     decoder.finish();
     assert.deepEqual(seen, [{ revision: 1 }, { revision: 2 }]);
+    assert.equal(activity, 3);
 });
 
 await test('malformed, incomplete and oversized frames fail closed', () => {
@@ -18,9 +23,17 @@ await test('malformed, incomplete and oversized frames fail closed', () => {
         'event: update\ndata: {}\ndata: {}\n\n',
         'x'.repeat(128 * 1024 + 1),
     ]) {
-        assert.throws(() => createFrameDecoder(() => assert.fail('unexpected frame')).push(frame));
+        assert.throws(() =>
+            createFrameDecoder(
+                () => assert.fail('unexpected frame'),
+                () => {},
+            ).push(frame),
+        );
     }
-    const incomplete = createFrameDecoder(() => assert.fail('unexpected frame'));
+    const incomplete = createFrameDecoder(
+        () => assert.fail('unexpected frame'),
+        () => {},
+    );
     incomplete.push('event: update\ndata: {}');
     assert.throws(() => incomplete.finish());
 });
@@ -126,4 +139,27 @@ await test('reader skips aborted generations and stops delivering buffered frame
     });
     assert.deepEqual(seen, [initial]);
     assert.equal(transport.mock.callCount(), 1);
+});
+
+await test('keepalive comments reset the reader idle timeout', async (t) => {
+    const encoder = new TextEncoder();
+    let controller;
+    const body = new ReadableStream({
+        start(streamController) {
+            controller = streamController;
+        },
+    });
+    installTransport(t, new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    const seen = [];
+    const done = readRoomFrames(credentials, round, new AbortController().signal, (frame) => seen.push(frame));
+    controller.enqueue(encoder.encode(event(initial)));
+    for (let index = 0; index < 5; index++) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        controller.enqueue(encoder.encode(': keepalive\n\n'));
+    }
+    const next = { ...initial, server_now_ms: 150 };
+    controller.enqueue(encoder.encode(event(next)));
+    controller.close();
+    await done;
+    assert.deepEqual(seen, [initial, next]);
 });
