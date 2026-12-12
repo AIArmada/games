@@ -23,7 +23,6 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-
     impact:
         name: CI impact
         runs-on: ubuntu-24.04
@@ -157,13 +156,23 @@ jobs:
                   cat target/dune/diagnostics.json
                   echo "Diagnostic exit status: $status"
                   test -s target/dune/diagnostics.json
-            - name: Enforce canonical Dune CI
+            - name: Enforce Dune architecture
+              if: needs.impact.outputs.docs_only != 'true'
+              run: cargo dune check
+            - uses: actions/setup-node@v7
               if: needs.impact.outputs.full == 'true'
-              run: cargo dune ci
-            - name: Enforce scoped Dune architecture and native lint
+              with:
+                  node-version: 24
+            - name: Reconcile complete canonical Dune native inventory
+              if: needs.impact.outputs.full == 'true'
+              run: |
+                  cargo dune tests:discover target/dune/native-inventory.json
+                  cargo dune tests:shard target/dune/native-inventory.json 1/1 target/dune/native-receipt.json
+                  cargo dune tests:reconcile target/dune/native-inventory.json target/dune/native-receipt.json
+                  node tools/ci-native.mjs dune-coverage target/dune/native-receipt.json
+            - name: Enforce scoped native lint
               if: needs.impact.outputs.full != 'true' && needs.impact.outputs.docs_only != 'true'
               run: |
-                  cargo dune check
                   cargo fmt --check
                   find games -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
                   cargo clippy --locked --all-targets -- -D warnings
@@ -269,25 +278,21 @@ jobs:
                   ADMIN_DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/postgres
               run: bash tools/precreate-test-databases.sh laravel 32
 
-            - name: Test
-              run: |
-                  set -o pipefail
-                  cargo test --locked -- --format pretty | tee "$RUNNER_TEMP/native-tests.log"
-
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
                   cache: npm
+
+            - name: Verify temporary party-only fixture and its integration contracts
+              run: node tools/ci-native.mjs fixture
 
             - name: Verify release room drain gate
               env:
                   CI_REDIS_CONTAINER: ${{ job.services.redis.id }}
               run: node --test tools/room-drain.test.mjs
 
-            - name: Verify native cartridge test coverage
-              run: |
-                  node --test tools/check-native-coverage.test.mjs
-                  node tools/check-native-coverage.mjs "$RUNNER_TEMP/native-tests.log"
+            - name: Verify native cartridge coverage checker
+              run: node --test tools/check-native-coverage.test.mjs
 
             - name: Verify framework documentation locator
               run: |
