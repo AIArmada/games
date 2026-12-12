@@ -772,6 +772,7 @@ export default function Game({ locale }: GameProps) {
 
     function select(index: number, focus = false) {
         setSelected(index);
+        setHighlightDigit(board?.cells[index]?.value || null);
         if (hint && hint.index !== index) setHint(null);
         if (focus) focusCell(index);
     }
@@ -1022,7 +1023,6 @@ export default function Game({ locale }: GameProps) {
             return;
         }
         select(index);
-        setHighlightDigit(board?.cells[index]?.value || null);
     }
 
     function cellSwept(index: number, event: PointerEvent<HTMLButtonElement>) {
@@ -1423,10 +1423,6 @@ export default function Game({ locale }: GameProps) {
                                 const cell = board?.cells[index];
                                 const isSelected = selected === index;
                                 const isPeer = selected >= 0 && related(index, selected);
-                                const sameDigit =
-                                    selected >= 0 &&
-                                    Boolean(cell?.value) &&
-                                    board?.cells[selected]?.value === cell?.value;
                                 const isHighlighted = highlightDigit !== null && cell?.value === highlightDigit;
                                 const invalid = Boolean(checked && cell?.incorrect);
                                 const isIgnited = Boolean(board && ignited[index] && !finished);
@@ -1480,7 +1476,7 @@ export default function Game({ locale }: GameProps) {
                                                       : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),0_4px_10px_rgba(0,0,0,.35)]'
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
                                             (isPeer && !cell?.given ? ' brightness-125' : '') +
-                                            ((sameDigit || isHighlighted) && !isSelected
+                                            (isHighlighted && !isSelected
                                                 ? ' ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,.65)]'
                                                 : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
@@ -1511,7 +1507,7 @@ export default function Game({ locale }: GameProps) {
                                             ...(completed[garden + 18] && !isSelected
                                                 ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.45)' }
                                                 : {}),
-                                            ...((isHighlighted || sameDigit) && cell?.value && !cell.conflict
+                                            ...(isHighlighted && cell?.value && !cell.conflict
                                                 ? {
                                                       background: 'linear-gradient(180deg, #fbbf24, #f97316)',
                                                       color: '#451a03',
