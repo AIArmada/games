@@ -1511,7 +1511,7 @@ export default function Game({ locale }: GameProps) {
                                             ...(completed[garden + 18] && !isSelected
                                                 ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.45)' }
                                                 : {}),
-                                            ...((isHighlighted || sameDigit) && !isSelected && cell?.value && !cell.conflict
+                                            ...((isHighlighted || sameDigit) && cell?.value && !cell.conflict
                                                 ? {
                                                       background: 'linear-gradient(180deg, #fbbf24, #f97316)',
                                                       color: '#451a03',
