@@ -17,15 +17,12 @@ function browser(game) {
 }
 
 function validPath(path) {
-    return (
-        typeof path === 'string' &&
-        path.length > 0 &&
-        ![...path].some((character) => {
-            const code = character.charCodeAt(0);
-            return code < 32 || code === 127 || character === '\\';
-        }) &&
-        path.split('/').every((part) => part && part !== '.' && part !== '..')
-    );
+    if (typeof path !== 'string' || !path.length) return false;
+    for (const character of path) {
+        const code = character.charCodeAt(0);
+        if (code < 32 || code === 127 || character === '\\') return false;
+    }
+    return path.split('/').every((part) => part && part !== '.' && part !== '..');
 }
 
 function documentation(path) {
@@ -97,7 +94,8 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
         if (accounts) nativeApps.push('accounts');
         if (catalog) nativeApps.push('catalog');
         if (rooms) nativeApps.push('rooms');
-        if (accounts) scopedBrowser.push({ name: 'application-accounts', game: '', suite: 'application', party: false });
+        if (accounts)
+            scopedBrowser.push({ name: 'application-accounts', game: '', suite: 'application', party: false });
         for (const id of games) {
             const game = current.get(id);
             if (rooms && !browser(game)) continue;

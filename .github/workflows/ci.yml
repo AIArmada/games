@@ -977,7 +977,17 @@ jobs:
     rust:
         name: Rust
         if: always()
-        needs: [impact, runtime_build, rust_native, rust_browser, rust_portable, rust_feature, rust_cartridge, rust_scoped_browser]
+        needs:
+            [
+                impact,
+                runtime_build,
+                rust_native,
+                rust_browser,
+                rust_portable,
+                rust_feature,
+                rust_cartridge,
+                rust_scoped_browser,
+            ]
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v7
@@ -1281,4 +1291,3 @@ jobs:
                       release-artifacts/games-linux-x64.tar.gz
                       release-artifacts/games-linux-x64.tar.gz.sha256
                   if-no-files-found: error
-

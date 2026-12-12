@@ -72,7 +72,9 @@ await test('accounts and rooms have independent application and consumer scopes'
     assert.ok(rooms.runtimeSuites.includes('browser-party'));
     assert.ok(!rooms.runtimeSuites.includes('browser-solo-local'));
     assert.ok(!rooms.runtimeSuites.includes('offline'));
-    assert.deepEqual(rooms.scopedBrowser, [{ name: 'game-fast-tap', game: 'fast-tap', suite: 'solo-local', party: false }]);
+    assert.deepEqual(rooms.scopedBrowser, [
+        { name: 'game-fast-tap', game: 'fast-tap', suite: 'solo-local', party: false },
+    ]);
     assert.equal(rooms.partyContract, false);
     assert.deepEqual(rooms.partyAssets, ['fast-tap', 'pulse-dash']);
 });

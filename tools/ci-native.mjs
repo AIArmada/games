@@ -62,7 +62,7 @@ function partyOnly(manifest) {
 function partyContract() {
     runNative(
         ['--lib'],
-        'features::rooms::rounds::tests::every_party_cartridge_enforces_roster_and_authoritative_round_boundaries',
+        'features::rooms::rounds::contract_tests::every_party_cartridge_enforces_roster_and_authoritative_round_boundaries',
     );
 }
 
