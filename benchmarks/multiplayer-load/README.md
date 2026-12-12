@@ -35,7 +35,10 @@ Every flag also accepts a `MULTIPLAYER_LOAD_*` environment equivalent
 
 ## Reported metrics
 
-- Input latency p50/p95/p99 in ms (target: p99 < 25 ms).
+- Input latency p50/p95/p99 in ms (target: p99 < 25 ms), plus p99 scheduling lateness.
+- Planned, scheduled, attempted, skipped, accepted and failed input counts.
+- Every successful input must return an exact sequence, revision and authoritative score. Every SSE observer must reach a valid terminal snapshot whose scores and sequences match the acknowledged commands.
+- The process exits nonzero if any room, input, SSE stream, convergence check, workload completeness check or the p99 target fails. Report JSON is still emitted.
 - HTTP status counts for inputs and SSE opens (targets: zero `503` CAS
   exhaustion, zero `429` reservation-cap rejections).
 - Peak concurrent SSE streams held, data frames and keep-alive comments

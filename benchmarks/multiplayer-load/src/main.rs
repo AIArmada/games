@@ -87,6 +87,9 @@ fn parse_env<T: std::str::FromStr>(name: &str, default: T) -> T {
 #[derive(Default)]
 struct Stats {
     latencies_ms: Mutex<Vec<f64>>,
+    schedule_lag_ms: Mutex<Vec<f64>>,
+    scheduled: AtomicU64,
+    skipped: AtomicU64,
     input_status: Mutex<HashMap<u16, u64>>,
     sse_status: Mutex<HashMap<u16, u64>>,
     frames: AtomicU64,
@@ -215,7 +218,15 @@ impl BenchClient {
         Ok((round_id, starts_at, server_now))
     }
 
-    async fn input(&self, code: &str, round_id: &str, admission: &Admission, sequence: u32) -> BenchResult<u16> {
+    async fn input(
+        &self,
+        code: &str,
+        round_id: &str,
+        admission: &Admission,
+        sequence: u32,
+        stats: &Stats,
+    ) -> BenchResult<Option<u32>> {
+        let started = Instant::now();
         let response = self
             .authenticated(
                 reqwest::Method::POST,
@@ -223,18 +234,33 @@ impl BenchClient {
                 admission,
             )
             .send()
-            .await?;
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(error) => {
+                stats.record_input(0, started.elapsed());
+                return Err(error.into());
+            }
+        };
         let status = response.status().as_u16();
-        let _ = response.text().await;
-        Ok(status)
-    }
-
-    async fn input_timed(&self, code: &str, round_id: &str, admission: &Admission, sequence: u32, stats: &Stats) {
-        let started = Instant::now();
-        match self.input(code, round_id, admission, sequence).await {
-            Ok(status) => stats.record_input(status, started.elapsed()),
-            Err(_) => stats.record_input(0, started.elapsed()),
+        let body = response.text().await;
+        stats.record_input(status, started.elapsed());
+        let body = body?;
+        if status != 200 {
+            return Ok(None);
         }
+        let ack: Value = serde_json::from_str(&body)?;
+        if ack["sequence"].as_u64() != Some(u64::from(sequence))
+            || ack["revision"].as_u64().is_none()
+            || ack.get("round").is_some()
+        {
+            return Err("invalid realtime acknowledgement".into());
+        }
+        let score = ack["score"].as_u64().ok_or("acknowledgement missing score")?;
+        if score > u64::from(sequence) {
+            return Err("score exceeds sequence".into());
+        }
+        Ok(Some(score as u32))
     }
 
     async fn close_room(&self, code: &str, host: &Admission) {
@@ -262,45 +288,83 @@ async fn stream_task(
     round_id: String,
     admission: Admission,
     stats: Arc<Stats>,
-) {
+) -> BenchResult<Value> {
     let request = http
         .get(format!("{base_url}/api/rooms/{code}/rounds/{round_id}/frames"))
+        .timeout(Duration::from_secs(18))
         .header("accept", "text/event-stream")
         .header("x-party-admission", &admission.channel)
         .header("cookie", &admission.cookie);
     let response = match request.send().await {
         Ok(response) => response,
-        Err(_) => {
+        Err(error) => {
             stats.record_sse_open(0);
-            return;
+            return Err(error.into());
         }
     };
     let status = response.status().as_u16();
     stats.record_sse_open(status);
     if status != 200 {
-        let _ = response.text().await;
-        return;
+        return Err(format!("SSE returned {status}").into());
+    }
+    if !response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"))
+    {
+        return Err("invalid SSE content type".into());
     }
     stats.stream_opened();
-    let mut buffer = String::new();
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let Ok(chunk) = chunk else { break };
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(end) = buffer.find("\n\n") {
-            let frame = buffer[..end].to_owned();
-            buffer.drain(..end + 2);
-            if frame.starts_with(':') {
-                stats.keepalives.fetch_add(1, Ordering::Relaxed);
-            } else if frame.starts_with("event:") || frame.starts_with("data:") {
-                stats.frames.fetch_add(1, Ordering::Relaxed);
+    let result: BenchResult<Value> = async {
+        let mut buffer = Vec::new();
+        let mut stream = response.bytes_stream();
+        let mut previous = None;
+        let mut last = None;
+        while let Some(chunk) = stream.next().await {
+            buffer.extend_from_slice(&chunk?);
+            while let Some(end) = buffer.windows(2).position(|pair| pair == b"\n\n") {
+                let frame = std::str::from_utf8(&buffer[..end])?;
+                if frame.starts_with(':') {
+                    stats.keepalives.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    let data = frame
+                        .strip_prefix("event: update\ndata: ")
+                        .ok_or("invalid SSE frame")?;
+                    let snapshot: Value = serde_json::from_str(data)?;
+                    let revision = snapshot["revision"].as_u64().ok_or("missing SSE revision")?;
+                    let clock = snapshot["server_now_ms"].as_i64().ok_or("missing SSE clock")?;
+                    if snapshot["code"].as_str() != Some(&code)
+                        || snapshot["channel"].as_str() != Some(&admission.channel)
+                        || snapshot["round"]["id"].as_str() != Some(&round_id)
+                        || previous.is_some_and(|(rev, time)| revision < rev || clock < time)
+                    {
+                        return Err("invalid SSE identity or ordering".into());
+                    }
+                    previous = Some((revision, clock));
+                    stats.frames.fetch_add(1, Ordering::Relaxed);
+                    last = Some(snapshot);
+                }
+                buffer.drain(..end + 2);
+            }
+            if buffer.len() > 128 * 1024 {
+                return Err("oversized SSE frame".into());
             }
         }
-        if buffer.len() > 256 * 1024 {
-            break;
+        if !buffer.is_empty() {
+            return Err("incomplete SSE frame".into());
         }
+        let last = last.ok_or("SSE returned no snapshots")?;
+        let clock = last["server_now_ms"].as_i64().ok_or("missing final SSE clock")?;
+        let end = last["round"]["ends_at"].as_i64().ok_or("missing round end")?;
+        if clock < end {
+            return Err("SSE ended before the terminal snapshot".into());
+        }
+        Ok(last)
     }
+    .await;
     stats.stream_closed();
+    result
 }
 
 async fn run_room(config: Config, stats: Arc<Stats>, index: usize) -> BenchResult<()> {
@@ -325,12 +389,12 @@ async fn run_room_inner(
     for _ in 0..config.players {
         let (admission, id) = client.join_room(code).await?;
         client.approve(code, host, &id).await?;
-        players.push(admission);
+        players.push((admission, id));
     }
     let (round_id, starts_at, server_now) = client.start_round(code, host).await?;
 
     let mut stream_handles = Vec::new();
-    for admission in std::iter::once(host.clone()).chain(players.iter().cloned()) {
+    for admission in std::iter::once(host.clone()).chain(players.iter().map(|(admission, _)| admission.clone())) {
         stream_handles.push(tokio::spawn(stream_task(
             client.http.clone(),
             client.base_url.clone(),
@@ -345,37 +409,88 @@ async fn run_room_inner(
     if wait_ms > 0 {
         tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;
     }
-    let stop = Instant::now() + Duration::from_secs(config.duration_secs);
+    let start = Instant::now();
+    let period = Duration::from_secs_f64(1.0 / config.hz as f64);
+    let ticks = (config.duration_secs * config.hz) as u32;
     let mut input_handles = Vec::new();
-    for admission in &players {
+    for (admission, id) in &players {
         let client = client.clone();
         let stats = stats.clone();
         let code = code.to_owned();
         let round_id = round_id.clone();
         let admission = admission.clone();
-        let hz = config.hz;
+        let id = id.clone();
         input_handles.push(tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_millis(1_000 / hz.max(1)));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut sequence = 0u32;
-            loop {
-                ticker.tick().await;
-                if Instant::now() >= stop {
-                    break;
+            let mut sequence = 0;
+            let mut score = 0;
+            let mut failed = false;
+            for tick in 0..ticks {
+                stats.scheduled.fetch_add(1, Ordering::Relaxed);
+                let scheduled_at = start + period * tick;
+                tokio::time::sleep_until(scheduled_at).await;
+                let lag = Instant::now().saturating_duration_since(scheduled_at);
+                if lag >= period {
+                    stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    continue;
                 }
-                sequence += 1;
-                client.input_timed(&code, &round_id, &admission, sequence, &stats).await;
+                stats.schedule_lag_ms.lock().unwrap().push(lag.as_secs_f64() * 1_000.0);
+                match client.input(&code, &round_id, &admission, tick + 1, &stats).await {
+                    Ok(Some(next)) if next >= score => {
+                        sequence = tick + 1;
+                        score = next;
+                    }
+                    Ok(_) => failed = true,
+                    Err(error) => {
+                        eprintln!("input failed: {error}");
+                        failed = true;
+                    }
+                }
             }
+            (id, sequence, score, failed)
         }));
     }
+    let mut expected = Vec::new();
+    let mut failed = false;
     for handle in input_handles {
-        let _ = handle.await;
-    }
-    for handle in &stream_handles {
-        handle.abort();
+        match handle.await {
+            Ok((id, sequence, score, input_failed)) => {
+                expected.push((id, sequence, score));
+                failed |= input_failed || sequence == 0;
+            }
+            Err(error) => {
+                eprintln!("input task failed: {error}");
+                failed = true;
+            }
+        }
     }
     for handle in stream_handles {
-        let _ = handle.await;
+        match handle.await {
+            Ok(Ok(snapshot)) => {
+                let scores = snapshot["round"]["scores"].as_array().ok_or("missing SSE final scores")?;
+                if scores.len() != expected.len()
+                    || !expected.iter().all(|(id, sequence, score)| {
+                        scores.iter().any(|entry| {
+                            entry["id"].as_str() == Some(id.as_str())
+                                && entry["sequence"].as_u64() == Some(u64::from(*sequence))
+                                && entry["score"].as_u64() == Some(u64::from(*score))
+                        })
+                    })
+                {
+                    failed = true;
+                }
+            }
+            Ok(Err(error)) => {
+                eprintln!("SSE observer failed: {error}");
+                failed = true;
+            }
+            Err(error) => {
+                eprintln!("SSE task failed: {error}");
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        return Err("input or SSE convergence qualification failed".into());
     }
     Ok(())
 }
@@ -495,6 +610,22 @@ async fn main() -> BenchResult<()> {
     let input_status = stats.input_status.lock().unwrap().clone();
     let sse_status = stats.sse_status.lock().unwrap().clone();
     let total_inputs: u64 = input_status.values().sum();
+    let planned = config.rooms as u64 * config.players as u64 * config.hz * config.duration_secs;
+    let scheduled = stats.scheduled.load(Ordering::Relaxed);
+    let skipped = stats.skipped.load(Ordering::Relaxed);
+    let accepted = input_status.get(&200).copied().unwrap_or_default();
+    let streams_expected = (config.rooms * (config.players + 1)) as u64;
+    let streams_opened = sse_status.get(&200).copied().unwrap_or_default();
+    let mut schedule_lag = stats.schedule_lag_ms.lock().unwrap().clone();
+    schedule_lag.sort_by(f64::total_cmp);
+    let schedule_p99 = percentile(&schedule_lag, 99.0);
+    let qualified = failures == 0
+        && scheduled == planned
+        && skipped == 0
+        && total_inputs == planned
+        && accepted == planned
+        && streams_opened == streams_expected
+        && p99 < 25.0;
     let redis_report = match (redis_before, redis_after) {
         (Some(before), Some(after)) => {
             let delta = after.saturating_sub(before);
@@ -519,6 +650,9 @@ async fn main() -> BenchResult<()> {
         total_inputs
     );
     println!("input_latency_ms p50={p50:.2} p95={p95:.2} p99={p99:.2}");
+    println!(
+        "planned={planned} scheduled={scheduled} attempted={total_inputs} skipped={skipped} accepted={accepted} schedule_lag_p99_ms={schedule_p99:.2} qualified={qualified}"
+    );
     println!("input_status_counts {}", format_counts(&input_status));
     println!("sse_open_status_counts {}", format_counts(&sse_status));
     println!(
@@ -548,6 +682,13 @@ async fn main() -> BenchResult<()> {
             "elapsed_secs": elapsed.as_secs_f64(),
             "rooms_failed": failures,
             "inputs": total_inputs,
+            "planned": planned,
+            "scheduled": scheduled,
+            "skipped": skipped,
+            "accepted": accepted,
+            "failed_inputs": total_inputs - accepted,
+            "schedule_lag_p99_ms": schedule_p99,
+            "qualified": qualified,
             "input_latency_ms": { "p50": p50, "p95": p95, "p99": p99 },
             "input_status_counts": input_status,
             "sse_open_status_counts": sse_status,
@@ -557,8 +698,8 @@ async fn main() -> BenchResult<()> {
             "redis": redis_report,
         })
     );
-    if failures > 0 {
-        return Err(format!("{failures} room(s) failed setup").into());
+    if !qualified {
+        return Err("multiplayer workload did not meet correctness, completeness or p99 qualification".into());
     }
     Ok(())
 }
