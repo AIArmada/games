@@ -1270,7 +1270,7 @@ export default function Game({ locale }: GameProps) {
                     <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold md:hidden">
                         {difficultyLabel}
                     </span>
-                    <div className="contents md:col-start-2 md:row-start-3 md:grid md:grid-cols-3 md:gap-2">
+                    <div className="contents md:col-start-2 md:row-start-3 md:grid md:grid-cols-3 md:gap-2 md:self-start">
                         <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
                             <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
                                 {copy.restored}
