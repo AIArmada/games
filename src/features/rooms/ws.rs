@@ -349,7 +349,7 @@ async fn run(session: Session) {
         }
     };
     let at = now_ms();
-    let mut finished = false;
+    let mut finished = storage::finalized(&code, &id).await.unwrap_or(false);
     match storage::read(&key).await {
         Ok(Some(canonical)) if canonical.instance() == current.instance() => {
             // Admission and round identity are canonical. A higher simulation revision in the
