@@ -19,22 +19,34 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     const playableMs = performance.now() - started;
     const [sample] = await Promise.all([
         page.evaluate(
-            ({ duration, minimum }) =>
+            ({ duration, minimum, warmup }) =>
                 new Promise((resolve, reject) => {
                     let request;
                     const timeout = setTimeout(() => {
                         cancelAnimationFrame(request);
                         reject(new Error('Browser frame sampling stalled'));
-                    }, 15000);
-                    const start = performance.now();
+                    }, 90000);
                     const intervals = [];
                     let previous;
                     let peakHeapBytes = 0;
+                    let warming = 0;
+                    let measuredStart;
                     function frame(now) {
-                        if (previous !== undefined && now > previous) intervals.push(now - previous);
+                        if (previous !== undefined && now > previous) {
+                            if (warming < warmup) {
+                                // Discard one-time JIT and raster/shader priming frames so the
+                                // measurement reflects sustained frame rate during play.
+                                warming++;
+                                if (warming === warmup) measuredStart = now;
+                            } else intervals.push(now - previous);
+                        }
                         previous = now;
                         peakHeapBytes = Math.max(peakHeapBytes, performance.memory.usedJSHeapSize);
-                        if (now - start < duration || intervals.length < minimum) {
+                        if (
+                            measuredStart === undefined ||
+                            now - measuredStart < duration ||
+                            intervals.length < minimum
+                        ) {
                             request = requestAnimationFrame(frame);
                             return;
                         }
@@ -51,7 +63,11 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                     }
                     request = requestAnimationFrame(frame);
                 }),
-            { duration: capability.timing === 'realtime' ? 3000 : 400, minimum: MIN_FRAME_INTERVALS },
+            {
+                duration: capability.timing === 'realtime' ? 3000 : 400,
+                minimum: MIN_FRAME_INTERVALS,
+                warmup: 60,
+            },
         ),
         verify(),
     ]);
