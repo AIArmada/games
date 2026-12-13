@@ -445,11 +445,16 @@ try {
                 }),
             );
             const [started, ...observed] = await Promise.all([
-                page.waitForResponse(
-                    (response) =>
-                        response.request().method() === 'POST' &&
-                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
-                ),
+                page
+                    .waitForResponse(
+                        (response) =>
+                            response.request().method() === 'POST' &&
+                            response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
+                    )
+                    .then(async (response) => {
+                        assert.ok(response.ok(), 'Start round returned ' + response.status() + ': ' + (await response.text()));
+                        return response;
+                    }),
                 ...observations,
                 page.getByRole('button', { name: 'Start ' + manifest.translations.en.title, exact: true }).click(),
             ]);
@@ -652,6 +657,7 @@ try {
             assert.ok(completedCount > 0);
             await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            await display.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             for (const participant of [page, guest, display]) {
                 const history = participant.getByTestId('playlist-history');
                 await history.locator('summary').click();

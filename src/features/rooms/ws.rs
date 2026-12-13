@@ -521,7 +521,8 @@ async fn run(session: Session) {
                     }
                     Ok(Signal::Ack { .. }) => continue,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        close(&mut socket, 1012, "signal stream lagged").await;
+                        recover_connection(&mut socket, &key, &code, &id, &credential, current.instance(), ends_at)
+                            .await;
                         break 'connection;
                     }
                     Err(broadcast::error::RecvError::Closed) => break 'connection,
@@ -681,7 +682,8 @@ async fn run(session: Session) {
             _ = watchdog.tick() => {
                 let at = now_ms();
                 if at >= ends_at + END_GRACE_MS {
-                    close(&mut socket, 1012, "terminal frame unavailable").await;
+                    recover_connection(&mut socket, &key, &code, &id, &credential, current.instance(), ends_at)
+                        .await;
                     break 'connection;
                 }
                 if last_frame.elapsed() >= STALL_CLOSE {
@@ -713,6 +715,55 @@ async fn ack(socket: &mut WebSocket, sequence: u32, accepted: bool, retry_after_
     let _ = send(socket, json(message)).await;
 }
 
+async fn recover_connection(
+    socket: &mut WebSocket,
+    key: &str,
+    code: &str,
+    id: &str,
+    credential: &Credential,
+    generation: &str,
+    ends_at: i64,
+) {
+    let finalized = match storage::finalized(code, id).await {
+        Ok(finalized) => finalized,
+        Err(error) => {
+            laravel::report(error);
+            close(socket, 1011, "transport unavailable").await;
+            return;
+        }
+    };
+    let room = match storage::read(key).await {
+        Ok(Some(room)) if room.instance() == generation => room,
+        Ok(_) => {
+            close(socket, 4403, "admission revoked").await;
+            return;
+        }
+        Err(error) => {
+            laravel::report(error);
+            close(socket, 1011, "transport unavailable").await;
+            return;
+        }
+    };
+    let at = now_ms();
+    let Some(role) = credential.role(&room, at) else {
+        close(socket, 4403, "admission revoked").await;
+        return;
+    };
+    if finalized {
+        let snapshot = room.snapshot_filtered(role, ends_at, Some(id));
+        if snapshot.completed_round.as_ref().is_some_and(|completed| completed.id == id) {
+            let _ = send(socket, json(serde_json::json!({ "t": "end", "snapshot": snapshot }))).await;
+            close(socket, 1000, "round complete").await;
+            return;
+        }
+    }
+    if !current_round(&room.snapshot(role, at), id) {
+        close(socket, 4409, "round superseded").await;
+    } else {
+        close(socket, 1012, "transport resync required").await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::actor::CloseReason;
@@ -733,6 +784,10 @@ mod tests {
         Reservation::acquire("admission-2", "round-0").await?;
         assert!(Reservation::acquire("overflow", "round-0").await.is_err());
         assert!(first.renew().await?);
+        for key in [reservation_key(), reservation_tokens()] {
+            let ttl: i64 = redis::default_connection()?.command("PTTL").arg(key).await?;
+            assert!(ttl > MAX_RESERVATION_TTL_MS - 5_000 && ttl <= MAX_RESERVATION_TTL_MS);
+        }
         first.release().await;
         Reservation::acquire("overflow", "round-0").await?;
         let key = reservation_key();

@@ -210,7 +210,8 @@ impl Session {
                 .rounds
                 .iter()
                 .filter(|round| {
-                    super::rounds::realtime_party(round.round.game()) && round.round.ends_at() <= now.min(playlist.end())
+                    super::rounds::realtime_party(round.round.game())
+                        && round.round.ends_at() <= now.min(playlist.end())
                 })
                 .map(|round| round.round.id().to_owned())
                 .collect(),
@@ -265,11 +266,9 @@ impl Session {
     pub fn allows_round(&self, id: &str) -> bool {
         match self {
             Self::Single(round) => round.id() == id,
-            Self::Playlist(playlist) => {
-                playlist.rounds.iter().any(|round| {
-                    round.round.id() == id && playlist.cancelled_at.is_none_or(|cutoff| round.ends_at <= cutoff)
-                })
-            }
+            Self::Playlist(playlist) => playlist.rounds.iter().any(|round| {
+                round.round.id() == id && playlist.cancelled_at.is_none_or(|cutoff| round.ends_at <= cutoff)
+            }),
         }
     }
 

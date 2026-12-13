@@ -293,7 +293,10 @@ async fn input(
     let (snapshot, channels) = storage::change_from(&key, Some(current), |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
-        if room.round_view_by_id(id, at).is_some_and(|round| rounds::realtime_party(round.game)) {
+        if room
+            .round_view_by_id(id, at)
+            .is_some_and(|round| rounds::realtime_party(round.game))
+        {
             return Err(laravel::abort(409));
         }
         if !room.input(role, id, sequence, value, at) {
@@ -347,4 +350,88 @@ async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
         actor::changed(code, &affect.generation, affect.control.as_deref()).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn room_with_player(at: i64) -> (Room, Credential) {
+        let host_token = str::random(48);
+        let mut room = Room::new("TEST".into(), str::uuid7().to_string(), &host_token, now() + 120);
+        room.join(
+            "player-0".into(),
+            "PAIR00".into(),
+            &str::random(48),
+            AdmissionKind::Player,
+            at,
+        )
+        .unwrap();
+        room.approve("player-0", at).unwrap();
+        let credential = Credential::for_test(room.channel(Role::Host), host_token);
+        (room, credential)
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn cancelled_playlist_can_be_replaced_after_discarded_round_deadlines() -> laravel::Result<()> {
+        let at = now_ms() - 45_000;
+        let (mut room, credential) = room_with_player(at);
+        room.start_playlist(
+            &director::PlaylistOptions {
+                minutes: 1,
+                break_seconds: 5,
+                games: "fast-tap".into(),
+            },
+            "playlist".into(),
+            at,
+            1,
+        )
+        .unwrap();
+        let second = room.round_view_by_id("playlist-1", at).unwrap();
+        room.stop_playlist(second.starts_at + 100).unwrap();
+        assert_eq!(room.pending_finalizations(now_ms()), vec!["playlist-0".to_owned()]);
+        let key = key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        assert!(actor::ensure("TEST", "playlist-0").await?.is_none());
+        assert!(storage::finalized("TEST", "playlist-0").await?);
+        assert!(actor::ensure("TEST", "playlist-1").await?.is_none());
+        assert!(!storage::finalized("TEST", "playlist-1").await?);
+        let snapshot = manage("TEST", &credential, HostAction::StartRound("brain-battle".into()))
+            .await?
+            .unwrap();
+        assert_eq!(snapshot.round.unwrap().game, "brain-battle");
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn waiting_for_finalization_does_not_hold_the_room_mutation_lock() -> laravel::Result<()> {
+        let at = now_ms() - 20_000;
+        let (mut room, credential) = room_with_player(at);
+        room.start_round("fast-tap", "expired".into(), at, 1).unwrap();
+        let key = key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let (started, concurrent) = tokio::join!(
+            manage("TEST", &credential, HostAction::StartRound("brain-battle".into())),
+            async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::timeout(
+                    Duration::from_millis(500),
+                    storage::change_from(&key, None, |room, _at| {
+                        room.set_locked(true);
+                        Ok(Change::Save(()))
+                    }),
+                )
+                .await
+                .expect("finalization wait must not block room mutations")?;
+                assert!(actor::ensure("TEST", "expired").await?.is_none());
+                laravel::Result::Ok(())
+            },
+        );
+        concurrent?;
+        let snapshot = started?.unwrap();
+        assert!(snapshot.locked);
+        assert_eq!(snapshot.round.unwrap().game, "brain-battle");
+        Ok(())
+    }
 }

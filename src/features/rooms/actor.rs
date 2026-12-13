@@ -1070,11 +1070,11 @@ impl Room {
 mod tests {
     use std::time::Duration;
 
-    use laravel::str;
-    use laravel::stream::StreamExt;
     use super::*;
     use crate::features::rooms::state::Role;
     use crate::features::rooms::storage;
+    use laravel::str;
+    use laravel::stream::StreamExt;
 
     fn token() -> String {
         str::random(48)
@@ -1149,15 +1149,10 @@ mod tests {
     #[tokio::test]
     async fn readiness_releases_every_waiter_and_remembers_failure() {
         let hub = Hub::new();
-        let (first, second, third, ()) = tokio::join!(
-            hub.wait_ready(),
-            hub.wait_ready(),
-            hub.wait_ready(),
-            async {
-                tokio::task::yield_now().await;
-                hub.ready.send_replace(ReadyState::Ready);
-            },
-        );
+        let (first, second, third, ()) = tokio::join!(hub.wait_ready(), hub.wait_ready(), hub.wait_ready(), async {
+            tokio::task::yield_now().await;
+            hub.ready.send_replace(ReadyState::Ready);
+        },);
         assert!(first && second && third);
         assert!(hub.wait_ready().await);
 
@@ -1179,7 +1174,7 @@ mod tests {
         assert!(!storage::lease_exists(&storage::lease_key("TEST", "round-test")?).await?);
         storage::remove_index("TEST:round-test").await?;
 
-        index_room("TEST", &room, now_ms()).await?;
+        reconcile().await?;
         sweep().await?;
         tokio::time::timeout(Duration::from_secs(3), async {
             while !storage::finalized("TEST", "round-test").await? {
