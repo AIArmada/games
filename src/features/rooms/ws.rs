@@ -50,7 +50,8 @@ return 1
 const RENEW: &str = r#"
 local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
-if not redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
+local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if not score or tonumber(score) < now then return 0 end
 redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), ARGV[1])
 redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1
@@ -483,7 +484,56 @@ async fn ack(socket: &mut WebSocket, sequence: u32, accepted: bool, retry_after_
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use laravel::str;
+
     use super::*;
+
+    fn tiny_streams() -> laravel::Application {
+        crate::testing::configure_without_database()
+            .with_env("ROOM_MAX_STREAMS", "4")
+            .create()
+    }
+
+    #[laravel::test(app = tiny_streams)]
+    async fn duplicate_admission_round_reservations_are_denied_and_release_is_reliable() -> laravel::Result<()> {
+        let first = Reservation::acquire("admission-0", "round-0").await?;
+        assert!(Reservation::acquire("admission-0", "round-0").await.is_err());
+        Reservation::acquire("admission-0", "round-1").await?;
+        Reservation::acquire("admission-1", "round-0").await?;
+        Reservation::acquire("admission-2", "round-0").await?;
+        assert!(Reservation::acquire("overflow", "round-0").await.is_err());
+        assert!(first.renew().await?);
+        first.release().await;
+        Reservation::acquire("overflow", "round-0").await?;
+        let key = reservation_key();
+        let count: u32 = redis::default_connection()?.command("ZCARD").arg(&key).await?;
+        assert_eq!(count, 4);
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
+        Ok(())
+    }
+
+    #[laravel::test(app = tiny_streams)]
+    async fn expired_and_lost_reservations_do_not_hold_capacity() -> laravel::Result<()> {
+        let reservation = Reservation::acquire("admission-0", "round-0").await?;
+        let key = reservation_key();
+        let changed: i64 = redis::default_connection()?
+            .command("ZADD")
+            .arg(&key)
+            .arg("XX")
+            .arg("CH")
+            .arg(0)
+            .arg("admission-0:round-0")
+            .await?;
+        assert_eq!(changed, 1);
+        assert!(!reservation.renew().await?);
+        reservation.release().await;
+        assert!(Reservation::acquire("admission-0", "round-0").await.is_ok());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
+        Ok(())
+    }
 
     #[test]
     fn only_the_exact_public_channel_subprotocol_is_accepted() {
