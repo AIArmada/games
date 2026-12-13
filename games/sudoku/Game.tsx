@@ -1412,7 +1412,7 @@ export default function Game({ locale }: GameProps) {
                 >
                     <div className="relative flex min-h-0 flex-1 flex-col justify-end px-0 pt-1 pb-[calc(9.5rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 md:justify-start md:pb-0 md:pt-0 [container-type:size]">
                         <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:max-w-[1280px] md:w-[min(100cqw,100cqh)]"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:max-w-[1280px] md:w-[min(100cqw,100cqh)]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
@@ -1717,7 +1717,7 @@ export default function Game({ locale }: GameProps) {
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +
-                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:h-full md:min-h-0 md:overflow-y-auto md:rounded-[1.6rem] md:border md:border-[#182b29]/15 md:p-5'
+                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:h-full md:min-h-0 md:overflow-y-auto md:rounded-[1.6rem] md:border md:border-[#182b29]/15 md:p-5 md:backdrop-blur-none'
                         }
                     >
                         <div className="hidden items-center gap-1.5 md:flex" role="group" aria-label={copy.difficulty}>
