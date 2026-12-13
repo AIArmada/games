@@ -14,7 +14,7 @@ await test('allows own browser files, dependencies and the public platform contr
             import { createHeldInput } from '@/features/games/held-input';
             import { useLocalInput } from '@/features/games/local-input';
             import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
-            import { createContinuousInput } from '@/features/rooms/continuous-input';
+            import type { RealtimeControls } from '@/features/rooms/realtime-socket';
             import questions from './questions.json';
             import url from './rules.wasm?url';
             export { loadRules } from './wasm';
