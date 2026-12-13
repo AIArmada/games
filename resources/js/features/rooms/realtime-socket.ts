@@ -12,6 +12,8 @@ export interface RealtimeControls {
     release(neutral: number, source?: string): void;
     tap(value: number): void;
     subscribe(listener: (intent: number) => void): () => void;
+    ready(): boolean;
+    subscribeReady(listener: (ready: boolean) => void): () => void;
     sample(now: number): RealtimeFrameSample | null;
     serverNow(): number;
     status(): RealtimeStatus;
@@ -214,6 +216,9 @@ export class RealtimeSocket {
     private lastSentValue: number | null = null;
     private cooldownUntil = 0;
     private intentListeners = new Set<(intent: number) => void>();
+    private readyListeners = new Set<(ready: boolean) => void>();
+    private welcomed = false;
+    private lastReady = false;
     private frames = createFrameBuffer();
     private offset: number | null = null;
     private bestRtt: number | null = null;
@@ -254,6 +259,8 @@ export class RealtimeSocket {
             release: (neutral, source) => this.release(neutral, source),
             tap: (value) => this.tap(value),
             subscribe: (listener) => this.subscribe(listener),
+            ready: () => this.readyNow(),
+            subscribeReady: (listener) => this.subscribeReady(listener),
             sample: (now) => this.sample(now),
             serverNow: () => this.serverNow(),
             status: () => this.currentStatus,
@@ -263,6 +270,7 @@ export class RealtimeSocket {
 
     private connect() {
         if (this.destroyed || this.suspended || this.terminal) return;
+        this.welcomed = false;
         this.intentional = false;
         this.setStatus(this.attempts > 0 ? 'reconnecting' : 'connecting');
         let socket: RealtimeSocketLike;
@@ -366,6 +374,7 @@ export class RealtimeSocket {
         this.revision = snapshot.revision;
         this.serverTime = snapshot.server_now_ms;
         this.latest = snapshot;
+        this.welcomed = true;
         this.frames.push(snapshot);
         if (this.offset === null) this.offset = snapshot.server_now_ms - this.clock();
         const own = snapshot.round?.scores.find((score) => score.id === snapshot.own_id);
@@ -376,6 +385,7 @@ export class RealtimeSocket {
         }
         this.nextSequence = Math.max(this.nextSequence, this.highestSent + 1, this.ownSequence + 1);
         this.scheduleDeadline();
+        this.notifyReady();
         this.onSnapshot(snapshot, reset);
         return true;
     }
@@ -438,6 +448,24 @@ export class RealtimeSocket {
         this.intentListeners.add(listener);
         return () => {
             this.intentListeners.delete(listener);
+        };
+    }
+
+    private readyNow() {
+        return this.currentStatus === 'open' && this.welcomed && !this.terminal && !this.destroyed;
+    }
+
+    private notifyReady() {
+        const ready = this.readyNow();
+        if (ready === this.lastReady) return;
+        this.lastReady = ready;
+        for (const listener of this.readyListeners) listener(ready);
+    }
+
+    private subscribeReady(listener: (ready: boolean) => void) {
+        this.readyListeners.add(listener);
+        return () => {
+            this.readyListeners.delete(listener);
         };
     }
 
@@ -687,6 +715,7 @@ export class RealtimeSocket {
     private setStatus(status: RealtimeStatus) {
         if (this.currentStatus === status) return;
         this.currentStatus = status;
+        this.notifyReady();
         this.onStatus(status);
     }
 
@@ -723,7 +752,9 @@ export class RealtimeSocket {
         this.terminal = true;
         this.pending.clear();
         this.frames.clear();
+        this.notifyReady();
         this.intentListeners.clear();
+        this.readyListeners.clear();
         this.closeSocket();
     }
 }

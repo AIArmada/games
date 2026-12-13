@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Locale } from '../../resources/js/features/games/contracts';
 import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
 
@@ -24,6 +25,15 @@ const translations = {
 
 export default function Party({ room, locale, now, realtime }: PartyProps) {
     const copy = translations[locale];
+    const [ready, setReady] = useState(() => realtime?.ready() ?? false);
+    useEffect(() => {
+        if (!realtime) {
+            setReady(false);
+            return;
+        }
+        setReady(realtime.ready());
+        return realtime.subscribeReady(setReady);
+    }, [realtime]);
     const round = room.round;
 
     const countdown = round && now < round.starts_at;
@@ -52,6 +62,7 @@ export default function Party({ room, locale, now, realtime }: PartyProps) {
                     {playing && own && (
                         <button
                             type="button"
+                            disabled={!ready}
                             onClick={tap}
                             onKeyDown={(event) => {
                                 if (event.repeat && (event.key === ' ' || event.key === 'Enter'))

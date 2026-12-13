@@ -371,6 +371,30 @@ await test('fractional monotonic clocks still send integer ping timestamps the s
     h.socket.destroy();
 });
 
+await test('input readiness requires an authoritative welcome, not transport open', () => {
+    const h = harness();
+    const ready = [];
+    h.socket.controls.subscribeReady((value) => ready.push(value));
+    assert.equal(h.socket.controls.ready(), false);
+    h.current.open();
+    assert.equal(h.socket.controls.ready(), false);
+    assert.deepEqual(ready, []);
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    assert.equal(h.socket.controls.ready(), true);
+    assert.deepEqual(ready, [true]);
+    h.current.serverClose(1006);
+    assert.equal(h.socket.controls.ready(), false);
+    assert.deepEqual(ready, [true, false]);
+    h.advance(500);
+    h.current.open();
+    assert.equal(h.socket.controls.ready(), false);
+    h.current.receive(message('welcome', frame({ revision: 2, server: 1100, starts: 1000 })));
+    assert.equal(h.socket.controls.ready(), true);
+    assert.deepEqual(ready, [true, false, true]);
+    h.socket.destroy();
+    assert.equal(h.socket.controls.ready(), false);
+});
+
 await test('the interpolation buffer holds at most three monotonic frames and samples safely', () => {
     const buffer = createFrameBuffer(9);
     for (let index = 1; index <= 5; index++) {

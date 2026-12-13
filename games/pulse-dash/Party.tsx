@@ -36,12 +36,20 @@ const copy = {
 
 export default function Party({ room, locale, now, realtime }: PartyProps) {
     const [held, setHeld] = useState(neutral);
+    const [socketReady, setSocketReady] = useState(() => realtime?.ready() ?? false);
     useEffect(() => {
         if (!realtime) {
             setHeld(neutral);
+            setSocketReady(false);
             return;
         }
-        return realtime.subscribe(setHeld);
+        setSocketReady(realtime.ready());
+        const unsubscribeIntent = realtime.subscribe(setHeld);
+        const unsubscribeReady = realtime.subscribeReady(setSocketReady);
+        return () => {
+            unsubscribeIntent();
+            unsubscribeReady();
+        };
     }, [realtime]);
     useEffect(() => {
         return () => realtime?.release(neutral);
@@ -132,6 +140,7 @@ export default function Party({ room, locale, now, realtime }: PartyProps) {
                         <button
                             key={name}
                             type="button"
+                            disabled={!socketReady}
                             data-testid={'pulse-steer-' + value}
                             aria-pressed={held === value}
                             className={`touch-none select-none rounded-xl bg-amber-300 p-4 font-black text-slate-900 focus-visible:outline-4 focus-visible:outline-white${held === value ? ' ring-4 ring-white brightness-110' : ''}`}
