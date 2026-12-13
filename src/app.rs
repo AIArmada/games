@@ -21,6 +21,15 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
+        .with_ticks(|ticks, _| {
+            ticks
+                .every(
+                    laravel::time::ExactDuration::from(std::time::Duration::from_secs(1)),
+                    crate::features::rooms::actor::sweep,
+                )
+                .name("realtime-rounds")
+                .when(|host| host.is_server());
+        })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(secure_browser);

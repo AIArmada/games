@@ -105,7 +105,7 @@ pub enum Role {
 #[derive(Serialize)]
 pub struct Snapshot {
     code: String,
-    revision: u64,
+    pub(super) revision: u64,
     pub(super) expires_at: i64,
     pub(super) role: &'static str,
     pub(super) channel: String,
@@ -113,7 +113,7 @@ pub struct Snapshot {
     players: Vec<PlayerView>,
     pending: Vec<PendingView>,
     displays: Vec<DisplayView>,
-    own_id: Option<String>,
+    pub(super) own_id: Option<String>,
     pair: Option<String>,
     pub(super) round: Option<RoundView>,
     completed_round: Option<CompletedRound>,
@@ -397,13 +397,6 @@ impl Room {
         Ok(())
     }
 
-    pub(super) fn realtime_score(&self, role: Role, now: i64) -> Option<u32> {
-        let Role::Member(index) = role else {
-            return None;
-        };
-        self.session.as_ref()?.realtime_score(&self.members[index].id, now)
-    }
-
     pub fn input(&mut self, role: Role, id: &str, sequence: u32, value: u32, now: i64) -> bool {
         let Role::Member(index) = role else {
             return false;
@@ -421,6 +414,22 @@ impl Room {
             self.revision += 1;
         }
         accepted
+    }
+
+    pub(super) fn raise_revision(&mut self, revision: u64) {
+        self.revision = self.revision.max(revision);
+    }
+
+    pub(super) fn session_allows(&self, round_id: &str) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.allows_round(round_id))
+    }
+
+    pub(super) fn round_view_by_id(&self, round_id: &str, now: i64) -> Option<RoundView> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.round_view_by_id(round_id, now))
     }
 
     /// Advance the authoritative fixed step for the actor's round.
@@ -452,6 +461,12 @@ impl Room {
             .as_ref()
             .and_then(|session| session.round_view(now, None))
             .filter(|round| super::rounds::realtime_party(round.game))
+    }
+
+    pub(super) fn pending_finalizations(&self, now: i64) -> Vec<String> {
+        self.session
+            .as_ref()
+            .map_or_else(Vec::new, |session| session.pending_finalizations(now))
     }
 
     pub(super) fn realtime_schedule(&self, now: i64) -> Vec<(String, i64)> {
@@ -647,7 +662,6 @@ mod tests {
         room.start_round("fast-tap", "round".into(), 0, 0).unwrap();
         assert!(!room.input(display, "round", 1, 0, 3_000));
         assert!(room.input(player, "round", 1, 0, 3_000));
-        assert_eq!(room.realtime_score(player, 3_000), Some(1));
         let visible = room.snapshot(display, 3_000).round.unwrap();
         assert_eq!(visible.scores.len(), 1);
         assert_eq!(visible.scores[0].score, 1);

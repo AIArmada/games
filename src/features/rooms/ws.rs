@@ -1,0 +1,479 @@
+use std::time::{Duration, Instant};
+
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use laravel::config::Section;
+use laravel::context::Context;
+use laravel::prelude::*;
+use laravel::{redis, task};
+use tokio::sync::broadcast;
+
+use super::actor::{self, OutEvent};
+use super::credential::{self, Credential};
+use super::limits::Action;
+use super::rounds::realtime_party;
+use super::state::{Room, Snapshot};
+use super::{now_ms, storage};
+
+const RESERVATION_MS: i64 = 20_000;
+const RENEW_PERIOD: Duration = Duration::from_secs(5);
+const WATCHDOG: Duration = Duration::from_secs(1);
+const STALL_RECOVERY: Duration = Duration::from_secs(3);
+const STALL_CLOSE: Duration = Duration::from_secs(10);
+const END_GRACE_MS: i64 = 5_000;
+const MAX_MESSAGE_BYTES: usize = 256;
+const MAX_MESSAGES_PER_SECOND: u32 = 60;
+
+#[derive(Clone, Section)]
+struct StreamLimits {
+    #[env("ROOM_MAX_STREAMS", default = 512)]
+    max_streams: u32,
+}
+
+fn max_streams() -> laravel::Result<u32> {
+    let maximum = laravel::config().section::<StreamLimits>().max_streams;
+    if maximum == 0 || maximum > 10_000 {
+        return Err(laravel::abort(503));
+    }
+    Ok(maximum)
+}
+
+const RESERVE: &str = r#"
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return 0 end
+redis.call('ZADD', KEYS[1], now + tonumber(ARGV[3]), ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+return 1
+"#;
+const RENEW: &str = r#"
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+if not redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
+redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return 1
+"#;
+
+fn reservation_key() -> String {
+    format!("{}:party:frame-reservations", storage::namespace())
+}
+
+#[derive(Clone)]
+struct Reservation {
+    member: String,
+}
+
+impl Reservation {
+    async fn acquire(channel: &str, round: &str) -> laravel::Result<Self> {
+        let member = format!("{channel}:{round}");
+        let accepted: i64 = redis::default_connection()?
+            .eval(RESERVE)
+            .key(reservation_key())
+            .arg(&member)
+            .arg(max_streams()?)
+            .arg(RESERVATION_MS)
+            .await?;
+        if accepted != 1 {
+            return Err(laravel::abort(429));
+        }
+        Ok(Self { member })
+    }
+
+    async fn renew(&self) -> laravel::Result<bool> {
+        let renewed: i64 = redis::default_connection()?
+            .eval(RENEW)
+            .key(reservation_key())
+            .arg(&self.member)
+            .arg(RESERVATION_MS)
+            .await?;
+        Ok(renewed == 1)
+    }
+
+    async fn release(mut self) {
+        let _ = self.release_inner().await;
+        self.member.clear();
+    }
+
+    async fn release_inner(&self) -> laravel::Result<()> {
+        let _: i64 = redis::default_connection()?
+            .command("ZREM")
+            .arg(reservation_key())
+            .arg(&self.member)
+            .await?;
+        Ok(())
+    }
+}
+
+fn required_origin(request: &Request) -> laravel::Result<()> {
+    let expected = request.origin();
+    let mut origins = request.headers().get_all("origin").iter();
+    let origin = origins.next().ok_or_else(|| laravel::abort(403))?;
+    if origins.next().is_some() || origin.to_str().ok() != Some(expected.as_str()) {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
+}
+
+fn selected_channel(request: &Request) -> Option<String> {
+    let mut headers = request.headers().get_all("sec-websocket-protocol").iter();
+    let header = headers.next()?.to_str().ok()?;
+    if headers.next().is_some() {
+        return None;
+    }
+    let mut protocols = header.split(',').map(str::trim);
+    let channel = protocols.next()?;
+    if protocols.next().is_some() || !credential::valid_channel(channel) {
+        return None;
+    }
+    Some(channel.to_owned())
+}
+
+fn current_round(snapshot: &Snapshot, id: &str) -> bool {
+    snapshot.role != "pending"
+        && snapshot
+            .round
+            .as_ref()
+            .is_some_and(|round| round.id == id && realtime_party(round.game))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase", deny_unknown_fields)]
+enum ClientMessage {
+    Input { seq: u32, value: u32 },
+    Ping { at: i64 },
+    Resume {
+        #[serde(rename = "lastSeq")]
+        last_seq: u32,
+    },
+}
+
+fn json(message: serde_json::Value) -> Message {
+    Message::Text(message.to_string().into())
+}
+
+async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
+    let _ = socket
+        .send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        })))
+        .await;
+}
+
+fn own(state: &Snapshot) -> Option<(&str, u32)> {
+    let id = state.own_id.as_deref()?;
+    let score = state.round.as_ref()?.scores.iter().find(|score| score.id == id)?;
+    Some((id, score.sequence))
+}
+
+pub async fn open(
+    Params((code, id)): Params<(String, String)>,
+    upgrade: WebSocketUpgrade,
+    request: Request,
+) -> laravel::Result<Response> {
+    required_origin(&request)?;
+    let channel = selected_channel(&request).ok_or_else(|| laravel::abort(403))?;
+    let credential = Credential::from_channel(&request, &channel).ok_or_else(|| laravel::abort(404))?;
+    let key = storage::key(&code)?;
+    if !storage::valid_round(&id) {
+        return Err(laravel::abort(404));
+    }
+    let room = storage::read(&key).await?.ok_or_else(|| laravel::abort(404))?;
+    let at = now_ms();
+    let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
+    Action::Read.enforce(&room.channel(role)).await?;
+    let state = room.snapshot(role, at);
+    if !current_round(&state, &id) {
+        return Err(laravel::abort(404));
+    }
+    let round = state.round.as_ref().expect("current round checked");
+    if at >= round.ends_at {
+        return Err(laravel::abort(404));
+    }
+    let ends_at = round.ends_at;
+
+    let reservation = Reservation::acquire(&state.channel, &id).await?;
+    let Some(hub) = actor::ensure(&code, &id).await? else {
+        return Err(laravel::abort(404));
+    };
+
+    let context = Context::current();
+    let failed = reservation.clone();
+    let failed_context = context.clone();
+    let socket = upgrade
+        .protocols([channel])
+        .max_message_size(MAX_MESSAGE_BYTES)
+        .max_frame_size(MAX_MESSAGE_BYTES)
+        .on_failed_upgrade(move |_error| {
+            let failed = failed.clone();
+            let cleanup = async move { failed.release().await };
+            match failed_context {
+                Some(context) => {
+                    task::spawn(context.scope(cleanup));
+                }
+                None => {
+                    task::spawn(cleanup);
+                }
+            }
+        })
+        .on_upgrade(move |socket| async move {
+            let run = run(
+                code, id, room, credential, state, ends_at, socket, reservation, hub,
+            );
+            match context {
+                Some(context) => context.scope(run).await,
+                None => run.await,
+            }
+        });
+    Ok(Response::from_http(socket))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run(
+    code: String,
+    id: String,
+    room: Room,
+    credential: Credential,
+    welcome: Snapshot,
+    ends_at: i64,
+    mut socket: WebSocket,
+    reservation: Reservation,
+    mut hub: broadcast::Receiver<OutEvent>,
+) {
+    let mut latest = std::sync::Arc::new(room);
+    let mut last_revision = welcome.revision;
+    let mut last_frame = Instant::now();
+    let mut renewal = tokio::time::interval(RENEW_PERIOD);
+    renewal.tick().await;
+    let mut watchdog = tokio::time::interval(WATCHDOG);
+    watchdog.tick().await;
+
+    if socket
+        .send(json(serde_json::json!({ "t": "welcome", "snapshot": welcome })))
+        .await
+        .is_err()
+    {
+        reservation.release().await;
+        return;
+    }
+
+    let mut window = Instant::now();
+    let mut messages = 0u32;
+
+    'connection: loop {
+        tokio::select! {
+            message = socket.recv() => {
+                let Some(message) = message else { break };
+                let Ok(message) = message else { break };
+                let text = match message {
+                    Message::Text(text) => text,
+                    Message::Close(_) => break,
+                    Message::Ping(_) | Message::Pong(_) => continue,
+                    Message::Binary(_) => {
+                        close(&mut socket, 1003, "text messages only").await;
+                        break;
+                    }
+                };
+                if text.len() > MAX_MESSAGE_BYTES {
+                    close(&mut socket, 1009, "message too large").await;
+                    break;
+                }
+                if window.elapsed() >= Duration::from_secs(1) {
+                    window = Instant::now();
+                    messages = 0;
+                }
+                messages += 1;
+                if messages > MAX_MESSAGES_PER_SECOND {
+                    close(&mut socket, 1008, "message rate exceeded").await;
+                    break;
+                }
+                let Ok(message) = serde_json::from_str::<ClientMessage>(&text) else {
+                    close(&mut socket, 1008, "invalid message").await;
+                    break;
+                };
+                match message {
+                    ClientMessage::Ping { at: client } => {
+                        let pong = serde_json::json!({
+                            "t": "pong",
+                            "at": client,
+                            "server_now_ms": now_ms(),
+                        });
+                        if socket.send(json(pong)).await.is_err() {
+                            break;
+                        }
+                    }
+                    ClientMessage::Input { seq, value } => {
+                        let at = now_ms();
+                        let Some(current) = credential.role(&latest, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break;
+                        };
+                        let projection = latest.snapshot(current, at);
+                        let Some((admission, _)) = own(&projection) else {
+                            ack(&mut socket, seq, false, None).await;
+                            continue;
+                        };
+                        if projection.role != "player" || at >= ends_at {
+                            ack(&mut socket, seq, false, None).await;
+                            continue;
+                        }
+                        if let Err(error) = actor::publish_input(
+                            &code,
+                            &id,
+                            latest.instance(),
+                            admission,
+                            seq,
+                            value,
+                        )
+                        .await
+                        {
+                            laravel::report(error);
+                            close(&mut socket, 1011, "transport unavailable").await;
+                            break;
+                        }
+                    }
+                    ClientMessage::Resume { last_seq } => {
+                        let at = now_ms();
+                        let Some(current) = credential.role(&latest, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break;
+                        };
+                        let snapshot = latest.snapshot(current, at);
+                        let accepted = own(&snapshot).is_some_and(|(_, sequence)| sequence >= last_seq);
+                        if socket
+                            .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                        ack(&mut socket, last_seq, accepted, None).await;
+                    }
+                }
+            }
+            event = hub.recv() => {
+                match event {
+                    Ok(OutEvent::Frame(room)) => {
+                        if room.revision() < last_revision {
+                            continue;
+                        }
+                        let at = now_ms();
+                        let Some(current) = credential.role(&room, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break 'connection;
+                        };
+                        let snapshot = room.snapshot(current, at);
+                        if !current_round(&snapshot, &id) {
+                            close(&mut socket, 4403, "round superseded").await;
+                            break 'connection;
+                        }
+                        last_revision = snapshot.revision;
+                        latest = room;
+                        last_frame = Instant::now();
+                        if socket
+                            .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
+                            .await
+                            .is_err()
+                        {
+                            break 'connection;
+                        }
+                    }
+                    Ok(OutEvent::End(room)) => {
+                        let at = now_ms().max(ends_at);
+                        let Some(current) = credential.role(&room, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break 'connection;
+                        };
+                        let snapshot = room.snapshot(current, at);
+                        let _ = socket
+                            .send(json(serde_json::json!({ "t": "end", "snapshot": snapshot })))
+                            .await;
+                        close(&mut socket, 1000, "round complete").await;
+                        break 'connection;
+                    }
+                    Ok(OutEvent::Close(reason)) => {
+                        close(&mut socket, reason.code(), reason.message()).await;
+                        break 'connection;
+                    }
+                    Ok(OutEvent::Ack {
+                        admission,
+                        sequence,
+                        accepted,
+                        retry_after_ms,
+                    }) => {
+                        let at = now_ms();
+                        let Some(current) = credential.role(&latest, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break 'connection;
+                        };
+                        if own(&latest.snapshot(current, at)).is_some_and(|(id, _)| id == admission) {
+                            ack(&mut socket, sequence, accepted, retry_after_ms).await;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break 'connection,
+                }
+            }
+            _ = renewal.tick() => {
+                match reservation.renew().await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        close(&mut socket, 1012, "reservation expired").await;
+                        break 'connection;
+                    }
+                    Err(error) => {
+                        laravel::report(error);
+                        close(&mut socket, 1011, "transport unavailable").await;
+                        break 'connection;
+                    }
+                }
+            }
+            _ = watchdog.tick() => {
+                let at = now_ms();
+                if at >= ends_at + END_GRACE_MS {
+                    close(&mut socket, 1012, "terminal frame unavailable").await;
+                    break 'connection;
+                }
+                if last_frame.elapsed() >= STALL_CLOSE {
+                    close(&mut socket, 1012, "frame stream stalled").await;
+                    break 'connection;
+                }
+                if at < ends_at && last_frame.elapsed() >= STALL_RECOVERY {
+                    if let Err(error) = actor::ensure(&code, &id).await {
+                        laravel::report(error);
+                    }
+                }
+            }
+        }
+    }
+
+    reservation.release().await;
+}
+
+async fn ack(socket: &mut WebSocket, sequence: u32, accepted: bool, retry_after_ms: Option<u32>) {
+    let mut message = serde_json::json!({
+        "t": "ack",
+        "seq": sequence,
+        "accepted": accepted,
+    });
+    if let Some(delay) = retry_after_ms {
+        message["retry_after_ms"] = serde_json::json!(delay);
+    }
+    let _ = socket.send(json(message)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_exact_public_channel_subprotocol_is_accepted() {
+        assert!(credential::valid_channel(
+            "rooms.PLAY.0193fced-4f35-7000-8000-000000000001.host"
+        ));
+        assert!(!credential::valid_channel("party.v1"));
+        assert!(!credential::valid_channel("rooms.PLAY.instance.host"));
+    }
+}

@@ -126,21 +126,6 @@ fn party_source(party: &[PartyCartridge]) -> String {
         source.push_str("}}\n");
     }
 
-    source.push_str("pub fn is_realtime(&self) -> bool { matches!(self,\n");
-    let mut realtime = Vec::new();
-    for (index, cartridge) in party.iter().enumerate() {
-        if cartridge.timing == Timing::Realtime {
-            realtime.push(format!("Self::Game{index}(_)"));
-        }
-    }
-    if realtime.is_empty() {
-        source.push_str("    _ if false");
-    } else {
-        source.push_str(&realtime.join(" | "));
-        source.push_str("\n");
-    }
-    source.push_str(") }\n");
-
     source.push_str("pub fn tick(&mut self, now: i64) { match self {\n");
     for (index, cartridge) in party.iter().enumerate() {
         if cartridge.timing == Timing::Realtime {
@@ -201,15 +186,6 @@ fn party_source(party: &[PartyCartridge]) -> String {
             "Self::Game{index}(round) => round.input(id, player, sequence, value, now),"
         )
         .unwrap();
-    }
-    source.push_str("}}\n");
-    source.push_str("pub fn realtime_score(&self, player: &str) -> Option<u32> { match self {\n");
-    for (index, cartridge) in party.iter().enumerate() {
-        if cartridge.timing == Timing::Realtime {
-            writeln!(source, "Self::Game{index}(round) => round.score(player),").unwrap();
-        } else {
-            writeln!(source, "Self::Game{index}(_) => None,").unwrap();
-        }
     }
     source.push_str("}}\n");
     source.push_str("pub fn view(&self, now: i64, viewer: Option<&str>) -> RoundView { match self {\n");

@@ -153,13 +153,6 @@ impl Session {
         }
     }
 
-    pub fn has_round(&self, round_id: &str) -> bool {
-        match self {
-            Self::Single(round) => round.id() == round_id,
-            Self::Playlist(playlist) => playlist.rounds.iter().any(|round| round.round.id() == round_id),
-        }
-    }
-
     /// Replace one round's authoritative state from `source` while preserving every other
     /// canonical field. Returns false when the round no longer exists in both sessions.
     pub fn replace_round(&mut self, source: &Self, round_id: &str) -> bool {
@@ -206,6 +199,26 @@ impl Session {
         }
     }
 
+    /// Realtime rounds whose deadline has passed. The canonical session may only be replaced
+    /// after each of them has a fenced authoritative terminal checkpoint.
+    pub fn pending_finalizations(&self, now: i64) -> Vec<String> {
+        match self {
+            Self::Single(round) => {
+                (super::rounds::realtime_party(round.game()) && round.ends_at() <= now)
+                    .then(|| vec![round.id().to_owned()])
+                    .unwrap_or_default()
+            }
+            Self::Playlist(playlist) => playlist
+                .rounds
+                .iter()
+                .filter(|round| {
+                    super::rounds::realtime_party(round.round.game()) && round.round.ends_at() <= now
+                })
+                .map(|round| round.round.id().to_owned())
+                .collect(),
+        }
+    }
+
     /// Every realtime round that has not ended, with its authoritative start. Used to index
     /// rounds for the cross-process actor sweep.
     pub fn realtime_schedule(&self, now: i64) -> Vec<(String, i64)> {
@@ -219,7 +232,7 @@ impl Session {
                 .filter(|round| {
                     super::rounds::realtime_party(round.round.game()) && round.round.ends_at() > now
                 })
-                .map(|round| (round.round.id().to_owned(), round.starts_at()))
+                .map(|round| (round.round.id().to_owned(), round.starts_at))
                 .collect(),
         }
     }
@@ -245,9 +258,9 @@ impl Session {
 
     /// Whether the canonical session still authorizes this round's actor. A cancelled playlist,
     /// replaced session or removed round must fail the actor closed.
-    pub fn allows_round(&self, id: &str, now: i64) -> bool {
+    pub fn allows_round(&self, id: &str) -> bool {
         match self {
-            Self::Single(round) => round.id() == id && now <= round.ends_at(),
+            Self::Single(round) => round.id() == id,
             Self::Playlist(playlist) => {
                 playlist.cancelled_at.is_none() && playlist.rounds.iter().any(|round| round.round.id() == id)
             }

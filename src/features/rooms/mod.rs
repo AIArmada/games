@@ -1,3 +1,4 @@
+pub(crate) mod actor;
 mod credential;
 mod director;
 pub mod http;
@@ -6,16 +7,17 @@ mod realtime;
 mod rounds;
 mod state;
 mod storage;
-mod stream;
+pub mod ws;
 
 use credential::Credential;
 use laravel::str;
 use limits::Action;
-use serde::Serialize;
 use state::{AdmissionKind, Role, Room};
 use storage::{Change, key};
 
 const MAX_ROOM_AGE: i64 = 7_200;
+const FINALIZE_WAIT_MS: u64 = 50;
+const FINALIZE_WAIT_ATTEMPTS: usize = 30;
 
 struct Admission {
     code: String,
@@ -33,18 +35,6 @@ fn now_ms() -> i64 {
 
 async fn load(key: &str) -> laravel::Result<Room> {
     storage::read(key).await?.ok_or_else(|| laravel::abort(404))
-}
-
-#[derive(Serialize)]
-pub struct InputAck {
-    revision: u64,
-    sequence: u32,
-    score: u32,
-}
-
-pub enum InputOutcome {
-    Snapshot(Box<state::Snapshot>),
-    Ack(InputAck),
 }
 
 async fn create() -> laravel::Result<Admission> {
@@ -106,21 +96,46 @@ async fn join(code: &str, kind: AdmissionKind) -> laravel::Result<Admission> {
     Ok(admission)
 }
 
+/// Project the current canonical snapshot. A realtime round whose deadline passed without its
+/// fenced terminal checkpoint is projected as still in progress, so an HTTP reader can never see
+/// a provisional terminal score or playlist standing.
+async fn projected_at(code: &str, room: &Room, at: i64) -> laravel::Result<i64> {
+    let Some(id) = room.completion_round(at) else {
+        return Ok(at);
+    };
+    if storage::finalized(code, &id).await? {
+        return Ok(at);
+    }
+    Ok(room
+        .round_view_by_id(&id, at)
+        .map_or(at, |round| round.ends_at - 1))
+}
+
 async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state::Snapshot> {
     let key = key(code)?;
     let room = load(&key).await?;
-    let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    let at = now_ms();
+    let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
     Action::Read.enforce(&room.channel(role)).await?;
-    Ok(room.snapshot(role, now_ms()))
+    let projected = projected_at(code, &room, at).await?;
+    let allow = room.completion_round(projected);
+    Ok(room.snapshot_filtered(role, projected, allow.as_deref()))
 }
 
 async fn results(code: &str, credential: &Credential) -> laravel::Result<Vec<rounds::CompletedRound>> {
     let key = key(code)?;
     let room = load(&key).await?;
-    let role = credential.role(&room, now_ms()).ok_or_else(|| laravel::abort(404))?;
+    let at = now_ms();
+    let role = credential.role(&room, at).ok_or_else(|| laravel::abort(404))?;
     Action::Read.enforce(&room.channel(role)).await?;
-    room.completed_results(role, now_ms())
-        .ok_or_else(|| laravel::abort(404))
+    let mut completed = room.completed_results(role, at).ok_or_else(|| laravel::abort(404))?;
+    let mut kept = Vec::with_capacity(completed.len());
+    for round in completed.drain(..) {
+        if !rounds::realtime_party(round.game) || storage::finalized(code, &round.id).await? {
+            kept.push(round);
+        }
+    }
+    Ok(kept)
 }
 
 enum HostAction {
@@ -133,6 +148,43 @@ enum HostAction {
     StopPlaylist,
 }
 
+impl HostAction {
+    fn starts_session(&self) -> bool {
+        matches!(self, Self::StartRound(_) | Self::StartPlaylist(_))
+    }
+}
+
+struct Affect {
+    generation: String,
+    schedule: Vec<(String, i64)>,
+    active: Option<String>,
+    control: Option<String>,
+}
+
+/// A session may not be replaced while one of its realtime rounds ended without a fenced
+/// authoritative terminal checkpoint. The owner finalizes within one tick in the healthy case;
+/// the bounded wait also covers a replacement owner promoted by the process sweep.
+async fn wait_for_finalizations(code: &str, room: &Room, at: i64) -> laravel::Result<()> {
+    let pending = room.pending_finalizations(at);
+    if pending.is_empty() {
+        return Ok(());
+    }
+    for _ in 0..FINALIZE_WAIT_ATTEMPTS {
+        let mut missing = false;
+        for round in &pending {
+            if !storage::finalized(code, round).await? {
+                missing = true;
+                break;
+            }
+        }
+        if !missing {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(FINALIZE_WAIT_MS)).await;
+    }
+    Err(laravel::abort(409))
+}
+
 async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
     let current = storage::begin(&key).await?;
@@ -140,12 +192,18 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
         return Err(laravel::abort(404));
     }
     Action::Manage.enforce(&current.stored.room.channel(Role::Host)).await?;
+    if action.starts_session() {
+        wait_for_finalizations(code, &current.stored.room, now_ms()).await?;
+    }
 
+    let affect = std::sync::Mutex::new(None::<Affect>);
     let (snapshot, channels) = storage::change_from(&key, Some(current), |room, at| {
         if credential.role(room, at) != Some(Role::Host) {
             return Err(laravel::abort(404));
         }
 
+        let generation = room.instance().to_owned();
+        let before = room.realtime_round_at(at).map(|round| round.id);
         room.prune_expired_pending(at);
         let mut channels = room.active_channels();
         match &action {
@@ -155,7 +213,7 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
             }
             HostAction::Remove(id) => {
                 channels.extend(room.member_channel(id));
-                room.remove(id).map_err(|_| laravel::abort(404))?;
+                room.remove(id).map_err(|_| laravel::abort(409))?;
             }
             HostAction::Lock(value) => room.set_locked(*value),
             HostAction::StartRound(game) => room
@@ -175,14 +233,44 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
                 )
                 .map_err(|_| laravel::abort(409))?,
             HostAction::StopPlaylist => room.stop_playlist(at).map_err(|_| laravel::abort(409))?,
-            HostAction::Close => return Ok(Change::Delete((None, room.all_channels(at)))),
+            HostAction::Close => {
+                let control = before.clone();
+                *affect.lock().unwrap_or_else(|error| error.into_inner()) = Some(Affect {
+                    generation,
+                    schedule: Vec::new(),
+                    active: None,
+                    control,
+                });
+                return Ok(Change::Delete((None, room.all_channels(at))));
+            }
         }
 
         channels.extend(room.active_channels());
+        let schedule = room.realtime_schedule(at);
+        let active = room.realtime_round_at(at).map(|round| round.id);
+        let control = active.clone().or(before);
+        *affect.lock().unwrap_or_else(|error| error.into_inner()) = Some(Affect {
+            generation,
+            schedule,
+            active,
+            control,
+        });
         Ok(Change::Save((Some(room.snapshot(Role::Host, at)), channels)))
     })
     .await?;
     realtime::notify(channels).await;
+    if let Some(affect) = affect.into_inner().unwrap_or_else(|error| error.into_inner()) {
+        let entries: Vec<_> = affect
+            .schedule
+            .into_iter()
+            .map(|(round, starts_at)| (format!("{code}:{round}"), starts_at))
+            .collect();
+        storage::index_rounds(&entries).await?;
+        actor::changed(code, &affect.generation, affect.control.as_deref()).await;
+        if let Some(round) = affect.active {
+            actor::ensure(code, &round).await?;
+        }
+    }
     Ok(snapshot)
 }
 
@@ -192,63 +280,75 @@ async fn input(
     id: &str,
     sequence: u32,
     value: u32,
-) -> laravel::Result<InputOutcome> {
+) -> laravel::Result<state::Snapshot> {
     let key = key(code)?;
     let current = storage::begin(&key).await?;
     let role = credential
         .role(&current.stored.room, now_ms())
         .ok_or_else(|| laravel::abort(404))?;
     Action::Input.enforce(&current.stored.room.channel(role)).await?;
-    let generation = current.stored.room.instance().to_owned();
+    let at = now_ms();
+    if current
+        .stored
+        .room
+        .realtime_round_at(at)
+        .is_some_and(|round| round.id == id)
+    {
+        return Err(laravel::abort(409));
+    }
 
-    let (outcome, channels) = storage::change_from(&key, Some(current), |room, at| {
+    let (snapshot, channels) = storage::change_from(&key, Some(current), |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
         if !room.input(role, id, sequence, value, at) {
             return Err(laravel::abort(409));
         }
 
-        if let Some(score) = room.realtime_score(role, at) {
-            let ack = InputAck {
-                revision: room.revision(),
-                sequence,
-                score,
-            };
-            return Ok(Change::Save((InputOutcome::Ack(ack), Vec::new())));
-        }
-
         let channels = room.active_channels();
-        Ok(Change::Save((
-            InputOutcome::Snapshot(Box::new(room.snapshot(role, at))),
-            channels,
-        )))
+        Ok(Change::Save((room.snapshot(role, at), channels)))
     })
     .await?;
-    if matches!(outcome, InputOutcome::Ack(_)) {
-        stream::ensure_hub(&key, &generation);
-    } else if !channels.is_empty() {
-        realtime::notify(channels).await;
-    }
-    Ok(outcome)
+    realtime::notify(channels).await;
+    Ok(snapshot)
 }
 
 async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
     let key = key(code)?;
+    let affect = std::sync::Mutex::new(None::<Affect>);
     let channels = storage::change_from(&key, None, |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
+        let generation = room.instance().to_owned();
+        let control = room.realtime_round_at(at).map(|round| round.id);
         match role {
-            Role::Host => Ok(Change::Delete(room.all_channels(at))),
+            Role::Host => {
+                *affect.lock().unwrap_or_else(|error| error.into_inner()) = Some(Affect {
+                    generation,
+                    schedule: Vec::new(),
+                    active: None,
+                    control,
+                });
+                Ok(Change::Delete(room.all_channels(at)))
+            }
             Role::Member(_) => {
                 let departed = room.channel(role);
                 room.leave(role).map_err(|_| laravel::abort(404))?;
                 let mut channels = room.active_channels();
                 channels.push(departed);
+                *affect.lock().unwrap_or_else(|error| error.into_inner()) = Some(Affect {
+                    generation,
+                    schedule: room.realtime_schedule(at),
+                    active: room.realtime_round_at(at).map(|round| round.id),
+                    control,
+                });
                 Ok(Change::Save(channels))
             }
         }
     })
     .await?;
     realtime::notify(channels).await;
+    if let Some(affect) = affect.into_inner().unwrap_or_else(|error| error.into_inner()) {
+        actor::changed(code, &affect.generation, affect.control.as_deref()).await;
+    }
     Ok(())
 }

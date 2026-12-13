@@ -53,8 +53,8 @@ return redis.call('DEL', KEYS[1])
 "#;
 
 pub(super) struct Version {
-    rev: u64,
-    generation: String,
+    pub(super) rev: u64,
+    pub(super) generation: String,
     pub(super) room: Room,
 }
 
@@ -282,6 +282,28 @@ if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
 redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[4])
 return 1
 "#;
+const FENCED_FINALIZE: &str = r#"
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
+if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
+redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[4])
+redis.call('SET', KEYS[3], '1', 'EX', ARGV[5])
+if redis.call('ZSCORE', KEYS[4], ARGV[6]) then redis.call('ZREM', KEYS[4], ARGV[6]) end
+return 1
+"#;
+const FENCED_PUBLISH: &str = r#"
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+local rev = redis.call('HGET', KEYS[4], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[5]) then return -1 end
+redis.call('PUBLISH', KEYS[2], ARGV[2])
+if ARGV[3] ~= '' then
+    local current = tonumber(redis.call('GET', KEYS[3]) or '0')
+    local upcoming = tonumber(ARGV[3])
+    if upcoming > current then redis.call('SET', KEYS[3], upcoming, 'EX', ARGV[4]) end
+end
+return 1
+"#;
 
 /// Whether an identifier is safe to embed in a Redis key or Pub/Sub channel.
 pub(super) fn valid_round(id: &str) -> bool {
@@ -318,6 +340,10 @@ fn index_key() -> String {
 
 fn final_key(code: &str, round: &str) -> laravel::Result<String> {
     Ok(format!("{}:final", realtime_prefix(code, round)?))
+}
+
+fn published_key(code: &str, round: &str) -> laravel::Result<String> {
+    Ok(format!("{}:published", realtime_prefix(code, round)?))
 }
 
 pub(super) async fn acquire_lease(key: &str, token: &str, ttl_ms: u64) -> laravel::Result<bool> {
@@ -374,14 +400,13 @@ pub(super) async fn fenced_replace(
 }
 
 pub(super) async fn index_rounds(entries: &[(String, i64)]) -> laravel::Result<()> {
-    let Some((first, _)) = entries.first() else {
+    if entries.is_empty() {
         return Ok(());
-    };
+    }
     let mut command = redis::default_connection()?.command("ZADD");
-    command.arg(index_key());
-    let _ = first;
+    command = command.arg(index_key());
     for (member, starts_at) in entries {
-        command.arg(*starts_at).arg(member);
+        command = command.arg(*starts_at).arg(member);
     }
     let _: i64 = command.await?;
     Ok(())
@@ -416,7 +441,7 @@ pub(super) async fn due_rounds(limit: u32) -> laravel::Result<Vec<String>> {
     Ok(members)
 }
 
-pub(super) async fn active_rooms(limit: u32) -> laravel::Result<Vec<String>> {
+pub(super) async fn live_room_keys(limit: u32) -> laravel::Result<Vec<String>> {
     redis::default_connection()?
         .command("ZRANGE")
         .arg(capacity_key())
@@ -426,21 +451,89 @@ pub(super) async fn active_rooms(limit: u32) -> laravel::Result<Vec<String>> {
         .map_err(Into::into)
 }
 
-pub(super) async fn finalize(code: &str, round: &str) -> laravel::Result<()> {
-    let _: String = redis::default_connection()?
-        .command("SET")
-        .arg(final_key(code, round)?)
-        .arg("1")
-        .arg("EX")
+/// Atomically commit the terminal round state, record the completion marker and remove the
+/// recovery index entry while the owner lease still matches.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn fenced_finalize(
+    key: &str,
+    lease: &str,
+    expected_rev: u64,
+    generation: &str,
+    token: &str,
+    room: &Room,
+    code: &str,
+    round: &str,
+    member: &str,
+) -> laravel::Result<bool> {
+    let changed: i64 = redis::default_connection()?
+        .eval(FENCED_FINALIZE)
+        .key(key)
+        .key(lease)
+        .key(final_key(code, round)?)
+        .key(index_key())
+        .arg(expected_rev)
+        .arg(generation)
+        .arg(token)
+        .arg(serde_json::to_string(room)?)
         .arg(MAX_ROOM_AGE)
+        .arg(member)
         .await?;
-    Ok(())
+    Ok(changed == 1)
 }
 
 pub(super) async fn finalized(code: &str, round: &str) -> laravel::Result<bool> {
     let key = final_key(code, round)?;
     let value: Option<String> = redis::default_connection()?.command("GET").arg(key).await?;
     Ok(value.is_some())
+}
+
+/// Highest room revision this round has ever published. A replacement owner raises its in-memory
+/// revision above it so a failover cannot make clients observe a revision reset.
+pub(super) async fn published_revision(code: &str, round: &str) -> laravel::Result<u64> {
+    let value: Option<String> = redis::default_connection()?
+        .command("GET")
+        .arg(published_key(code, round)?)
+        .await?;
+    Ok(value.and_then(|value| value.parse().ok()).unwrap_or_default())
+}
+
+pub(super) enum Publish {
+    Sent,
+    /// A canonical lifecycle mutation advanced the room revision. The owner must reload and
+    /// reauthorize before its next publication.
+    Refresh,
+    /// The owner lease moved to another process.
+    Lost,
+}
+
+/// Publish only while this process still holds the round owner lease and its expected canonical
+/// room revision. The checks, publish and published-revision advance are one atomic script, so a
+/// stale owner cannot emit a frame or acknowledgement after a replacement or lifecycle mutation.
+pub(super) async fn publish_fenced(
+    code: &str,
+    round: &str,
+    token: &str,
+    expected_rev: u64,
+    payload: &str,
+    revision: Option<u64>,
+) -> laravel::Result<Publish> {
+    let published: i64 = redis::default_connection()?
+        .eval(FENCED_PUBLISH)
+        .key(lease_key(code, round)?)
+        .key(output_channel(code, round)?)
+        .key(published_key(code, round)?)
+        .key(key(code)?)
+        .arg(token)
+        .arg(payload)
+        .arg(revision.map(|revision| revision.to_string()).unwrap_or_default())
+        .arg(MAX_ROOM_AGE)
+        .arg(expected_rev)
+        .await?;
+    Ok(match published {
+        1 => Publish::Sent,
+        -1 => Publish::Refresh,
+        _ => Publish::Lost,
+    })
 }
 
 #[cfg(test)]
