@@ -757,6 +757,35 @@ async function continuousNetworkQualification(displayCount = 0) {
                 observer.states.push(observer.current);
             }
         }
+        // Ack isolation: one player's rejected input must never surface as an ack on any other
+        // socket (host, display, or another player), across both app processes.
+        {
+            const sender = players[0];
+            const others = observers.filter((observer) => observer !== sender);
+            const offsets = new Map(
+                others.map((observer) => [
+                    observer,
+                    { messages: observer.current.messages.length, frames: observer.current.frames.length },
+                ]),
+            );
+            await sendInput(sender.current, 999, 99, false);
+            for (const observer of others) {
+                const state = observer.current;
+                const offset = offsets.get(observer);
+                const deadline = performance.now() + 5000;
+                while (state.frames.length <= offset.frames) {
+                    if (state.failure) throw state.failure;
+                    assert.ok(performance.now() < deadline, 'Ack isolation observer must keep receiving frames');
+                    await delay(5);
+                }
+                await delay(150);
+                const settled = state.messages.slice(offset.messages);
+                assert.ok(
+                    !settled.some((message) => message.t === 'ack' && message.seq === 999),
+                    `Ack isolation violated for role ${observer.role}: received another player's ack`,
+                );
+            }
+        }
         const gameplayStart = performance.now() + 100;
         const measurements = await Promise.all(
             players.map((player, index) => offeredProfile(player, round, gameplayStart, !fullRoom && index === 1)),
