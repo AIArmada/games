@@ -751,7 +751,11 @@ async fn recover_connection(
     };
     if finalized {
         let snapshot = room.snapshot_filtered(role, ends_at, Some(id));
-        if snapshot.completed_round.as_ref().is_some_and(|completed| completed.id == id) {
+        if snapshot
+            .completed_round
+            .as_ref()
+            .is_some_and(|completed| completed.id == id)
+        {
             let _ = send(socket, json(serde_json::json!({ "t": "end", "snapshot": snapshot }))).await;
             close(socket, 1000, "round complete").await;
             return;

@@ -452,7 +452,8 @@ try {
                             response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
                     )
                     .then(async (response) => {
-                        assert.ok(response.ok(), 'Start round returned ' + response.status() + ': ' + (await response.text()));
+                        if (!response.ok())
+                            assert.fail('Start round returned ' + response.status() + ': ' + (await response.text()));
                         return response;
                     }),
                 ...observations,

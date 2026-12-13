@@ -354,8 +354,9 @@ async fn leave(code: &str, credential: &Credential) -> laravel::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::time::Duration;
+
+    use super::*;
 
     fn room_with_player(at: i64) -> (Room, Credential) {
         let host_token = str::random(48);
@@ -425,9 +426,10 @@ mod tests {
                 .await
                 .expect("finalization wait must not block room mutations")?;
                 assert!(actor::ensure("TEST", "expired").await?.is_none());
-                laravel::Result::Ok(())
+                Ok(())
             },
         );
+        let concurrent: laravel::Result<()> = concurrent;
         concurrent?;
         let snapshot = started?.unwrap();
         assert!(snapshot.locked);

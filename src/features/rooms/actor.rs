@@ -1176,14 +1176,15 @@ mod tests {
 
         reconcile().await?;
         sweep().await?;
-        tokio::time::timeout(Duration::from_secs(3), async {
+        let completed: laravel::Result<()> = tokio::time::timeout(Duration::from_secs(3), async {
             while !storage::finalized("TEST", "round-test").await? {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            laravel::Result::Ok(())
+            Ok(())
         })
         .await
-        .expect("expired round must finalize")?;
+        .expect("expired round must finalize");
+        completed?;
         let stored = storage::read(&key).await?.unwrap();
         assert_eq!(stored.completion_round(now_ms()).as_deref(), Some("round-test"));
         Ok(())
