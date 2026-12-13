@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { measureAssets } from './asset-budget.mjs';
+import { measureAssets, modeBudget, checkBudget } from './asset-budget.mjs';
 
 const games = [{ id: 'sample', modes: { solo: { runtime: 'rust-wasm' }, party: { runtime: 'rust-server' } } }];
 const fixture = () => ({
@@ -32,7 +32,7 @@ await test('fails on eager cartridge code, eager WASM, missing entries and exces
     const missing = fixture();
     delete missing['games/sample/Party.tsx'];
     assert.throws(() => measureAssets(missing, games, read), /Missing production manifest entry/);
-    assert.throws(() => measureAssets(fixture(), games, read, 1), /budget exceeded/);
+    assert.throws(() => checkBudget(modeBudget({}), 6 * 1024 ** 2, 0, 'sample'), /budget exceeded/);
 });
 
 await test('local duel has its own lazy entrypoint and includes the shared WASM', () => {
@@ -54,7 +54,7 @@ await test('nested optional assets have a separate cumulative budget with dedupl
     assert.equal(modes[0].incremental.files, 2);
     assert.equal(modes[0].deferred.files, 4);
     assert.equal(modes[1].deferred.files, 0);
-    assert.throws(() => measureAssets(manifest, games, read, 500, modes[0].deferred.gzipBytes - 1), /Deferred/);
+    assert.throws(() => checkBudget(modes[0].budget, 1, modes[0].budget.totalGzipBytes, 'sample'), /Total/);
     delete manifest.detail;
     assert.throws(() => measureAssets(manifest, games, read), /Invalid manifest entry/);
 });
@@ -78,4 +78,36 @@ await test('shared shell imports do not charge every deferred route to every gam
         modes.map(({ deferred }) => deferred.files),
         [0, 0],
     );
+});
+
+await test('delivery tiers constrain startup and inclusive total independently, including reviewed extensions', () => {
+    const mib = 1024 ** 2;
+    assert.equal(modeBudget({ renderer: 'webgl2' }).tier, 'standard');
+    for (const [tier, initial, total] of [
+        ['lightweight', 5, 25],
+        ['casual', 10, 75],
+        ['standard', 20, 250],
+        ['premium', 40, 500],
+        ['immersive', 50, 1024],
+    ]) {
+        const budget = modeBudget({}, { tier });
+        assert.equal(checkBudget(budget, initial * mib, (total - initial) * mib, 'test'), total * mib);
+        assert.throws(() => checkBudget(budget, initial * mib + 1, 0, 'test'), /Initial/);
+        assert.throws(() => checkBudget(budget, initial * mib, (total - initial) * mib + 1, 'test'), /Total/);
+    }
+    const extension = { tier: 'immersive', totalMiB: 2048, review: 'https://github.com/AIArmada/games/issues/123' };
+    assert.equal(modeBudget({}, extension).totalGzipBytes, 2048 * mib);
+    for (const policy of [
+        null,
+        { tier: 'constructor' },
+        { ...extension, review: '' },
+        { ...extension, tier: 'premium' },
+        { ...extension, totalMiB: 1.5 },
+        { tier: 'casual', tyop: 10 },
+    ]) {
+        assert.throws(() => modeBudget({}, policy));
+    }
+    const { modes } = measureAssets(fixture(), [{ ...games[0], policies: { solo: { tier: 'premium' } } }], read);
+    assert.equal(modes[0].budget.tier, 'premium');
+    assert.equal(modes[1].budget.tier, 'lightweight');
 });
