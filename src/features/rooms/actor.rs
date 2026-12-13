@@ -437,11 +437,6 @@ impl Owner {
         format!("{}:{}", self.code, self.round)
     }
 
-    async fn publish(&self, message: &RelayOut) -> laravel::Result<storage::Publish> {
-        let payload = serde_json::to_string(message)?;
-        storage::publish_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payload).await
-    }
-
     async fn publish_frame(&self) -> laravel::Result<storage::Publish> {
         #[derive(Serialize)]
         struct Frame<'a> {
