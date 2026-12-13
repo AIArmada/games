@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { cartridges } from './cartridges.mjs';
-import { hasBrowser } from './mode-contract.mjs';
+import { hasBrowser, usesWasm } from './mode-contract.mjs';
 
 const { chromium } = await import(
     process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright'
@@ -38,7 +38,8 @@ try {
     assert.equal(cached.names.length, 1);
     assert.equal(cached.privateRegistration, false);
     assert.equal(cached.controlled, true);
-    assert.ok(cached.urls.some((url) => url.endsWith('.wasm')));
+    if (selected.some(({ manifest }) => usesWasm(manifest)))
+        assert.ok(cached.urls.some((url) => url.endsWith('.wasm')));
     assert.ok(cached.urls.every((url) => new URL(url).pathname.startsWith('/offline/')));
     await context.setOffline(true);
     await page.reload();

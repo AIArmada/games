@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { adaptiveResolution } from '../../resources/js/features/games/adaptive-resolution';
 import type { Rules } from './wasm';
 
 const WIDTH = 6;
@@ -282,8 +283,12 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     const rivals = ['#e55d58', '#39c7d6', '#9c7de9'].map((color) => car(color));
     let previousLateral = 0;
 
-    function draw(now: number) {
+    const resolution = adaptiveResolution();
+
+    function draw(now: number, frameMs = 0) {
         if (disposed) return;
+        const ratio = resolution(frameMs, window.devicePixelRatio, quality === 'low');
+        if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
         const distance = rules.distance();
         const lateral = rules.lateral();
         player.group.position.copy(point(distance, lateral, 0.05));
@@ -324,7 +329,6 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     function resize() {
         const width = Math.max(canvas.clientWidth, 1);
         const height = Math.max(canvas.clientHeight, 1);
-        renderer.setPixelRatio(quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();

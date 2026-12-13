@@ -13,6 +13,9 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 ## Gameplay and accessibility
 
+- [ ] Follow the [playtest guide](playtesting.md). Show the signature action, a mistake and recovery. Record the visual, sound and motion cues, what a fresh player tried, one revision and its outcome or mark human testing pending.
+- [ ] Capture the busiest moment at phone size. Check muted and reduced-motion play. Continuous 3D demonstrates graphics adaptation and recovery without changing gameplay or hiding key information.
+
 - [ ] Real player journey demonstrates start, meaningful choices/actions, win/loss or completion, score/feedback, reset/replay and valid boundaries.
 - [ ] Difficulty and controls are explained; keyboard/touch/pointer behave as declared, visible focus, readable contrast and mobile layout; no information conveyed solely by color/audio.
 - [ ] Time, seed and input rules testable; no stuck inputs, unbounded timers/listeners or retained canvas after navigation. Pause/resume or explicit no-pause behavior fits the mode.
@@ -26,9 +29,9 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 ## Evidence
 
-- [ ] Scoped `games:verify` (fresh local build and app running), including compiled/emitted/served WASM checks, and applicable native/WASM tests actually pass; Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass.
+- [ ] Scoped `games:verify` (fresh local build and app running), including TypeScript rule tests or applicable native and compiled/emitted/served WASM checks. For TypeScript verify play with WebAssembly unavailable. Confirm Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass.
 - [ ] Full CI green at submitted SHA, including all discovered games. Link run and browser evidence.
-- [ ] Incremental initial gzip <=5 MiB per mode; record actual bytes, startup/frame metrics where measured, device/browser/resolution, and cleanup evidence. Offline claim requires actual offline journey and license notices.
+- [ ] Incremental initial gzip <=5 MiB and additional deferred gzip <=15 MiB per mode. Check optional download failure and actual request timing. Record actual bytes, startup/frame metrics where measured, device/browser/resolution, and cleanup evidence. Offline claim requires actual offline journey and license notices.
 - [ ] Independent code/game review complete or explicitly pending. Human playtest and real device/accessibility review are recorded separately; do not infer them from Chromium emulation.
 
 ## PR evidence fields

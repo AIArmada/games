@@ -22,11 +22,13 @@ First read the mandatory [platform capability map](platform-capabilities.md). Re
 
 For Three.js-specific architecture, visual quality, performance and accessibility guidance, read [Building Three.js games](../engineering/threejs-games.md).
 
-Use reference patterns, not their assets/mechanics as a substitute for an original game. The existing renderer enum is `dom | three`; a custom Canvas 2D game may use the DOM delivery adapter if it requires no new capability contract. A new renderer, runtime, device requirement, network protocol or dependency is a reviewed platform change, not a local manifest invention.
+Use reference patterns, not their assets/mechanics as a substitute for an original game. Choose `dom` for DOM/SVG/Canvas 2D or `webgl2` for Three.js or another reviewed WebGL2 engine. The renderer declares the required capability. A new renderer, runtime, device requirement, network protocol or dependency is a reviewed platform change, not a local manifest invention.
 
 ## 3. Define before coding
 
-Use [design-game](../../.agents/skills/design-game/SKILL.md): one clear player goal, meaningful decisions, readable feedback, attainable learning curve, session duration, start/finish/replay, supported input and modes. Specify win/loss or completion, deterministic rule state and edge cases, age suitability, EN/MS copy and original/licensed assets. Identify the smallest renderer; estimate the incremental initial compressed transfer (hard CI gate 5 MiB per mode) and test strategy. No sign-in requirement, external network requests, stranger matchmaking, open chat, child profiling or commercial features.
+Use the [playtest guide](playtesting.md) to plan a single complete round before expanding the game. For device-only play select either TypeScript for direct browser iteration or Rust/WASM for portable rules. Keep one runtime across device modes. Games with party use Rust/WASM for any device modes and Rust on the server. All local results remain practice-only.
+
+Use [design-game](../../.agents/skills/design-game/SKILL.md): one clear player goal, meaningful decisions, readable feedback, attainable learning curve, session duration, start/finish/replay, supported input and modes. Specify win/loss or completion, deterministic rule state and edge cases, age suitability, EN/MS copy and original/licensed assets. Identify the smallest renderer; estimate the incremental initial compressed transfer (5 MiB per mode plus up to 15 MiB deferred) and test strategy. No sign-in requirement, external network requests, stranger matchmaking, open chat, child profiling or commercial features.
 
 ## 4. Set up and build
 
@@ -57,28 +59,30 @@ npm run games:create -- "$SLUG" "$SOURCE" --dry-run
 npm run games:create -- "$SLUG" "$SOURCE"
 ```
 
-Replace the example slug and source path with your actual values. The code blocks use Bash. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id; browser-capable modes include unique snake_case wasmExports matching real exported functions.
+Replace the example slug and source path with your actual values. The code blocks use Bash. The factory refuses an existing slug. For an existing game edit only owned files. Use the actual reference manifest and `tools/create-game.test.mjs` for the spec. The temporary spec includes manifest metadata except generated id; only rust-wasm cartridges include unique snake_case wasmExports matching real exported functions.
 
 | Declared capability | Required game files (in addition to game.json and thumbnail.svg) |
 |---|---|
-| Any browser mode | rules.rs, wasm.rs, wasm.ts, wasm.test.mjs |
+| typescript | rules.ts, rules.test.mjs |
+| rust-wasm | rules.rs, wasm.rs, wasm.ts (generated), wasm.test.mjs |
 | Solo | Game.tsx, browser.test.mjs |
-| Local duel or turns | Local.tsx, local.test.mjs |
+| Local duel, turns or split | Local.tsx, local.test.mjs |
 | Party | party.rs, Party.tsx, party.test.mjs |
 
-The factory generates game.json and, for browser-capable games, wasm.ts. Each mode declares its own complete capability object (player range, runtime, renderer, inputs, topology, display, timing, relationship, authority, result eligibility). Party-only has no browser files; local-only needs no solo files. See the actual manifests and [cartridge contract](cartridge.md). The factory does not generate gameplay. Do not copy fixture IDs or test-only sources into the release catalog.
+The factory generates game.json and, for rust-wasm games, wasm.ts. Each mode declares its own complete capability object (player range, runtime, renderer, inputs, topology, display, timing, relationship, authority, result eligibility). Party-only has no browser files; local-only needs no solo files. See the actual manifests and [cartridge contract](cartridge.md). The factory does not generate gameplay. Do not copy fixture IDs or test-only sources into the release catalog.
 
-Public browser imports are your own files, approved existing external libraries and the explicit paths in `tools/check-cartridge-boundaries.mjs`: shared game contracts, loadWasm, held-input, room cartridge props. No sibling imports or private platform internals. WASM compiler dependency checking also rejects server/test/sibling sources and environment inputs. Server-only answers stay server-side; never rely on browser secrecy. See [asset skill](../../.agents/skills/create-game-assets/SKILL.md) and [optimization skill](../../.agents/skills/optimize-game/SKILL.md).
+Public browser imports are your own files, approved existing external libraries and the explicit paths in `tools/check-cartridge-boundaries.mjs`: shared game contracts, adaptive-resolution, loadWasm, held-input, room cartridge props. No sibling imports or private platform internals. WASM compiler dependency checking also rejects server/test/sibling sources and environment inputs. Server-only answers stay server-side; never rely on browser secrecy. See [asset skill](../../.agents/skills/create-game-assets/SKILL.md) and [optimization skill](../../.agents/skills/optimize-game/SKILL.md).
 
 ## 6. Verify real gameplay
 
-Follow [test-game](../../.agents/skills/test-game/SKILL.md) and [verification guide](../engineering/verification.md). For solo/dual, run focused native and WASM tests; for party/dual run focused party native tests. Set the actual slug in Bash; the module name follows automatically. Run the focused commands only for applicable modes.
+Follow [test-game](../../.agents/skills/test-game/SKILL.md) and [verification guide](../engineering/verification.md). Run the applicable device rule tests and any party native tests. Set the actual slug in Bash; the module name follows automatically. Run the focused commands only for applicable modes.
 
 ```sh
 SLUG=my-game
 MODULE="${SLUG//-/_}"
-# Solo/dual:
+# rust-wasm only:
 cargo test --locked --test cartridge_rules "game_${MODULE}::"
+# typescript and rust-wasm:
 npm run games:test -- "$SLUG"
 # Party/dual:
 cargo test --locked --lib "features::rooms::rounds::game_${MODULE}::"
@@ -100,7 +104,7 @@ Start the freshly rebuilt local server (and Reverb for party). Install Playwrigh
 npm run games:verify -- "$SLUG"
 ```
 
-That command checks actual passing native tests for each mode, builds/tests applicable WASM and executes all declared browser journeys. It expects a freshly built, running portal; it does not provision services. Rebuild assets/server after source changes so the browser is testing the same revision. Run full relevant checks and submit for full CI. Do not bypass tests when tools are missing; report the missing check. For offline trial support implement an actual `trial.test.mjs`, build with `npm run games:trial -- SLUG` and run `node tools/trial-smoke.mjs SLUG`; never claim offline qualification just because a bundle builds.
+That command checks the selected TypeScript or native rules, builds/tests applicable WASM and executes all declared browser journeys. It expects a freshly built, running portal; it does not provision services. Rebuild assets/server after source changes so the browser is testing the same revision. Run full relevant checks and submit for full CI. Do not bypass tests when tools are missing; report the missing check. For offline trial support implement an actual `trial.test.mjs`, build with `npm run games:trial -- SLUG` and run `node tools/trial-smoke.mjs SLUG`; never claim offline qualification just because a bundle builds.
 
 ## 7. Definition of done
 
@@ -108,4 +112,4 @@ Use [submission checklist](submission.md) and [review-game](../../.agents/skills
 
 ### Handoff prompt for a game agent
 
-> Implement [game concept] as an independent cartridge in AIArmada/games. Start from the latest main in your own branch/worktree. Read AGENTS.md and docs/games/quick-start.md, then the relevant repository skills and reference cartridges. Own games/[slug]/ and any game-specific guide only. Deliver original, polished, bilingual, direct-play gameplay, using canonical runtime/authority contracts and actual native/WASM/browser tests. No registry edits, duplicate infrastructure, new dependency without review, legacy, placeholder features or unverified claims. Follow docs/games/submission.md, open one PR and record exact evidence and blockers there. Do not merge without authorization.
+> Implement [game concept] as an independent cartridge in AIArmada/games. Start from the latest main in your own branch/worktree. Read AGENTS.md and docs/games/quick-start.md, then the relevant repository skills and reference cartridges. Own games/[slug]/ and any game-specific guide only. Deliver original, polished, bilingual, direct-play gameplay, using canonical runtime/authority contracts and runtime-specific rules tests and real browser journeys. No registry edits, duplicate infrastructure, new dependency without review, legacy, placeholder features or unverified claims. Follow docs/games/submission.md, open one PR and record exact evidence and blockers there. Do not merge without authorization.

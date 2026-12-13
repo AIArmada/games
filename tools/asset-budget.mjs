@@ -5,8 +5,15 @@ import { gzipSync } from 'node:zlib';
 import { cartridges } from './cartridges.mjs';
 
 const MAX_INITIAL_GZIP_BYTES = 5 * 1024 * 1024;
+const MAX_DEFERRED_GZIP_BYTES = 15 * 1024 * 1024;
 
-export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BYTES) {
+export function measureAssets(
+    manifest,
+    games,
+    read,
+    limit = MAX_INITIAL_GZIP_BYTES,
+    deferredLimit = MAX_DEFERRED_GZIP_BYTES,
+) {
     function entry(source) {
         const key = Object.hasOwn(manifest, source)
             ? source
@@ -15,7 +22,7 @@ export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BY
         return key;
     }
 
-    function closure(keys) {
+    function closure(keys, deferredOutside) {
         const visited = new Set();
         const files = new Set();
         function visit(key) {
@@ -27,6 +34,9 @@ export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BY
                 files.add(file);
             }
             for (const dependency of item.imports ?? []) visit(dependency);
+            if (deferredOutside && !deferredOutside.has(item.file)) {
+                for (const dependency of item.dynamicImports ?? []) visit(dependency);
+            }
         }
         for (const key of keys) visit(key);
         return files;
@@ -58,12 +68,8 @@ export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BY
             const key = entry(source);
             if (shell.has(manifest[key].file)) throw new Error('Catalog eagerly loads cartridge: ' + source);
             const keys = [key];
-            if (mode !== 'party') {
-                const wasm = 'games/' + game.id + '/rules.wasm';
-                const wasmKey = Object.keys(manifest).find(
-                    (candidate) => candidate === wasm || manifest[candidate].src === wasm,
-                );
-                if (wasmKey) keys.push(wasmKey);
+            if (game.modes[mode].runtime === 'rust-wasm') {
+                keys.push(entry('games/' + game.id + '/rules.wasm'));
             }
             const assets = closure(keys);
             const incremental = new Set([...assets].filter((file) => !shell.has(file)));
@@ -71,10 +77,17 @@ export function measureAssets(manifest, games, read, limit = MAX_INITIAL_GZIP_BY
             if (size.gzipBytes > limit) {
                 throw new Error('Initial cartridge gzip budget exceeded: ' + source + ' (' + size.gzipBytes + ')');
             }
-            modes.push({ id: game.id, mode, initial: totals(assets), incremental: size });
+            const deferredFiles = new Set(
+                [...closure(keys, shell)].filter((file) => !assets.has(file) && !shell.has(file)),
+            );
+            const deferred = totals(deferredFiles);
+            if (deferred.gzipBytes > deferredLimit) {
+                throw new Error('Deferred cartridge gzip budget exceeded: ' + source + ' (' + deferred.gzipBytes + ')');
+            }
+            modes.push({ id: game.id, mode, initial: totals(assets), incremental: size, deferred });
         }
     }
-    return { limitGzipBytes: limit, shell: totals(shell), modes };
+    return { limitGzipBytes: limit, deferredLimitGzipBytes: deferredLimit, shell: totals(shell), modes };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

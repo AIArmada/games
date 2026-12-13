@@ -121,7 +121,7 @@ export function createPackage(root, binary, destination, metadata) {
     }
     assert.ok(lstatSync(binary).isFile() && !lstatSync(binary).isSymbolicLink(), 'Expected a native executable file');
     const manifest = JSON.parse(readFileSync(checkedFile(root, 'public/build/manifest.json'), 'utf8'));
-    assert.ok(!Object.keys(manifest).some((key) => key.startsWith('games/verification-party-fixture/')));
+    verifyFixtureIsolation([], manifest);
     const sources = runtimeFiles(root);
     const expected = [...sources, binaryName].sort(comparePaths);
     mkdirSync(destination, { recursive: true });

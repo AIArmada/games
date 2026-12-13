@@ -204,16 +204,12 @@ export default function Game({ locale }: GameProps) {
 
         function tick(now: number) {
             if (!current) return;
+            const frameMs = now - previous;
             const active = input.active();
             const steer = Number(active.has('right')) - Number(active.has('left'));
-            current.rules.advance(
-                steer,
-                Number(active.has('brake')),
-                Number(active.has('boost')),
-                (now - previous) / 1000,
-            );
+            current.rules.advance(steer, Number(active.has('brake')), Number(active.has('boost')), frameMs / 1000);
             previous = now;
-            current.scene.draw(now);
+            current.scene.draw(now, frameMs);
             const done = Boolean(current.rules.finished());
             if (done || now - lastStats >= 100) {
                 lastStats = now;

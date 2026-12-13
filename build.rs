@@ -49,7 +49,7 @@ fn main() {
             .unwrap_or_else(|error| panic!("invalid game manifest {id}: {error}"));
         game.verify_files(&path)
             .unwrap_or_else(|error| panic!("invalid game files {id}: {error}"));
-        if game.supports_browser() {
+        if game.uses_wasm() {
             let module = format!("game_{}", id.replace('-', "_"));
             let rules = path.join("rules.rs").canonicalize().expect("native rule source");
             writeln!(native, "#[path = {:?}] mod {module};", rules.to_str().unwrap()).unwrap();

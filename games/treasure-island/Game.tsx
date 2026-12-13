@@ -138,12 +138,13 @@ export default function Game({ locale }: GameProps) {
         let frame = 0;
         function tick(now: number) {
             if (!current) return;
+            const frameMs = now - previous;
             const directions = input.active();
             const x = Number(directions.has('right')) - Number(directions.has('left'));
             const z = Number(directions.has('down')) - Number(directions.has('up'));
-            current.rules.advance(x, z, (now - previous) / 1000);
+            current.rules.advance(x, z, frameMs / 1000);
             previous = now;
-            current.scene.draw(now);
+            current.scene.draw(now, frameMs);
             const count = current.rules.count();
             const seconds = current.rules.secondsLeft();
             setStats((old) => (old.count === count && old.seconds === seconds ? old : { ...old, count, seconds }));

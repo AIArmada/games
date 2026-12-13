@@ -1,9 +1,9 @@
 import * as THREE from 'three';
+import { adaptiveResolution } from '../../resources/js/features/games/adaptive-resolution';
 import type { Rules } from './wasm';
 
 export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#83d9dc');
     const camera = new THREE.OrthographicCamera(-12, 12, 10, -10, 0.1, 100);
@@ -104,8 +104,12 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     let previousZ = rules.z();
     let disposed = false;
 
-    function draw(now: number) {
+    const resolution = adaptiveResolution();
+
+    function draw(now: number, frameMs = 0) {
         if (disposed) return;
+        const ratio = resolution(frameMs, window.devicePixelRatio);
+        if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
         const x = rules.x();
         const z = rules.z();
         if (Math.hypot(x - previousX, z - previousZ) > 0.001) {

@@ -11,6 +11,7 @@ await test('discovers cartridge-owned units without rerunning specialized journe
         mkdirSync(join(root, 'nested'));
         for (const name of [
             'wasm.test.mjs',
+            'rules.test.mjs',
             'party.test.mjs',
             'offline.test.mjs',
             'motion.test.mjs',
@@ -19,7 +20,11 @@ await test('discovers cartridge-owned units without rerunning specialized journe
         ]) {
             writeFileSync(join(root, name), '');
         }
-        assert.deepEqual(unitTests(root), [join(root, 'motion.test.mjs'), join(root, 'nested/extra.test.mjs')]);
+        assert.deepEqual(unitTests(root), [
+            join(root, 'motion.test.mjs'),
+            join(root, 'nested/extra.test.mjs'),
+            join(root, 'rules.test.mjs'),
+        ]);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

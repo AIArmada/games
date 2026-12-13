@@ -2,12 +2,12 @@
 
 ## Current topology
 
-Laravel Rust 0.3 (edition 2024, Rust >=1.99, exact dependencies in Cargo.lock), PostgreSQL 19, Redis 8, Laravel cache, React/Inertia/TypeScript/Tailwind/Vite Plus existing portal adapter. Browser games currently compile standalone Rust rules to wasm32-unknown-unknown using rustc. The browser shell lazy-loads game entrypoints. React is not the mandated engine. Rust is the default shared logic and backend, not an artificial prohibition on JS or other tools. Bevy is the first substantial 3D candidate; compare Three.js and others by evidence.
+Laravel Rust 0.3 (edition 2024, Rust >=1.99, exact dependencies in Cargo.lock), PostgreSQL 19, Redis 8, Laravel cache, React/Inertia/TypeScript/Tailwind/Vite Plus existing portal adapter. Device-only games can use TypeScript rules or compile Rust rules to wasm32-unknown-unknown. Device modes alongside party use Rust/WASM. The browser shell lazy-loads game entrypoints. React is not the mandated engine. Rust is the default shared logic and backend, not an artificial prohibition on JS or other tools. Bevy is the first substantial 3D candidate; compare Three.js and others by evidence.
 
 ```text
 Browser portal / play page / party page
     -> Inertia pages + lazy cartridge
-    -> local WASM rules (solo)
+    -> local TypeScript or WASM rules (solo and local)
     -> HTTP room commands and snapshots (party)
     -> Reverb private admission invalidations and authorized SSE frames (party)
 Laravel Rust

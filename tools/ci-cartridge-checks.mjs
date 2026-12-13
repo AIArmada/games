@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
-import { hasBrowser } from './mode-contract.mjs';
+import { usesWasm } from './mode-contract.mjs';
 
 const journeys = new Set([
     'wasm.test.mjs',
@@ -52,7 +52,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const selected = selectedCartridges(JSON.parse(process.env.CI_GAMES ?? 'null'), cartridges());
     for (const { directory, manifest } of selected) {
         if (kind === 'wasm') {
-            assert.ok(hasBrowser(manifest), 'WASM selection contains a server-only game');
+            assert.ok(usesWasm(manifest), 'WASM selection contains a non-WASM game');
             run(['tools/test-games.mjs', manifest.id]);
         } else if (kind === 'units') {
             const tests = unitTests(directory);

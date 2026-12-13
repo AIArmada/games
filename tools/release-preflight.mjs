@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
-import { hasBrowser } from './mode-contract.mjs';
+import { hasBrowser, usesWasm } from './mode-contract.mjs';
 
 export function releaseOrigin(raw, local = false) {
     const url = new URL(raw);
@@ -127,9 +127,13 @@ export function verifyAsset(file, contentType, expected, received) {
 }
 
 export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
-    for (const game of games.filter(hasBrowser)) {
+    for (const game of games) {
         const source = 'games/' + game.id + '/rules.wasm';
         const entries = Object.entries(manifest).filter(([key, entry]) => key === source || entry.src === source);
+        if (!usesWasm(game)) {
+            assert.equal(entries.length, 0, 'Unexpected emitted WASM entry: ' + source);
+            continue;
+        }
         assert.equal(entries.length, 1, 'Expected one emitted WASM entry: ' + source);
         const file = entries[0][1].file;
         assert.match(file, /^assets\/[A-Za-z0-9_./-]+\.wasm$/);
@@ -139,19 +143,20 @@ export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
 }
 
 export function verifyFixtureIsolation(games, manifest, integration = false) {
-    const fixture = 'verification-party-fixture';
-    const game = games.find((entry) => entry.id === fixture);
-    const entries = Object.keys(manifest).filter((key) => key.startsWith('games/' + fixture + '/'));
-    if (integration) {
-        assert.deepEqual(
-            Object.keys(game?.modes ?? {}),
-            ['party'],
-            'Integration build must contain the party-only fixture',
-        );
-        assert.ok(entries.includes('games/' + fixture + '/Party.tsx'));
-    } else {
-        assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
-        assert.equal(entries.length, 0, 'Temporary verification game assets cannot enter a release');
+    for (const [id, mode, file] of [
+        ['verification-party-fixture', 'party', 'Party.tsx'],
+        ['verification-typescript-fixture', 'solo', 'Game.tsx'],
+    ]) {
+        const game = games.find((entry) => entry.id === id);
+        const prefix = 'games/' + id + '/';
+        const entries = Object.keys(manifest).filter((key) => key.startsWith(prefix));
+        if (integration) {
+            assert.deepEqual(Object.keys(game?.modes ?? {}), [mode], 'Missing integration fixture: ' + id);
+            assert.ok(entries.includes(prefix + file));
+        } else {
+            assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
+            assert.equal(entries.length, 0, 'Temporary verification game assets cannot enter a release');
+        }
     }
 }
 
@@ -164,10 +169,6 @@ export function releaseAssetFiles(manifest) {
             files.add(file);
         }
     }
-    assert.ok(
-        [...files].some((file) => file.endsWith('.wasm')),
-        'No emitted WASM assets',
-    );
     return files;
 }
 

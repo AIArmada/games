@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const shared = new Set([
+    'resources/js/features/games/adaptive-resolution',
     'resources/js/features/games/contracts',
     'resources/js/features/games/loadWasm',
     'resources/js/features/games/held-input',
