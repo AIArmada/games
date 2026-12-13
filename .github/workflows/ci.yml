@@ -722,7 +722,7 @@ jobs:
                           node --test tools/release-preflight.test.mjs
                           node tools/release-preflight.mjs "$APP_URL" --local --integration-fixture
                           node tools/runtime-realtime-smoke.mjs
-                          node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/continuous-input.test.mjs tools/room-frames.test.mjs tools/cartridge-prefetch.test.mjs
+                          node --test tools/paced-inputs.test.mjs tools/snapshot-refresh.test.mjs tools/realtime-socket.test.mjs tools/cartridge-prefetch.test.mjs
                           node tools/room-shared-smoke.mjs contracts
                           ;;
                       network)
