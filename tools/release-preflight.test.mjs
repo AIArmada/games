@@ -155,10 +155,15 @@ await test('release WASM assets must equal the actual compiled rules for every r
 await test('runtime Reverb endpoint agrees with the exact CSP source and contains no secret', () => {
     const endpoint = { key: 'public-key', host: 'playroom.local', port: 8443, scheme: 'https' };
     const origin = 'https://games.example';
-    const headers = new Headers({ 'content-security-policy': "connect-src 'self' wss://games.example:443 wss://playroom.local:8443" });
+    const headers = new Headers({
+        'content-security-policy': "connect-src 'self' wss://games.example:443 wss://playroom.local:8443",
+    });
     assert.doesNotThrow(() => verifyRealtimeEndpoint(headers, endpoint, origin));
     assert.throws(() => verifyRealtimeEndpoint(headers, null, origin));
-    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, host: 'other.local' }, origin), /differs from CSP/);
+    assert.throws(
+        () => verifyRealtimeEndpoint(headers, { ...endpoint, host: 'other.local' }, origin),
+        /differs from CSP/,
+    );
     assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, scheme: 'http' }, origin), /differs from CSP/);
     assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, secret: 'private' }, origin));
     assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, key: '' }, origin));

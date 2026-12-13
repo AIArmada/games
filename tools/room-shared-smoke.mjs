@@ -98,7 +98,11 @@ async function until(state, predicate, description, timeoutMs = 5000) {
 async function connectRound(base, code, round, auth, role, lastSeq) {
     const state = roundSocket(base, code, round, auth, role);
     try {
-        await until(state, () => state.opened && state.messages.some((message) => message.t === 'welcome'), 'Round welcome');
+        await until(
+            state,
+            () => state.opened && state.messages.some((message) => message.t === 'welcome'),
+            'Round welcome',
+        );
         assert.equal(state.ws.protocol, auth.channel);
         if (lastSeq !== undefined) {
             const before = state.frames.length;
@@ -124,7 +128,8 @@ async function expectDenied(base, code, round, auth, role, origin = base) {
     const state = roundSocket(base, code, round, auth, role, origin);
     try {
         const deadline = performance.now() + 5000;
-        while (!state.failure && state.closed === null && !state.opened && performance.now() < deadline) await delay(10);
+        while (!state.failure && state.closed === null && !state.opened && performance.now() < deadline)
+            await delay(10);
         assert.equal(state.opened, false, 'Unauthorized or duplicate upgrade must not succeed');
         assert.ok(state.failure || state.closed !== null, 'Denied upgrade must settle');
     } finally {
@@ -291,19 +296,23 @@ async function roomContracts() {
         const began = performance.now();
         try {
             await delay(Math.max(0, round.starts_at - Date.now()) + 100);
-            await Promise.all(players.map(async (state) => {
-                for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
-                    const sent = performance.now();
-                    await sendInput(state, sequence, 0);
-                    latencies.push(performance.now() - sent);
-                    assert.equal((await acceptedScore(state, sequence)).score, sequence);
-                    if (sequence < tapsPerPlayer) await delay(75);
-                }
-            }));
+            await Promise.all(
+                players.map(async (state) => {
+                    for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
+                        const sent = performance.now();
+                        await sendInput(state, sequence, 0);
+                        latencies.push(performance.now() - sent);
+                        assert.equal((await acceptedScore(state, sequence)).score, sequence);
+                        if (sequence < tapsPerPlayer) await delay(75);
+                    }
+                }),
+            );
             await sendInput(players[0], tapsPerPlayer, 0, false);
             const finals = await Promise.all(players.map((state) => terminalFrame(state, round)));
             const scored = await request(peer, path, 'GET', auth);
-            assert.ok(scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer));
+            assert.ok(
+                scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer),
+            );
             for (const final of finals) assert.deepEqual(final.round.scores, scored.round.scores);
         } finally {
             await Promise.allSettled(players.map(closeRound));
@@ -353,25 +362,28 @@ async function roomContracts() {
             const hz = 20;
             const ticks = 60;
             const start = performance.now() + Math.max(0, rapid.round.starts_at - Date.now()) + 150;
-            const reports = await Promise.all(rapidPlayers.map((state) =>
-                paceInputs({
-                    start,
-                    hz,
-                    ticks,
-                    send: async (sequence) => {
-                        await sendInput(state, sequence, 0);
-                        const own = await acceptedScore(state, sequence);
-                        return { status: 200, score: { sequence: own.sequence, score: own.score } };
-                    },
-                }),
-            ));
+            const reports = await Promise.all(
+                rapidPlayers.map((state) =>
+                    paceInputs({
+                        start,
+                        hz,
+                        ticks,
+                        send: async (sequence) => {
+                            await sendInput(state, sequence, 0);
+                            const own = await acceptedScore(state, sequence);
+                            return { status: 200, score: { sequence: own.sequence, score: own.score } };
+                        },
+                    }),
+                ),
+            );
             for (const report of reports) {
                 assert.equal(report.attempted + report.skipped, ticks);
                 assert.ok(report.latest, 'Each player must commit at least one input');
             }
             const samples = reports.flatMap((report) => report.samples);
             const rapidMetrics = {
-                workload: 'Eight WebSocket players, 20 Hz offered commands, acknowledgement-paced baseline, two app processes',
+                workload:
+                    'Eight WebSocket players, 20 Hz offered commands, acknowledgement-paced baseline, two app processes',
                 players: guests.length,
                 targetHzPerPlayer: hz,
                 scheduledTicks: guests.length * ticks,
@@ -389,7 +401,9 @@ async function roomContracts() {
             await request(peer, path + '/admission', 'DELETE', guests[0].auth);
             await expectRevoked(revoked);
             await expectDenied(peer, host.code, rapid.round, guests[0].auth, 'player');
-            console.log('Authorized round socket: duplicate denied across processes, revoked socket closed 4403, new socket denied');
+            console.log(
+                'Authorized round socket: duplicate denied across processes, revoked socket closed 4403, new socket denied',
+            );
         } finally {
             await Promise.allSettled(rapidPlayers.map(closeRound));
         }
@@ -477,7 +491,7 @@ async function multiRoomPlaylists() {
         const gameplayAt = performance.now();
         for (let roundIndex = 0; roundIndex < rounds; roundIndex++) {
             await Promise.all(
-                rooms.map(async (room, roomIndex) => {
+                rooms.map(async (room) => {
                     const snapshot = room.snapshot;
                     assert.equal(snapshot.playlist.current, roundIndex + 1);
                     assert.equal(snapshot.playlist.completed, roundIndex);
@@ -487,19 +501,23 @@ async function multiRoomPlaylists() {
                     let scored;
                     try {
                         await delay(Math.max(0, snapshot.round.starts_at - Date.now()) + 100);
-                        await Promise.all(states.map(async (state) => {
-                            for (let sequence = 1; sequence <= taps; sequence++) {
-                                const sent = performance.now();
-                                await sendInput(state, sequence, 0);
-                                latencies.push(performance.now() - sent);
-                                assert.equal((await acceptedScore(state, sequence)).score, sequence);
-                                if (sequence < taps) await delay(75);
-                            }
-                        }));
+                        await Promise.all(
+                            states.map(async (state) => {
+                                for (let sequence = 1; sequence <= taps; sequence++) {
+                                    const sent = performance.now();
+                                    await sendInput(state, sequence, 0);
+                                    latencies.push(performance.now() - sent);
+                                    assert.equal((await acceptedScore(state, sequence)).score, sequence);
+                                    if (sequence < taps) await delay(75);
+                                }
+                            }),
+                        );
                         await sendInput(states[0], taps, 0, false);
                         const finals = await Promise.all(states.map((state) => terminalFrame(state, snapshot.round)));
                         scored = await request(peer, room.path, 'GET', room.host.auth);
-                        assert.ok(scored.round.scores.every((score) => score.score === taps && score.sequence === taps));
+                        assert.ok(
+                            scored.round.scores.every((score) => score.score === taps && score.sequence === taps),
+                        );
                         for (const final of finals) assert.deepEqual(final.round.scores, scored.round.scores);
                     } finally {
                         await Promise.allSettled(states.map(closeRound));
@@ -571,7 +589,10 @@ function frameMetrics(states, round, role, base, began) {
     const active = frames.filter(({ snapshot }) => snapshot.server_now_ms >= round.starts_at);
     const ticks = active.map(({ snapshot }) => snapshot.round.data.tick);
     assert.ok(ticks.every((tick) => Number.isSafeInteger(tick) && tick >= 0 && tick <= round.data.ticks));
-    assert.ok(ticks.every((tick, index) => index === 0 || tick >= ticks[index - 1]), 'Active ticks must not regress');
+    assert.ok(
+        ticks.every((tick, index) => index === 0 || tick >= ticks[index - 1]),
+        'Active ticks must not regress',
+    );
     const distinctActiveTicks = new Set(ticks).size;
     assert.ok(distinctActiveTicks >= 100, 'Live frame delivery must exceed the former 4 Hz cadence');
     return {
@@ -616,10 +637,19 @@ async function offeredProfile(observer, round, start, reconnect) {
         if (reconnect && tick === 60) {
             await Promise.all(pending.splice(0));
             if (failure) throw failure;
-            const lastSeq = observer.current.snapshot.round.scores.find((score) => score.id === observer.guest.room.own_id).sequence;
+            const lastSeq = observer.current.snapshot.round.scores.find(
+                (score) => score.id === observer.guest.room.own_id,
+            ).sequence;
             await closeRound(observer.current);
             await delay(50);
-            observer.current = await connectRound(observer.base === primary ? peer : primary, observer.code, round, observer.guest.auth, 'player', lastSeq);
+            observer.current = await connectRound(
+                observer.base === primary ? peer : primary,
+                observer.code,
+                round,
+                observer.guest.auth,
+                'player',
+                lastSeq,
+            );
             observer.states.push(observer.current);
             seq = Math.max(seq, lastSeq);
         }
@@ -633,13 +663,17 @@ async function offeredProfile(observer, round, start, reconnect) {
         const value = (round.data.offset + Math.floor((tick * 50 + 150) / 1000)) % 3;
         const sequence = ++seq;
         const sent = performance.now();
-        pending.push((async () => {
-            const oneWay = observer.rtt / 2;
-            if (oneWay) await delay(oneWay);
-            await sendInput(state, sequence, value);
-            if (oneWay) await delay(oneWay);
-            samples.push({ sequence, latency: performance.now() - sent });
-        })().catch((error) => { failure ??= error; }));
+        pending.push(
+            (async () => {
+                const oneWay = observer.rtt / 2;
+                if (oneWay) await delay(oneWay);
+                await sendInput(state, sequence, value);
+                if (oneWay) await delay(oneWay);
+                samples.push({ sequence, latency: performance.now() - sent });
+            })().catch((error) => {
+                failure ??= error;
+            }),
+        );
     }
     await Promise.all(pending);
     if (failure) throw failure;
@@ -698,23 +732,35 @@ async function continuousNetworkQualification(displayCount = 0) {
         const hostState = observers[0].current;
         const pingAt = Date.now();
         hostState.ws.send(JSON.stringify({ t: 'ping', at: pingAt }));
-        const pong = await until(hostState, () => hostState.messages.find((message) => message.t === 'pong' && message.at === pingAt), 'Clock synchronization');
+        const pong = await until(
+            hostState,
+            () => hostState.messages.find((message) => message.t === 'pong' && message.at === pingAt),
+            'Clock synchronization',
+        );
         assert.ok(Number.isSafeInteger(pong.server_now_ms));
         const players = observers.filter((observer) => observer.role === 'player');
         const start = performance.now() + Math.max(0, round.starts_at - Date.now()) + 150;
         await delay(Math.max(0, start - performance.now()));
-        const denial = observers.filter((observer) => observer.role !== 'player').map((observer) => denyRoleInput(observer.current));
+        const denial = observers
+            .filter((observer) => observer.role !== 'player')
+            .map((observer) => denyRoleInput(observer.current));
         await Promise.all(denial);
         for (const observer of observers.filter((entry) => entry.role !== 'player')) {
             if (observer.current.closed !== null) {
-                observer.current = await connectRound(observer.base, host.code, round, observer.guest.auth, observer.role);
+                observer.current = await connectRound(
+                    observer.base,
+                    host.code,
+                    round,
+                    observer.guest.auth,
+                    observer.role,
+                );
                 observer.states.push(observer.current);
             }
         }
         const gameplayStart = performance.now() + 100;
-        const measurements = await Promise.all(players.map((player, index) =>
-            offeredProfile(player, round, gameplayStart, !fullRoom && index === 1),
-        ));
+        const measurements = await Promise.all(
+            players.map((player, index) => offeredProfile(player, round, gameplayStart, !fullRoom && index === 1)),
+        );
 
         let revoked = null;
         if (!fullRoom) {
@@ -750,7 +796,10 @@ async function continuousNetworkQualification(displayCount = 0) {
             assert.ok(score);
             assert.equal(score.sequence, measurements[index].lastSentSequence);
             assert.ok(score.score >= measurements[index].lastObservedScore && score.score <= final.round.data.ticks);
-            assert.ok(score.score - measurements[index].lastObservedScore <= round.data.lease_ticks, 'Expired steering lease cannot keep scoring');
+            assert.ok(
+                score.score - measurements[index].lastObservedScore <= round.data.lease_ticks,
+                'Expired steering lease cannot keep scoring',
+            );
             if (player !== revoked) {
                 const personal = await request(primary, path, 'GET', player.guest.auth);
                 assert.deepEqual(personal.round.scores, final.round.scores);
@@ -762,7 +811,8 @@ async function continuousNetworkQualification(displayCount = 0) {
             workload: 'Four simultaneous Pulse Dash players over round WebSockets, two app processes',
             displays: displayCount,
             offeredHz: 20,
-            syntheticDelay: 'Application-level delay on send and acknowledgement observation, half the listed RTT each way',
+            syntheticDelay:
+                'Application-level delay on send and acknowledgement observation, half the listed RTT each way',
             leaseMs: round.data.lease_ticks * round.data.tick_ms,
             finalConvergenceVerified: true,
             revokedGuestCloseCode: revoked?.current.closed ?? null,

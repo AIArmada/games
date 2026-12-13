@@ -22,6 +22,7 @@ const STALL_CLOSE: Duration = Duration::from_secs(10);
 const END_GRACE_MS: i64 = 5_000;
 const MAX_MESSAGE_BYTES: usize = 256;
 const MAX_MESSAGES_PER_SECOND: u32 = 60;
+const MAX_RESERVATION_TTL_MS: i64 = 7_200_000;
 
 #[derive(Clone, Section)]
 struct StreamLimits {
@@ -40,11 +41,17 @@ fn max_streams() -> laravel::Result<u32> {
 const RESERVE: &str = r#"
 local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if score and tonumber(score) >= now then return 0 end
+if score then redis.call('ZREM', KEYS[1], ARGV[1]) end
+local expired = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now, 'LIMIT', 0, tonumber(ARGV[2]))
+for _, member in ipairs(expired) do redis.call('HDEL', KEYS[2], member) end
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
-if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return 0 end
 redis.call('ZADD', KEYS[1], now + tonumber(ARGV[3]), ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[3])
+redis.call('HSET', KEYS[2], ARGV[1], ARGV[4])
+redis.call('PEXPIRE', KEYS[1], ARGV[5])
+redis.call('PEXPIRE', KEYS[2], ARGV[5])
 return 1
 "#;
 const RENEW: &str = r#"
@@ -52,8 +59,16 @@ local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
 local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
 if not score or tonumber(score) < now then return 0 end
-redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
+if redis.call('HGET', KEYS[2], ARGV[1]) ~= ARGV[2] then return 0 end
+redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[3]), ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+redis.call('PEXPIRE', KEYS[2], ARGV[3])
+return 1
+"#;
+const RELEASE: &str = r#"
+if redis.call('HGET', KEYS[2], ARGV[1]) ~= ARGV[2] then return 0 end
+redis.call('ZREM', KEYS[1], ARGV[1])
+redis.call('HDEL', KEYS[2], ARGV[1])
 return 1
 "#;
 
@@ -61,49 +76,61 @@ fn reservation_key() -> String {
     format!("{}:party:frame-reservations", storage::namespace())
 }
 
+fn reservation_tokens() -> String {
+    format!("{}:party:frame-reservation-tokens", storage::namespace())
+}
+
 #[derive(Clone)]
 struct Reservation {
     member: String,
+    token: String,
 }
 
 impl Reservation {
     async fn acquire(channel: &str, round: &str) -> laravel::Result<Self> {
         let member = format!("{channel}:{round}");
+        let token = laravel::str::random(48);
         let accepted: i64 = redis::default_connection()?
             .eval(RESERVE)
             .key(reservation_key())
+            .key(reservation_tokens())
             .arg(&member)
             .arg(max_streams()?)
             .arg(RESERVATION_MS)
+            .arg(&token)
+            .arg(MAX_RESERVATION_TTL_MS)
             .await?;
         if accepted != 1 {
             return Err(laravel::abort(429));
         }
-        Ok(Self { member })
+        Ok(Self { member, token })
     }
 
     async fn renew(&self) -> laravel::Result<bool> {
         let renewed: i64 = redis::default_connection()?
             .eval(RENEW)
             .key(reservation_key())
+            .key(reservation_tokens())
             .arg(&self.member)
+            .arg(&self.token)
             .arg(RESERVATION_MS)
             .await?;
         Ok(renewed == 1)
     }
 
-    async fn release(mut self) {
+    async fn release(self) {
         let _ = self.release_inner().await;
-        self.member.clear();
     }
 
-    async fn release_inner(&self) -> laravel::Result<()> {
-        let _: i64 = redis::default_connection()?
-            .command("ZREM")
-            .arg(reservation_key())
+    async fn release_inner(&self) -> laravel::Result<bool> {
+        let released: i64 = redis::default_connection()?
+            .eval(RELEASE)
+            .key(reservation_key())
+            .key(reservation_tokens())
             .arg(&self.member)
+            .arg(&self.token)
             .await?;
-        Ok(())
+        Ok(released == 1)
     }
 }
 
@@ -201,9 +228,29 @@ pub async fn open(
     let ends_at = round.ends_at;
 
     let reservation = Reservation::acquire(&state.channel, &id).await?;
-    let Some(hub) = actor::ensure(&code, &id).await? else {
-        return Err(laravel::abort(404));
+    let subscription = match actor::ensure(&code, &id).await {
+        Ok(Some(subscription)) => subscription,
+        Ok(None) => {
+            reservation.release().await;
+            return Err(laravel::abort(404));
+        }
+        Err(error) => {
+            reservation.release().await;
+            return Err(error);
+        }
     };
+    let mut welcome = state;
+    let latest_room = subscription.latest.borrow().as_ref().map(std::sync::Arc::clone);
+    if let Some(room) = latest_room
+        && room.revision() > welcome.revision
+        && let Some(current) = credential.role(&room, at)
+    {
+        welcome = room.snapshot(current, at);
+        if !current_round(&welcome, &id) {
+            reservation.release().await;
+            return Err(laravel::abort(404));
+        }
+    }
 
     let context = Context::current();
     let failed = reservation.clone();
@@ -225,7 +272,17 @@ pub async fn open(
             }
         })
         .on_upgrade(move |socket| async move {
-            let run = run(code, id, room, credential, state, ends_at, socket, reservation, hub);
+            let run = run(
+                code,
+                id,
+                room,
+                credential,
+                welcome,
+                ends_at,
+                socket,
+                reservation,
+                subscription,
+            );
             match context {
                 Some(context) => context.scope(run).await,
                 None => run.await,
@@ -484,10 +541,6 @@ async fn ack(socket: &mut WebSocket, sequence: u32, accepted: bool, retry_after_
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use laravel::str;
-
     use super::*;
 
     fn tiny_streams() -> laravel::Application {
@@ -515,8 +568,8 @@ mod tests {
     }
 
     #[laravel::test(app = tiny_streams)]
-    async fn expired_and_lost_reservations_do_not_hold_capacity() -> laravel::Result<()> {
-        let reservation = Reservation::acquire("admission-0", "round-0").await?;
+    async fn expired_and_lost_reservations_do_not_hold_capacity_or_steal_a_replacement() -> laravel::Result<()> {
+        let stale = Reservation::acquire("admission-0", "round-0").await?;
         let key = reservation_key();
         let changed: i64 = redis::default_connection()?
             .command("ZADD")
@@ -527,10 +580,16 @@ mod tests {
             .arg("admission-0:round-0")
             .await?;
         assert_eq!(changed, 1);
-        assert!(!reservation.renew().await?);
-        reservation.release().await;
+        let replacement = Reservation::acquire("admission-0", "round-0").await?;
+        assert!(!stale.renew().await?, "an expired owner cannot renew");
+        assert!(
+            !stale.release_inner().await?,
+            "an expired owner cannot release the replacement"
+        );
+        assert!(replacement.renew().await?);
+        assert!(replacement.release_inner().await?);
+        stale.release().await;
         assert!(Reservation::acquire("admission-0", "round-0").await.is_ok());
-        tokio::time::sleep(Duration::from_millis(10)).await;
         let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
         Ok(())
     }

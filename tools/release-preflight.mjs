@@ -59,7 +59,10 @@ export function verifyPageHeaders(headers, origin, local = false) {
         );
     }
     const connections = policy.get('connect-src') ?? [];
-    assert.ok(connections.length >= 2 && connections.length <= 3, 'Expected gameplay and optional distinct Reverb origin');
+    assert.ok(
+        connections.length >= 2 && connections.length <= 3,
+        'Expected gameplay and optional distinct Reverb origin',
+    );
     assert.equal(new Set(connections).size, connections.length, 'Duplicate CSP connection source');
     assert.ok(connections.includes("'self'"));
     assert.ok(connections.includes(gameplaySocketSource(origin)), 'Missing exact same-origin gameplay socket source');
@@ -70,7 +73,7 @@ export function verifyPageHeaders(headers, origin, local = false) {
         assert.ok(!socket.username && !socket.password && socket.pathname === '/' && !socket.search && !socket.hash);
         assert.notEqual(socket.port, '0', 'WebSocket port must be nonzero');
     }
-    return [...connections].sort();
+    return [...connections].sort((a, b) => a.localeCompare(b));
 }
 
 export function verifyRealtimeEndpoint(headers, endpoint, origin) {
@@ -85,7 +88,11 @@ export function verifyRealtimeEndpoint(headers, endpoint, origin) {
         .split(';')
         .map((part) => part.trim().split(/\s+/))
         .find(([name]) => name === 'connect-src');
-    assert.deepEqual(new Set(connect?.slice(1)), new Set(["'self'", gameplaySocketSource(origin), source]), 'Runtime endpoint differs from CSP');
+    assert.deepEqual(
+        new Set(connect?.slice(1)),
+        new Set(["'self'", gameplaySocketSource(origin), source]),
+        'Runtime endpoint differs from CSP',
+    );
 }
 
 export function verifyInertiaHeaders(headers, inertia) {

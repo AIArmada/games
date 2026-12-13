@@ -336,9 +336,9 @@ async fn run_relay(hub: Arc<Hub>, storage: String, code: String, round: String, 
 
 async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) -> laravel::Result<()> {
     let channel = storage::output_channel(code, round)?;
-    let _ = generation;
     let mut messages = redis::default_connection()?.subscribe(channel).await?;
     let mut last_revision = 0u64;
+    let mut epoch: Option<String> = None;
     loop {
         let message = tokio::select! {
             message = messages.next() => message,
@@ -357,10 +357,24 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
         let Ok(message) = message.json::<RelayOut>() else {
             continue;
         };
+        let message_epoch = match &message {
+            RelayOut::Frame { epoch, .. }
+            | RelayOut::Ack { epoch, .. }
+            | RelayOut::End { epoch, .. }
+            | RelayOut::Close { epoch, .. } => epoch.clone(),
+        };
+        if epoch.as_deref().is_some_and(|current| current != message_epoch) {
+            // A replacement owner rebuilt from the last committed checkpoint. Existing sockets
+            // must reconnect and accept a canonical welcome rather than silently keeping a frame
+            // or score projection that the new authority rolled back.
+            last_revision = 0;
+            let _ = hub.signals.send(Signal::Close(CloseReason::LeaseLost));
+        }
+        epoch = Some(message_epoch);
         hub.touch();
         match message {
             RelayOut::Frame { room, .. } => {
-                if room.revision() < last_revision {
+                if room.instance() != generation || room.revision() < last_revision {
                     continue;
                 }
                 last_revision = room.revision();
@@ -381,7 +395,7 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
                 });
             }
             RelayOut::End { room, .. } => {
-                if room.revision() < last_revision {
+                if room.instance() != generation || room.revision() < last_revision {
                     continue;
                 }
                 hub.latest.send_replace(Some(Arc::new(room)));
