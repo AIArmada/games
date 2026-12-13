@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export function checkPerformance({ playableMs, medianFrameMs, p95FrameMs, peakHeapBytes }, renderer) {
+export const MIN_FRAME_INTERVALS = 24;
+
+export function checkPerformance({ playableMs, frames, medianFrameMs, p95FrameMs, peakHeapBytes }, renderer) {
+    assert.ok(Number.isInteger(frames) && frames >= MIN_FRAME_INTERVALS, 'Insufficient browser frame measurements');
     for (const value of [playableMs, medianFrameMs, p95FrameMs, peakHeapBytes])
         assert.ok(Number.isFinite(value) && value > 0, 'Missing browser measurement');
     assert.ok(playableMs <= 30000, 'Time to playable exceeded 30 seconds');
@@ -16,9 +19,13 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     const playableMs = performance.now() - started;
     const [sample] = await Promise.all([
         page.evaluate(
-            (duration) =>
+            ({ duration, minimum }) =>
                 new Promise((resolve, reject) => {
-                    const timeout = setTimeout(() => reject(new Error('Browser frame sampling stalled')), 15000);
+                    let request;
+                    const timeout = setTimeout(() => {
+                        cancelAnimationFrame(request);
+                        reject(new Error('Browser frame sampling stalled'));
+                    }, 15000);
                     const start = performance.now();
                     const intervals = [];
                     let previous;
@@ -27,7 +34,10 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                         if (previous !== undefined && now > previous) intervals.push(now - previous);
                         previous = now;
                         peakHeapBytes = Math.max(peakHeapBytes, performance.memory.usedJSHeapSize);
-                        if (now - start < duration || intervals.length < 3) return requestAnimationFrame(frame);
+                        if (now - start < duration || intervals.length < minimum) {
+                            request = requestAnimationFrame(frame);
+                            return;
+                        }
                         clearTimeout(timeout);
                         intervals.sort((a, b) => a - b);
                         resolve({
@@ -39,9 +49,9 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                             height: innerHeight,
                         });
                     }
-                    requestAnimationFrame(frame);
+                    request = requestAnimationFrame(frame);
                 }),
-            capability.timing === 'realtime' ? 3000 : 400,
+            { duration: capability.timing === 'realtime' ? 3000 : 400, minimum: MIN_FRAME_INTERVALS },
         ),
         verify(),
     ]);
