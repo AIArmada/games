@@ -563,8 +563,6 @@ await test('handshake timeout closes unwelcomed sockets through bounded retry', 
     h.socket.destroy();
 });
 
-<<<<<<< HEAD
-=======
 await test('preterminal end without the completed-round marker fails closed', () => {
     const active = harness();
     active.current.open();
@@ -633,7 +631,6 @@ await test('end with marker but server time before the round deadline is preterm
     h.socket.destroy();
 });
 
->>>>>>> 34dd91c (fix(party): accept genuine terminal projections with a live round view)
 await test('normal close without an authoritative end expires to resync, never a fabricated final', () => {
     const h = harness();
     h.current.open();
