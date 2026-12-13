@@ -365,7 +365,7 @@ function digits(notes: number) {
 
 const SCENE_CSS = `
 @keyframes sg-pop { 0% { transform: scale(.4); opacity: .2; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
-@keyframes sg-ignite { 0%,100% { box-shadow: 0 0 0 2px rgba(251,191,36,.95), 0 0 14px 2px rgba(251,191,36,.55); } 50% { box-shadow: 0 0 0 2px rgba(251,191,36,.65), 0 0 6px 1px rgba(251,191,36,.3); } }
+@keyframes sg-ignite { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes sg-bloom { 0% { transform: scale(.92); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
 @keyframes sg-unitwave { 0% { transform: scale(1); filter: brightness(1); } 40% { transform: scale(1.16) translateY(-4px); filter: brightness(1.9); } 100% { transform: scale(1); filter: brightness(1); } }
 @keyframes sg-banner { 0% { opacity: 0; transform: scale(.55) translateY(14px); } 16% { opacity: 1; transform: scale(1.1); } 28% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02) translateY(-10px); } }
@@ -1521,7 +1521,10 @@ export default function Game({ locale }: GameProps) {
                                                   }
                                                 : {}),
                                             ...(isIgnited && !isSelected
-                                                ? { animation: 'sg-ignite 1.6s ease-in-out infinite' }
+                                                ? {
+                                                      boxShadow:
+                                                          '0 0 0 2px rgba(251,191,36,.8), 0 0 10px 1px rgba(251,191,36,.45)',
+                                                  }
                                                 : {}),
                                             ...(celebrationOrder.has(index)
                                                 ? {
@@ -1567,7 +1570,7 @@ export default function Game({ locale }: GameProps) {
                                         ) : isIgnited ? (
                                             <span
                                                 aria-hidden="true"
-                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(251,191,36,.8)]"
+                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(251,191,36,.8)] [animation:sg-ignite_1.6s_ease-in-out_infinite]"
                                             />
                                         ) : null}
                                         {invalid && (

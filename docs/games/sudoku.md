@@ -37,7 +37,7 @@ The manifest marks results as `practice-only`. Browser scores, times, and saved 
 
 ## Resonance Cascade, techniques, and Harmony
 
-An ignited cell is an empty cell with exactly one legal candidate. `ignitedCells` in `hints.ts` computes this from placed values on each board state. The interface marks ignited cells with a pulsing amber ring, a center dot, and a "ready, one candidate" phrase in the cell label.
+An ignited cell is an empty cell with exactly one legal candidate. `ignitedCells` in `hints.ts` computes this from placed values on each board state. The interface marks ignited cells with a static amber ring, a pulsing center dot, and a "ready, one candidate" phrase in the cell label.
 
 Placing a digit in a cell that was ignited before the move starts or continues a cascade when it lands inside the chain window. In Restore mode the window is 20 seconds. In Dawn Rush the window is 7 seconds. A placement in a non-ignited cell resets the chain count to zero. A conflict also resets the chain count. The counter shows in the HUD from a cascade of 2. The best cascade in the puzzle persists in the checkpoint. The HUD cascade badge shows from ×2 with a draining timer bar set to the active chain window.
 
