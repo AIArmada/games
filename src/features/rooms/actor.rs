@@ -429,6 +429,7 @@ struct Owner {
     room: Room,
     expected_rev: u64,
     rate: HashMap<String, (i64, u32)>,
+    pending_acks: Vec<String>,
 }
 
 impl Owner {
@@ -436,28 +437,51 @@ impl Owner {
         format!("{}:{}", self.code, self.round)
     }
 
-    async fn publish(&self, message: &RelayOut, revision: Option<u64>) -> laravel::Result<storage::Publish> {
+    async fn publish(&self, message: &RelayOut) -> laravel::Result<storage::Publish> {
         let payload = serde_json::to_string(message)?;
-        storage::publish_fenced(
-            &self.code,
-            &self.round,
-            &self.token,
-            self.expected_rev,
-            &payload,
-            revision,
-        )
-        .await
+        storage::publish_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payload).await
     }
 
     async fn publish_frame(&self) -> laravel::Result<storage::Publish> {
-        self.publish(
-            &RelayOut::Frame {
-                epoch: self.token.clone(),
-                room: self.room.clone()?,
-            },
-            Some(self.room.revision()),
-        )
-        .await
+        #[derive(Serialize)]
+        struct Frame<'a> {
+            t: &'static str,
+            epoch: &'a str,
+            room: &'a Room,
+        }
+        let payload = serde_json::to_string(&Frame {
+            t: "frame",
+            epoch: &self.token,
+            room: &self.room,
+        })?;
+        storage::publish_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payload).await
+    }
+
+    /// Queue one acknowledgement for the next batched publication. Flushed after each input
+    /// drain under the same lease/revision fence as a single publish.
+    fn record_ack(&mut self, admission: &str, sequence: u32, accepted: bool, retry_after_ms: Option<u32>) {
+        let message = RelayOut::Ack {
+            epoch: self.token.clone(),
+            admission: admission.to_owned(),
+            sequence,
+            accepted,
+            retry_after_ms,
+        };
+        if let Ok(payload) = serde_json::to_string(&message) {
+            self.pending_acks.push(payload);
+        }
+    }
+
+    async fn flush_acks(&mut self) {
+        if self.pending_acks.is_empty() {
+            return;
+        }
+        let payloads = std::mem::take(&mut self.pending_acks);
+        if let Err(error) =
+            storage::publish_acks_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payloads).await
+        {
+            laravel::report(error);
+        }
     }
 
     async fn publish_close(&self, reason: CloseReason) {
@@ -474,19 +498,6 @@ impl Owner {
         }
     }
 
-    async fn ack(&self, admission: &str, sequence: u32, accepted: bool, retry_after_ms: Option<u32>) {
-        let message = RelayOut::Ack {
-            epoch: self.token.clone(),
-            admission: admission.to_owned(),
-            sequence,
-            accepted,
-            retry_after_ms,
-        };
-        if let Err(error) = self.publish(&message, None).await {
-            laravel::report(error);
-        }
-    }
-
     fn rate_limited(&mut self, admission: &str, at: i64) -> bool {
         let entry = self.rate.entry(admission.to_owned()).or_insert((at, 0));
         if at.saturating_sub(entry.0) >= INPUT_WINDOW_MS {
@@ -499,15 +510,15 @@ impl Owner {
     async fn input(&mut self, admission: &str, sequence: u32, value: u32) {
         let at = now_ms();
         if at >= self.ends_at {
-            self.ack(admission, sequence, false, None).await;
+            self.record_ack(admission, sequence, false, None);
             return;
         }
         if self.rate_limited(admission, at) {
-            self.ack(admission, sequence, false, Some(250)).await;
+            self.record_ack(admission, sequence, false, Some(250));
             return;
         }
         let accepted = self.room.input_from(admission, &self.round, sequence, value, at);
-        self.ack(admission, sequence, accepted, None).await;
+        self.record_ack(admission, sequence, accepted, None);
     }
 
     /// Reload canonical state, merge only this actor's round, fence the commit with the lease
@@ -552,6 +563,9 @@ impl Owner {
             };
             if committed {
                 self.room = merged;
+                if let Err(error) = storage::record_published(&self.code, &self.round, self.room.revision()).await {
+                    laravel::report(error);
+                }
                 self.expected_rev = stored.rev + 1;
                 self.hub.expected_rev.store(self.expected_rev, Ordering::SeqCst);
                 return Ok(Checkpoint::Committed);
@@ -596,6 +610,7 @@ async fn run_owner(hub: Arc<Hub>, seed: OwnerSeed) {
         room: seed.room,
         expected_rev: 0,
         rate: HashMap::new(),
+        pending_acks: Vec::new(),
     };
     if let Err(error) = owner_loop(&mut owner).await {
         laravel::report(error);
@@ -696,7 +711,17 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
                 }
             }
             Some(command) = commands.recv() => match command {
-                Command::Input { admission, sequence, value } => owner.input(&admission, sequence, value).await,
+                Command::Input { admission, sequence, value } => {
+                    owner.input(&admission, sequence, value).await;
+                    // Coalesce acknowledgements briefly: inputs keep arriving over Pub/Sub, and
+                    // one fenced publication per burst costs far less than one per input while
+                    // staying far below the input deadline a player can observe.
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    while let Ok(Command::Input { admission, sequence, value }) = commands.try_recv() {
+                        owner.input(&admission, sequence, value).await;
+                    }
+                    owner.flush_acks().await;
+                }
                 Command::Control => match owner.checkpoint(false).await? {
                     Checkpoint::Committed => {
                         let flow = owner.refresh_and_publish().await?;
@@ -822,7 +847,7 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
             })
             .to_string();
             let expected = hub.expected_rev.load(Ordering::SeqCst);
-            let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
+            let _ = storage::publish_fenced(&code, &round, &token, expected, &message).await;
         }
     }
 }
@@ -1060,19 +1085,11 @@ mod tests {
 
         let message = serde_json::json!({ "t": "frame", "epoch": first, "room": stored.room }).to_string();
         assert!(matches!(
-            storage::publish_fenced(
-                "TEST",
-                "round-test",
-                &first,
-                expected,
-                &message,
-                Some(stored.room.revision())
-            )
-            .await?,
+            storage::publish_fenced("TEST", "round-test", &first, expected, &message).await?,
             storage::Publish::Sent
         ));
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &token(), expected, &message, None).await?,
+            storage::publish_fenced("TEST", "round-test", &token(), expected, &message).await?,
             storage::Publish::Lost
         ));
         let published = storage::published_revision("TEST", "round-test").await?;
@@ -1085,7 +1102,7 @@ mod tests {
         })
         .await?;
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &first, expected, &message, None).await?,
+            storage::publish_fenced("TEST", "round-test", &first, expected, &message).await?,
             storage::Publish::Refresh
         ));
 

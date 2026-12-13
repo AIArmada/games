@@ -302,14 +302,21 @@ return 1
 "#;
 const FENCED_PUBLISH: &str = r#"
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-local rev = redis.call('HGET', KEYS[4], 'rev')
-if not rev or tonumber(rev) ~= tonumber(ARGV[5]) then return -1 end
+local rev = redis.call('HGET', KEYS[3], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[3]) then return -1 end
 redis.call('PUBLISH', KEYS[2], ARGV[2])
-if ARGV[3] ~= '' then
-    local current = tonumber(redis.call('GET', KEYS[3]) or '0')
-    local upcoming = tonumber(ARGV[3])
-    if upcoming > current then redis.call('SET', KEYS[3], upcoming, 'EX', ARGV[4]) end
-end
+return 1
+"#;
+const FENCED_PUBLISH_MANY: &str = r#"
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+local rev = redis.call('HGET', KEYS[3], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[2]) then return -1 end
+for i = 3, #ARGV do redis.call('PUBLISH', KEYS[2], ARGV[i]) end
+return 1
+"#;
+const RECORD_PUBLISHED: &str = r#"
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+if tonumber(ARGV[1]) > current then redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) end
 return 1
 "#;
 
@@ -552,18 +559,14 @@ pub(super) async fn publish_fenced(
     token: &str,
     expected_rev: u64,
     payload: &str,
-    revision: Option<u64>,
 ) -> laravel::Result<Publish> {
     let published: i64 = redis::default_connection()?
         .eval(FENCED_PUBLISH)
         .key(lease_key(code, round)?)
         .key(output_channel(code, round)?)
-        .key(published_key(code, round)?)
         .key(key(code)?)
         .arg(token)
         .arg(payload)
-        .arg(revision.map(|revision| revision.to_string()).unwrap_or_default())
-        .arg(MAX_ROOM_AGE)
         .arg(expected_rev)
         .await?;
     Ok(match published {
@@ -571,6 +574,48 @@ pub(super) async fn publish_fenced(
         -1 => Publish::Refresh,
         _ => Publish::Lost,
     })
+}
+
+/// Publish a burst of acknowledgements under one lease/revision fence check. Ordering and the
+/// canonical-revision fence are identical to publishing each acknowledgement separately.
+pub(super) async fn publish_acks_fenced(
+    code: &str,
+    round: &str,
+    token: &str,
+    expected_rev: u64,
+    payloads: &[String],
+) -> laravel::Result<Publish> {
+    if payloads.is_empty() {
+        return Ok(Publish::Sent);
+    }
+    let mut cmd = redis::default_connection()?.eval(FENCED_PUBLISH_MANY);
+    cmd = cmd
+        .key(lease_key(code, round)?)
+        .key(output_channel(code, round)?)
+        .key(key(code)?)
+        .arg(token)
+        .arg(expected_rev);
+    for payload in payloads {
+        cmd = cmd.arg(payload);
+    }
+    let published: i64 = cmd.await?;
+    Ok(match published {
+        1 => Publish::Sent,
+        -1 => Publish::Refresh,
+        _ => Publish::Lost,
+    })
+}
+
+/// Record the highest revision this round has durably checkpointed, for the failover floor.
+/// Written on checkpoint only, never on the per-frame path.
+pub(super) async fn record_published(code: &str, round: &str, revision: u64) -> laravel::Result<()> {
+    let _: i64 = redis::default_connection()?
+        .eval(RECORD_PUBLISHED)
+        .key(published_key(code, round)?)
+        .arg(revision)
+        .arg(MAX_ROOM_AGE)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
