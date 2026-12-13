@@ -117,6 +117,7 @@ function frame({
     channel = credentials.channel,
     code = 'ABCD',
     completed = null,
+    withRound = false,
 } = {}) {
     return {
         code,
@@ -131,7 +132,7 @@ function frame({
         own_id: role === 'player' ? own : null,
         pair: null,
         round:
-            completed === null
+            completed === null || withRound
                 ? {
                       game: 'fast-tap',
                       id: round,
@@ -587,13 +588,46 @@ await test('authoritative end carries the exact completed round before the paren
     h.current.open();
     h.current.receive(message('welcome', frame({ starts: 1000 })));
     h.current.receive(
-        message('end', frame({ revision: 2, server: 12_000, completed: { id: 'round-1', game: 'pulse-dash' } })),
+        message(
+            'end',
+            frame({
+                revision: 2,
+                server: 12_000,
+                starts: 1000,
+                ends: 12_000,
+                withRound: true,
+                completed: { id: 'round-1', game: 'pulse-dash' },
+            }),
+        ),
     );
     assert.equal(h.socket.controls.status(), 'ended');
     assert.equal(h.calls.ends.length, 1);
-    assert.equal(h.calls.ends[0].round, null);
+    assert.equal(h.calls.ends[0].round.id, 'round-1');
     assert.equal(h.calls.ends[0].completed_round.id, 'round-1');
     assert.equal(h.socket.controls.sample(12_000).room.completed_round.id, 'round-1');
+    h.socket.destroy();
+});
+
+await test('end with marker but server time before the round deadline is preterminal and fails closed', () => {
+    const h = harness();
+    h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    h.current.receive(
+        message(
+            'end',
+            frame({
+                revision: 2,
+                server: 1100,
+                starts: 1000,
+                ends: 12_000,
+                withRound: true,
+                completed: { id: 'round-1', game: 'pulse-dash' },
+            }),
+        ),
+    );
+    assert.equal(h.current.closed.code, 4002);
+    assert.equal(h.socket.controls.status(), 'unavailable');
+    assert.deepEqual(h.calls.ends, []);
     h.socket.destroy();
 });
 
