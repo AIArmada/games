@@ -510,13 +510,14 @@ export class RealtimeSocket {
 
     private sendPing() {
         if (this.socket === null || this.socket.readyState !== OPEN) return;
-        const at = this.clock();
-        const cutoff = at - 10_000;
-        for (const [sentAt] of this.pingSent) {
-            if (sentAt < cutoff) this.pingSent.delete(sentAt);
+        const sentAt = this.clock();
+        const at = Math.round(sentAt);
+        const cutoff = sentAt - 10_000;
+        for (const [pendingAt, pendingSentAt] of this.pingSent) {
+            if (pendingSentAt < cutoff) this.pingSent.delete(pendingAt);
         }
-        if (this.pingSent.size >= 4) return;
-        this.pingSent.set(at, at);
+        if (this.pingSent.size >= 4 || this.pingSent.has(at)) return;
+        this.pingSent.set(at, sentAt);
         this.send({ t: 'ping', at });
     }
 
