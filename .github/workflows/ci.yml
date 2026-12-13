@@ -199,7 +199,7 @@ jobs:
                   cargo run --locked -- key:generate
                   cargo dune routes:snapshot target/dune/routes-after.json --manifest-path Cargo.toml
                   cargo dune commands:snapshot target/dune/commands-after.txt --manifest-path Cargo.toml
-                  cargo dune routes:compare target/dune/routes-before.json target/dune/routes-after.json --manifest-path Cargo.toml
+                  cargo dune routes:compare tests/contracts/native-routes.json target/dune/routes-after.json --manifest-path Cargo.toml
                   cargo dune commands:compare target/dune/commands-before.txt target/dune/commands-after.txt --manifest-path Cargo.toml
             - name: Dune diagnostic evidence
               if: always() && needs.impact.outputs.docs_only != 'true'
