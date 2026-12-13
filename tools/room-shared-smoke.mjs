@@ -769,21 +769,21 @@ async function continuousNetworkQualification(displayCount = 0) {
                 ]),
             );
             await sendInput(sender.current, 999, 99, false);
+            await Promise.all(
+                others.map((observer) => {
+                    const state = observer.current;
+                    const offset = offsets.get(observer);
+                    return until(state, () => state.frames.length > offset.frames, 'Ack isolation observer frame');
+                }),
+            );
+            await delay(150);
             for (const observer of others) {
                 const state = observer.current;
                 const offset = offsets.get(observer);
-                const deadline = performance.now() + 5000;
-                while (state.frames.length <= offset.frames) {
-                    if (state.failure) throw state.failure;
-                    assert.ok(performance.now() < deadline, 'Ack isolation observer must keep receiving frames');
-                    await delay(5);
-                }
-                await delay(150);
-                const settled = state.messages.slice(offset.messages);
-                assert.ok(
-                    !settled.some((message) => message.t === 'ack' && message.seq === 999),
-                    `Ack isolation violated for role ${observer.role}: received another player's ack`,
-                );
+                const leaked = state.messages
+                    .slice(offset.messages)
+                    .some((message) => message.t === 'ack' && message.seq === 999);
+                assert.ok(!leaked, `Ack isolation violated for role ${observer.role}: received another player's ack`);
             }
         }
         const gameplayStart = performance.now() + 100;
