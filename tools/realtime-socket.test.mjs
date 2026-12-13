@@ -443,6 +443,7 @@ await test('suspension, blur and unmount release held input and stop every timer
     h.socket.resume();
     assert.equal(h.sockets.length, 2);
     h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000, ends: 60_000 })));
     h.socket.controls.press(2, 'key:Space', 3);
     h.socket.releaseInput();
     assert.deepEqual(h.current.inputs().at(-1), { t: 'input', seq: 4, value: 3 });
@@ -454,18 +455,123 @@ await test('suspension, blur and unmount release held input and stop every timer
     assert.equal(h.sockets.length, 2);
 });
 
-await test('the local deadline ends the round once and stops authoritative input', () => {
+await test('the local deadline without an authoritative end expires to resync and stops input', () => {
     const h = harness();
     h.current.open();
     h.current.receive(message('welcome', frame({ starts: 1000, ends: 2000 })));
     h.socket.controls.press(1, 'key:Space', 3);
     h.advance(2600);
-    assert.equal(h.socket.controls.status(), 'ended');
-    assert.equal(h.calls.ends.length, 1);
+    assert.equal(h.socket.controls.status(), 'unavailable');
+    assert.deepEqual(h.calls.ends, [null]);
+    assert.equal(h.socket.controls.sample(9999), null);
     assert.ok(h.current.inputs().length > 0);
     const sent = h.current.inputs().length;
     h.socket.controls.press(2, 'key:Space', 3);
     h.socket.controls.tap(0);
     h.advance(10_000);
     assert.equal(h.current.inputs().length, sent);
+});
+
+await test('input is gated on the new welcome after reconnect, never on stale latest', () => {
+    const h = harness();
+    h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    h.socket.controls.tap(0);
+    assert.equal(h.current.inputs().length, 1);
+    h.current.serverClose(1006);
+    h.advance(500);
+    h.current.open();
+    assert.equal(h.socket.controls.ready(), false);
+    h.socket.controls.tap(0);
+    h.socket.controls.press(1, 'key:Space', 3);
+    assert.equal(h.current.inputs().length, 0, 'stale pre-disconnect state must not authorize input');
+    h.current.receive(message('welcome', frame({ revision: 2, server: 1100, starts: 1000 })));
+    h.socket.controls.tap(0);
+    assert.deepEqual(h.current.inputs(), [{ t: 'input', seq: 2, value: 0 }]);
+    h.socket.destroy();
+});
+
+await test('attempts reset only at welcome; open-then-close loops stay bounded', () => {
+    const h = harness();
+    for (let i = 0; i < 3; i++) {
+        h.current.open();
+        h.current.serverClose(1006);
+        h.advance(h.now() + 8000);
+    }
+    h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    h.current.serverClose(1006);
+    h.advance(h.now() + 8000);
+    for (let i = 0; i < 8 && h.socket.controls.status() !== 'unavailable'; i++) {
+        h.current.open();
+        h.current.serverClose(1006);
+        h.advance(h.now() + 8000);
+    }
+    assert.equal(h.socket.controls.status(), 'unavailable');
+    const sockets = h.sockets.length;
+    h.advance(60_000);
+    assert.equal(h.sockets.length, sockets);
+    h.socket.destroy();
+});
+
+await test('a frame before welcome fails closed; an authoritative end before welcome is accepted', () => {
+    const framed = harness();
+    framed.current.open();
+    framed.current.receive(message('frame', frame()));
+    assert.equal(framed.current.closed.code, 4002);
+    assert.equal(framed.socket.controls.status(), 'unavailable');
+    framed.advance(60_000);
+    assert.equal(framed.sockets.length, 1);
+    framed.socket.destroy();
+
+    const ended = harness();
+    ended.current.open();
+    ended.current.receive(message('end', frame({ completed: { id: 'round-1', game: 'fast-tap' }, ends: 1000 })));
+    assert.equal(ended.socket.controls.status(), 'ended');
+    assert.equal(ended.calls.ends.length, 1);
+    assert.equal(ended.calls.ends[0].completed_round.id, 'round-1');
+    ended.advance(60_000);
+    assert.equal(ended.sockets.length, 1);
+    ended.socket.destroy();
+});
+
+await test('empty negotiated protocol fails closed', () => {
+    const h = harness();
+    h.current.protocol = '';
+    h.current.open();
+    assert.equal(h.current.closed.code, 4002);
+    assert.equal(h.socket.controls.status(), 'unavailable');
+    h.advance(60_000);
+    assert.equal(h.sockets.length, 1);
+    h.socket.destroy();
+});
+
+await test('handshake timeout closes unwelcomed sockets through bounded retry', () => {
+    const h = harness();
+    h.current.open();
+    h.advance(4999);
+    assert.equal(h.sockets.length, 1);
+    h.advance(5000);
+    assert.equal(h.socket.controls.status(), 'reconnecting');
+    h.advance(5500);
+    assert.equal(h.sockets.length, 2);
+    h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    h.advance(60_000);
+    assert.equal(h.sockets.length, 2);
+    h.socket.destroy();
+});
+
+await test('normal close without an authoritative end expires to resync, never a fabricated final', () => {
+    const h = harness();
+    h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    h.socket.controls.tap(0);
+    h.current.serverClose(1000);
+    assert.equal(h.socket.controls.status(), 'unavailable');
+    assert.deepEqual(h.calls.ends, [null]);
+    assert.equal(h.socket.controls.sample(5000), null);
+    h.advance(60_000);
+    assert.equal(h.sockets.length, 1);
+    h.socket.destroy();
 });
