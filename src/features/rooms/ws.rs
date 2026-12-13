@@ -360,7 +360,6 @@ async fn run(session: Session) {
                 return;
             };
             let _ = canonical_role;
-            finished = storage::finalized(&code, &id).await.unwrap_or(false);
             if finished || canonical.revision() >= current.revision() {
                 current = std::sync::Arc::new(canonical);
             }
