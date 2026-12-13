@@ -9,7 +9,7 @@ Browser portal / play page / party page
     -> Inertia pages + lazy cartridge
     -> local TypeScript or WASM rules (solo and local)
     -> HTTP room commands and snapshots (party)
-    -> Reverb private admission invalidations and authorized SSE frames (party)
+    -> Reverb private admission invalidations and one authenticated realtime WebSocket per admission/round (party)
 Laravel Rust
     -> routes -> feature-owned operations -> pure state transition
     -> build-generated catalog (read only)
