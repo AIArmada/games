@@ -97,48 +97,72 @@ export default async function verify({ page, guests, display, output }) {
         framePositions.some((position) => !Number.isInteger(position)),
         'Movement projects fractional tick positions',
     );
+    await player.evaluate(() => {
+        const sent = [];
+        window.__pulseInputs = sent;
+        const nativeSend = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'send').value;
+        WebSocket.prototype.send = function (data) {
+            try {
+                const message = JSON.parse(data);
+                if (message.t === 'input') sent.push(message);
+            } catch {
+                // Non-input transport frames are not part of the assertion.
+            }
+            return nativeSend.call(this, data);
+        };
+    });
     const pointer = player.getByTestId('pulse-steer-0');
     await pointer.hover();
-    const steering = player.waitForResponse(
-        (response) => response.request().method() === 'POST' && response.url().endsWith('/0') && response.ok(),
-    );
     await player.mouse.down();
-    try {
-        await steering;
-    } finally {
-        const neutral = player.waitForResponse(
-            (response) => response.request().method() === 'POST' && response.url().endsWith('/3') && response.ok(),
-        );
-        await player.mouse.up();
-        await neutral;
-    }
+    await player.mouse.up();
+    const steering = await player.evaluate(() => window.__pulseInputs.at(-2));
+    const stopped = await player.evaluate(() => window.__pulseInputs.at(-1));
+    assert.deepEqual(
+        [steering.value, stopped.value],
+        [0, 3],
+        'Primary pointer steering and release are real WebSocket input frames',
+    );
     const throttled = guests[1];
-    const inputRoute = '**/api/rooms/*/rounds/*/inputs/**';
     let attempts = 0;
-    await throttled.route(inputRoute, async (route) => {
-        attempts++;
-        await route.fulfill({
-            status: 429,
-            headers: { 'retry-after': '1', 'content-type': 'application/json' },
-            body: '{}',
-        });
+    let routedResolve;
+    const routed = new Promise((resolve) => {
+        routedResolve = resolve;
     });
-    try {
-        await throttled.getByTestId('pulse-steer-0').click({ button: 'right' });
-        await delay(100);
-        assert.equal(attempts, 0, 'Secondary pointer buttons must not steer');
-        const rejected = throttled.waitForResponse(
-            (response) => response.request().method() === 'POST' && response.url().includes('/inputs/'),
-        );
-        await throttled.getByTestId('pulse-steer-0').focus();
-        await throttled.keyboard.down('Space');
-        assert.equal((await rejected).status(), 429);
-        await delay(1200);
-        assert.equal(attempts, 1, 'A rejected held command must not be retried or regenerated after cooldown');
-    } finally {
-        await throttled.keyboard.up('Space');
-        await throttled.unroute(inputRoute);
-    }
+    await throttled.routeWebSocket(/\/api\/rooms\/[A-Z]{4}\/rounds\/[^/]+\/ws$/, (client) => {
+        const server = client.connectToServer();
+        routedResolve();
+        client.onMessage((message) => {
+            let frame;
+            try {
+                frame = JSON.parse(message.toString());
+            } catch {
+                server.send(message);
+                return;
+            }
+            if (frame.t === 'input') {
+                attempts++;
+                client.send(JSON.stringify({ t: 'ack', seq: frame.seq, accepted: false, retry_after_ms: 1000 }));
+                return;
+            }
+            server.send(message);
+        });
+        server.onMessage((message) => client.send(message));
+    });
+    await throttled.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await delay(50);
+    await throttled.evaluate(() => window.dispatchEvent(new Event('online')));
+    await routed;
+    await delay(500);
+    await throttled.getByTestId('pulse-steer-0').click({ button: 'right' });
+    await delay(100);
+    assert.equal(attempts, 0, 'Secondary pointer buttons must not steer');
+    await throttled.getByTestId('pulse-steer-0').focus();
+    await throttled.keyboard.down('Space');
+    await delay(250);
+    assert.equal(attempts, 1, 'A rejected held command reaches the server once');
+    await delay(1200);
+    assert.equal(attempts, 1, 'A rejected held command must not be retried or regenerated after cooldown');
+    await throttled.keyboard.up('Space');
     await page.getByText('Pulse results', { exact: true }).waitFor({ timeout: 20000 });
     await delay(750);
     const response = await page.request.get(snapshotUrl, {
