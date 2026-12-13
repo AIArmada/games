@@ -11,7 +11,7 @@ use super::actor::{self, Signal, Subscription};
 use super::credential::{self, Credential};
 use super::limits::Action;
 use super::rounds::realtime_party;
-use super::state::{Room, Snapshot};
+use super::state::{Role, Room, Snapshot};
 use super::{now_ms, storage};
 
 const RESERVATION_MS: i64 = 20_000;
@@ -207,6 +207,22 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
     .await;
 }
 
+/// Validate an admission and exact round against one room. Used for the canonical welcome
+/// recheck so a revocation committed after the handshake can never fall through on stale watch
+/// state, even when the watch room carries a newer simulation revision.
+fn admitted(room: &Room, credential: &Credential, at: i64, id: &str) -> Option<Role> {
+    let role = credential.role(room, at)?;
+    let snapshot = room.snapshot(role, at);
+    current_round(&snapshot, id).then_some(role)
+}
+
+/// Project a non-terminal frame. While the authoritative terminal checkpoint is pending, the
+/// projection time clamps to the final live instant so no provisional completion, next playlist
+/// round or terminal score can leak before the fenced finalization.
+fn projection(room: &Room, role: Role, at: i64, ends_at: i64) -> Snapshot {
+    room.snapshot_filtered(role, at.min(ends_at - 1), None)
+}
+
 fn own(state: &Snapshot) -> Option<(&str, u32)> {
     let id = state.own_id.as_deref()?;
     let score = state.round.as_ref()?.scores.iter().find(|score| score.id == id)?;
@@ -332,9 +348,39 @@ async fn run(session: Session) {
             return;
         }
     };
+    let at = now_ms();
+    let finished: bool;
     match storage::read(&key).await {
         Ok(Some(canonical)) if canonical.instance() == current.instance() => {
-            if canonical.revision() >= current.revision() {
+            // Admission and round identity are canonical. A higher simulation revision in the
+            // watch cache must never resurrect a revoked admission or a superseded round.
+            let Some(canonical_role) = admitted(&canonical, &credential, at, &id) else {
+                close(&mut socket, 4403, "admission revoked").await;
+                reservation.release().await;
+                return;
+            };
+            let _ = canonical_role;
+            finished = storage::finalized(&code, &id).await.unwrap_or(false);
+            if finished {
+                // The marker may have landed after the canonical read above; reload the
+                // committed room so the terminal projection uses canonical state, not watch.
+                match storage::read(&key).await {
+                    Ok(Some(committed)) if committed.instance() == current.instance() => {
+                        current = std::sync::Arc::new(committed);
+                    }
+                    Ok(_) => {
+                        close(&mut socket, 4403, "round superseded").await;
+                        reservation.release().await;
+                        return;
+                    }
+                    Err(error) => {
+                        laravel::report(error);
+                        close(&mut socket, 1011, "transport unavailable").await;
+                        reservation.release().await;
+                        return;
+                    }
+                }
+            } else if canonical.revision() >= current.revision() {
                 current = std::sync::Arc::new(canonical);
             }
         }
@@ -350,24 +396,39 @@ async fn run(session: Session) {
             return;
         }
     }
-    let at = now_ms();
     let Some(role) = credential.role(&current, at) else {
         close(&mut socket, 4403, "admission revoked").await;
         reservation.release().await;
         return;
     };
-    let welcome = current.snapshot(role, at);
+    let welcome = if finished {
+        current.snapshot_filtered(role, at.max(ends_at), Some(&id))
+    } else {
+        projection(&current, role, at, ends_at)
+    };
     let mut last_revision = welcome.revision;
-    if !current_round(&welcome, &id) {
+    if !current_round(&welcome, &id) && !finished {
         close(&mut socket, 4403, "round superseded").await;
         reservation.release().await;
         return;
     }
-    if welcome.round.as_ref().is_some_and(|round| at >= round.ends_at) {
-        if welcome.completed_round.is_some() {
-            let _ = socket
-                .send(json(serde_json::json!({ "t": "end", "snapshot": welcome })))
-                .await;
+    if finished
+        && welcome
+            .completed_round
+            .as_ref()
+            .is_none_or(|completed| completed.id != id)
+    {
+        close(&mut socket, 1012, "terminal frame unavailable").await;
+        reservation.release().await;
+        return;
+    }
+    if at >= ends_at {
+        if finished {
+            let _ = send(
+                &mut socket,
+                json(serde_json::json!({ "t": "end", "snapshot": welcome })),
+            )
+            .await;
             close(&mut socket, 1000, "round complete").await;
         } else {
             close(&mut socket, 1012, "terminal frame unavailable").await;
@@ -399,15 +460,29 @@ async fn run(session: Session) {
                             .as_ref()
                             .map(std::sync::Arc::clone)
                             .unwrap_or_else(|| current.clone());
-                        let at = now_ms().max(ends_at);
+                        let at = now_ms();
+                        if !storage::finalized(&code, &id).await.unwrap_or(false) {
+                            close(&mut socket, 1012, "terminal frame unavailable").await;
+                            break 'connection;
+                        }
                         let Some(role) = credential.role(&terminal, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
                             break 'connection;
                         };
-                        let snapshot = terminal.snapshot(role, at);
-                        let _ = socket
-                            .send(json(serde_json::json!({ "t": "end", "snapshot": snapshot })))
-                            .await;
+                        let snapshot = terminal.snapshot_filtered(role, at.max(ends_at), Some(&id));
+                        if snapshot
+                            .completed_round
+                            .as_ref()
+                            .is_none_or(|completed| completed.id != id)
+                        {
+                            close(&mut socket, 1012, "terminal frame unavailable").await;
+                            break 'connection;
+                        }
+                        let _ = send(
+                            &mut socket,
+                            json(serde_json::json!({ "t": "end", "snapshot": snapshot })),
+                        )
+                        .await;
                         close(&mut socket, 1000, "round complete").await;
                         break 'connection;
                     }
@@ -426,7 +501,7 @@ async fn run(session: Session) {
                             close(&mut socket, 4403, "admission revoked").await;
                             break 'connection;
                         };
-                        if own(&current.snapshot(role, at)).is_some_and(|(id, _)| id == admission) {
+                        if own(&projection(&current, role, at, ends_at)).is_some_and(|(id, _)| id == admission) {
                             ack(&mut socket, sequence, accepted, retry_after_ms).await;
                         }
                     }
@@ -491,7 +566,7 @@ async fn run(session: Session) {
                             close(&mut socket, 4403, "admission revoked").await;
                             break;
                         };
-                        let projection = current.snapshot(role, at);
+                        let projection = projection(&current, role, at, ends_at);
                         let Some((admission, _)) = own(&projection) else {
                             ack(&mut socket, seq, false, None).await;
                             continue;
@@ -521,14 +596,15 @@ async fn run(session: Session) {
                             close(&mut socket, 4403, "admission revoked").await;
                             break;
                         };
-                        let snapshot = current.snapshot(role, at);
+                        let snapshot = projection(&current, role, at, ends_at);
                         let accepted = own(&snapshot).is_some_and(|(_, sequence)| sequence >= last_seq);
                         if snapshot.revision >= last_revision {
                             last_revision = snapshot.revision;
-                            if socket
-                                .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
-                                .await
-                                .is_err()
+                            if !send(
+                                &mut socket,
+                                json(serde_json::json!({ "t": "frame", "snapshot": snapshot })),
+                            )
+                            .await
                             {
                                 break;
                             }
@@ -552,7 +628,7 @@ async fn run(session: Session) {
                     close(&mut socket, 4403, "admission revoked").await;
                     break 'connection;
                 };
-                let snapshot = room.snapshot(role, at);
+                let snapshot = projection(&room, role, at, ends_at);
                 if !current_round(&snapshot, &id) {
                     close(&mut socket, 4403, "round superseded").await;
                     break 'connection;
@@ -560,10 +636,11 @@ async fn run(session: Session) {
                 last_revision = snapshot.revision;
                 current = room;
                 last_frame = Instant::now();
-                if socket
-                    .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
-                    .await
-                    .is_err()
+                if !send(
+                    &mut socket,
+                    json(serde_json::json!({ "t": "frame", "snapshot": snapshot })),
+                )
+                .await
                 {
                     break 'connection;
                 }
@@ -670,6 +747,75 @@ mod tests {
         assert!(Reservation::acquire("admission-0", "round-0").await.is_ok());
         let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
         Ok(())
+    }
+
+    fn pulse_room(at: i64) -> (Room, Credential, String) {
+        let mut room = Room::new(
+            "TEST".into(),
+            laravel::str::uuid7().to_string(),
+            &laravel::str::random(48),
+            at / 1_000 + 600,
+        );
+        let guest = laravel::str::random(48);
+        room.join(
+            "player-0".into(),
+            "PAIR00".into(),
+            &guest,
+            crate::features::rooms::state::AdmissionKind::Player,
+            at - 10_000,
+        )
+        .unwrap();
+        room.approve("player-0", at - 10_000).unwrap();
+        room.join(
+            "player-1".into(),
+            "PAIR01".into(),
+            &laravel::str::random(48),
+            crate::features::rooms::state::AdmissionKind::Player,
+            at - 10_000,
+        )
+        .unwrap();
+        room.approve("player-1", at - 10_000).unwrap();
+        room.start_round("pulse-dash", "round-test".into(), at - 10_000, 1)
+            .unwrap();
+        let channel = room.channel(crate::features::rooms::state::Role::Member(0));
+        (room, Credential::for_test(channel, guest), "round-test".into())
+    }
+
+    #[test]
+    fn canonical_revocation_fails_welcome_validation_even_with_a_newer_watch_room() {
+        let at = 1_800_000_000_000;
+        let (mut canonical, credential, id) = pulse_room(at);
+        let mut watch: Room = serde_json::from_value(serde_json::to_value(&canonical).unwrap()).unwrap();
+        watch.raise_revision(canonical.revision() + 100);
+        assert!(admitted(&canonical, &credential, at, &id).is_some());
+        canonical.remove("player-0").unwrap();
+        assert!(
+            admitted(&canonical, &credential, at, &id).is_none(),
+            "a canonical revocation must fail closed regardless of watch revision"
+        );
+        assert!(
+            admitted(&watch, &credential, at, &id).is_some(),
+            "the stale watch room still believes the admission exists; canonical state governs"
+        );
+        assert!(admitted(&watch, &credential, at, "other-round").is_none());
+    }
+
+    #[test]
+    fn projections_clamp_to_the_live_round_until_the_terminal_checkpoint() {
+        let at = 1_800_000_000_000;
+        let (room, credential, id) = pulse_room(at);
+        let role = credential.role(&room, at).unwrap();
+        let ends_at = room.round_view_by_id(&id, at).unwrap().ends_at;
+        for probe in [ends_at, ends_at + 60_000] {
+            let snapshot = projection(&room, role, probe, ends_at);
+            assert_eq!(snapshot.round.as_ref().unwrap().id, id);
+            assert!(
+                snapshot.completed_round.is_none(),
+                "no provisional completion may leak before the fenced terminal checkpoint"
+            );
+        }
+        let terminal = room.snapshot_filtered(role, ends_at, Some(&id));
+        assert_eq!(terminal.completed_round.as_ref().unwrap().id, id);
     }
 
     #[test]
