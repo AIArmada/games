@@ -10,7 +10,9 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
     };
     const wasmEntry = (id) => {
         const source = 'games/' + id + '/rules.wasm';
-        const key = Object.keys(manifest).find((candidate) => candidate === source || manifest[candidate].src === source);
+        const key = Object.keys(manifest).find(
+            (candidate) => candidate === source || manifest[candidate].src === source,
+        );
         return key ? '/build/' + manifest[key].file : undefined;
     };
 
