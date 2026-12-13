@@ -231,6 +231,29 @@ impl Session {
         }
     }
 
+    /// The view for one exact round, including a completed round in a playlist.
+    pub fn round_view_by_id(&self, id: &str, now: i64) -> Option<RoundView> {
+        match self {
+            Self::Single(round) => (round.id() == id).then(|| round.view(now, None)),
+            Self::Playlist(playlist) => playlist
+                .rounds
+                .iter()
+                .find(|round| round.round.id() == id)
+                .map(|round| round.round.view(now, None)),
+        }
+    }
+
+    /// Whether the canonical session still authorizes this round's actor. A cancelled playlist,
+    /// replaced session or removed round must fail the actor closed.
+    pub fn allows_round(&self, id: &str, now: i64) -> bool {
+        match self {
+            Self::Single(round) => round.id() == id && now <= round.ends_at(),
+            Self::Playlist(playlist) => {
+                playlist.cancelled_at.is_none() && playlist.rounds.iter().any(|round| round.round.id() == id)
+            }
+        }
+    }
+
     pub(super) fn completed_view(&self, now: i64) -> Option<CompletedRound> {
         match self {
             Self::Single(round) => round.completed_result(now),
