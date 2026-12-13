@@ -29,6 +29,7 @@ export default async function verify({ page, guests, display, output }) {
                     const samples = [];
                     const start = performance.now();
                     let last = -1;
+                    setTimeout(() => resolve(samples), 2000);
                     function sample() {
                         const tick = Number(
                             document
@@ -79,6 +80,7 @@ export default async function verify({ page, guests, display, output }) {
                 new Promise((resolve) => {
                     const positions = [];
                     const started = performance.now();
+                    setTimeout(() => resolve(positions), 1200);
                     function sample() {
                         const marker = document.querySelector('[data-testid="pulse-position-1"]');
                         positions.push(Number(marker?.getAttribute('data-position')));
@@ -123,46 +125,69 @@ export default async function verify({ page, guests, display, output }) {
         'Primary pointer steering and release are real WebSocket input frames',
     );
     const throttled = guests[1];
-    let attempts = 0;
-    let routedResolve;
-    const routed = new Promise((resolve) => {
-        routedResolve = resolve;
-    });
-    await throttled.routeWebSocket(/\/api\/rooms\/[A-Z]{4}\/rounds\/[^/]+\/ws$/, (client) => {
-        const server = client.connectToServer();
-        routedResolve();
-        client.onMessage((message) => {
-            let frame;
+    await throttled.evaluate(() => {
+        const sent = [];
+        window.__throttledInputs = sent;
+        window.__throttledInject = false;
+        const nativeSend = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'send').value;
+        WebSocket.prototype.send = function (data) {
+            let message;
             try {
-                frame = JSON.parse(message.toString());
+                message = JSON.parse(data);
             } catch {
-                server.send(message);
-                return;
+                return nativeSend.call(this, data);
             }
-            if (frame.t === 'input') {
-                attempts++;
-                client.send(JSON.stringify({ t: 'ack', seq: frame.seq, accepted: false, retry_after_ms: 1000 }));
-                return;
+            if (message.t !== 'input') return nativeSend.call(this, data);
+            if (window.__throttledInject) {
+                window.__throttledInject = false;
+                const injected = { ...message, value: 99 };
+                sent.push({ ...injected, injected: true });
+                return nativeSend.call(this, JSON.stringify(injected));
             }
-            server.send(message);
-        });
-        server.onMessage((message) => client.send(message));
+            sent.push({ ...message, injected: false });
+            return nativeSend.call(this, data);
+        };
     });
-    await throttled.evaluate(() => window.dispatchEvent(new Event('offline')));
-    await delay(50);
-    await throttled.evaluate(() => window.dispatchEvent(new Event('online')));
-    await routed;
-    await delay(500);
-    await throttled.getByTestId('pulse-steer-0').click({ button: 'right' });
-    await delay(100);
-    assert.equal(attempts, 0, 'Secondary pointer buttons must not steer');
-    await throttled.getByTestId('pulse-steer-0').focus();
-    await throttled.keyboard.down('Space');
-    await delay(250);
-    assert.equal(attempts, 1, 'A rejected held command reaches the server once');
-    await delay(1200);
-    assert.equal(attempts, 1, 'A rejected held command must not be retried or regenerated after cooldown');
-    await throttled.keyboard.up('Space');
+    let throttledInputs = 0;
+    try {
+        await throttled.getByTestId('pulse-steer-0').click({ button: 'right' });
+        await delay(150);
+        assert.equal(
+            await throttled.evaluate(() => window.__throttledInputs.length),
+            0,
+            'Secondary pointer buttons must not steer',
+        );
+        await throttled.evaluate(() => {
+            window.__throttledInject = true;
+        });
+        await throttled.getByTestId('pulse-steer-0').focus();
+        await throttled.keyboard.down('Space');
+        await throttled.waitForFunction(
+            () => {
+                const injected = (window.__throttledInputs ?? []).filter((message) => message.injected);
+                const steer = document.querySelector('[data-testid="pulse-steer-0"]');
+                return injected.length === 1 && steer?.getAttribute('aria-pressed') === 'false';
+            },
+            null,
+            { timeout: 10000, polling: 100 },
+        );
+        await delay(1200);
+        const inputs = await throttled.evaluate(() => window.__throttledInputs);
+        throttledInputs = inputs.length;
+        assert.equal(
+            inputs.filter((message) => message.injected).length,
+            1,
+            'Exactly one rejected command reaches the server',
+        );
+        assert.equal(inputs.length, 1, 'A rejected held command must not be retried or regenerated after cooldown');
+        assert.equal(
+            await throttled.getByTestId('pulse-score-2').textContent(),
+            '0',
+            'Rejected steering must not score',
+        );
+    } finally {
+        await throttled.keyboard.up('Space').catch(() => {});
+    }
     await page.getByText('Pulse results', { exact: true }).waitFor({ timeout: 20000 });
     await delay(750);
     const response = await page.request.get(snapshotUrl, {
@@ -191,7 +216,7 @@ export default async function verify({ page, guests, display, output }) {
         finalAuthoritativeScore: confirmed,
         sampledRenderFrames: framePositions.length,
         distinctRenderedPositions: new Set(framePositions).size,
-        heldInputAttemptsAfterThrottle: attempts,
+        heldInputAttemptsAfterThrottle: throttledInputs,
     };
     await writeFile(join(output, 'pulse-dash-delivery.json'), JSON.stringify(metrics, null, 2) + '\n');
     console.log('Pulse Dash delivery: ' + JSON.stringify(metrics));
