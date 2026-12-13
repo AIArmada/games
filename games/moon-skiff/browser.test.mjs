@@ -1,5 +1,6 @@
 import verifyCourses from './trial.test.mjs';
 import assert from 'node:assert/strict';
+export const playable = (page) => page.getByRole('button', { name: 'Left', exact: true });
 export default async function verify({ page, browser, base, output }) {
     await verifyCourses({ page, output });
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
