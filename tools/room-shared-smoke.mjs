@@ -35,7 +35,7 @@ async function request(base, path, method = 'GET', auth, expected = 200) {
 function roundSocket(base, code, round, auth, role, origin = base) {
     const url = new URL('/api/rooms/' + code + '/rounds/' + encodeURIComponent(round.id) + '/ws', base);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const headers = { Origin: origin };
+    const headers = { Origin: new URL(origin).origin };
     if (auth) headers.Cookie = auth.cookie;
     const ws = new WebSocket(url, { protocols: auth ? [auth.channel] : [], headers });
     const state = { ws, messages: [], frames: [], snapshot: null, closed: null, failure: null, opened: false };
@@ -113,7 +113,7 @@ async function connectRound(base, code, round, auth, role, lastSeq) {
 }
 
 async function closeRound(state) {
-    if (!state) return;
+    if (!state || (!state.opened && state.failure)) return;
     if (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING) state.ws.close();
     const deadline = performance.now() + 3000;
     while (state.closed === null && performance.now() < deadline) await delay(10);
@@ -581,14 +581,17 @@ async function denyRoleInput(state) {
 async function offeredProfile(observer, round, start, reconnect) {
     const samples = [];
     const pending = [];
+    let failure;
     const ticks = 120;
     let seq = 0;
     let skipped = 0;
     for (let tick = 0; tick < ticks; tick++) {
         if (reconnect && tick === 60) {
             await Promise.all(pending.splice(0));
+            if (failure) throw failure;
             const lastSeq = observer.current.snapshot.round.scores.find((score) => score.id === observer.guest.room.own_id).sequence;
             await closeRound(observer.current);
+            await delay(50);
             observer.current = await connectRound(observer.base === primary ? peer : primary, observer.code, round, observer.guest.auth, 'player', lastSeq);
             observer.states.push(observer.current);
             seq = Math.max(seq, lastSeq);
@@ -609,9 +612,11 @@ async function offeredProfile(observer, round, start, reconnect) {
             await sendInput(state, sequence, value);
             if (oneWay) await delay(oneWay);
             samples.push({ sequence, latency: performance.now() - sent });
-        })());
+        })().catch((error) => { failure ??= error; }));
     }
     await Promise.all(pending);
+    if (failure) throw failure;
+    const own = await acceptedScore(observer.current, seq);
     assert.equal(samples.length + skipped, ticks);
     assert.ok(samples.length > 0);
     return {
@@ -622,6 +627,7 @@ async function offeredProfile(observer, round, start, reconnect) {
         accepted: samples.length,
         observedRoundTripMs: latencySummary(samples.map((sample) => sample.latency)),
         lastSentSequence: seq,
+        lastObservedScore: own.score,
         reconnected: observer.states.length > 1,
     };
 }
@@ -662,6 +668,11 @@ async function continuousNetworkQualification(displayCount = 0) {
             const current = await connectRound(entry.base, host.code, round, entry.guest.auth, entry.role);
             observers.push({ ...entry, code: host.code, current, states: [current] });
         }
+        const hostState = observers[0].current;
+        const pingAt = Date.now();
+        hostState.ws.send(JSON.stringify({ t: 'ping', at: pingAt }));
+        const pong = await until(hostState, () => hostState.messages.find((message) => message.t === 'pong' && message.at === pingAt), 'Clock synchronization');
+        assert.ok(Number.isSafeInteger(pong.server_now_ms));
         const players = observers.filter((observer) => observer.role === 'player');
         const start = performance.now() + Math.max(0, round.starts_at - Date.now()) + 150;
         await delay(Math.max(0, start - performance.now()));
@@ -711,7 +722,8 @@ async function continuousNetworkQualification(displayCount = 0) {
             const score = final.round.scores.find((entry) => entry.id === player.guest.room.own_id);
             assert.ok(score);
             assert.equal(score.sequence, measurements[index].lastSentSequence);
-            assert.ok(score.score >= 0 && score.score <= final.round.data.ticks);
+            assert.ok(score.score >= measurements[index].lastObservedScore && score.score <= final.round.data.ticks);
+            assert.ok(score.score - measurements[index].lastObservedScore <= round.data.lease_ticks, 'Expired steering lease cannot keep scoring');
             if (player !== revoked) {
                 const personal = await request(primary, path, 'GET', player.guest.auth);
                 assert.deepEqual(personal.round.scores, final.round.scores);
@@ -729,7 +741,7 @@ async function continuousNetworkQualification(displayCount = 0) {
             revokedGuestCloseCode: revoked?.current.closed ?? null,
             reconnectVerified: measurements.some((measurement) => measurement.reconnected),
             profiles: measurements,
-            concurrentFrameStreams: frameMeasurements,
+            concurrentSockets: frameMeasurements,
         };
     } finally {
         await Promise.allSettled(observers.flatMap((observer) => observer.states).map(closeRound));
@@ -755,7 +767,7 @@ async function networkQualification() {
             if (result.status === 'rejected') throw result.reason;
             return result.value;
         });
-        const observers = reports.flatMap((report) => report.concurrentFrameStreams);
+        const observers = reports.flatMap((report) => report.concurrentSockets);
         assert.equal(observers.length, 18);
         assert.equal(observers.filter((observer) => observer.role === 'display').length, 8);
         const overlapMs =
