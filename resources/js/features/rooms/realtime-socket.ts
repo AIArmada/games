@@ -163,10 +163,10 @@ function validSnapshot(value: unknown, credentials: Credentials, round: string, 
     ) {
         return false;
     }
-    if (value.round === null) {
-        if (!terminal) return false;
-        return record(value.completed_round) && value.completed_round.id === round;
+    if (terminal) {
+        return value.round === null && record(value.completed_round) && value.completed_round.id === round;
     }
+    if (value.round === null) return false;
     return validRound(value.round, round);
 }
 

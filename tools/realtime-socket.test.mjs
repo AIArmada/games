@@ -562,6 +562,41 @@ await test('handshake timeout closes unwelcomed sockets through bounded retry', 
     h.socket.destroy();
 });
 
+await test('preterminal end without the completed-round marker fails closed', () => {
+    const active = harness();
+    active.current.open();
+    active.current.receive(message('welcome', frame({ starts: 1000 })));
+    active.current.receive(message('end', frame({ revision: 2, server: 1100, starts: 1000 })));
+    assert.equal(active.current.closed.code, 4002);
+    assert.equal(active.socket.controls.status(), 'unavailable');
+    assert.deepEqual(active.calls.ends, []);
+    active.socket.destroy();
+
+    const wrong = harness();
+    wrong.current.open();
+    wrong.current.receive(message('welcome', frame({ starts: 1000 })));
+    wrong.current.receive(message('end', frame({ revision: 2, completed: { id: 'other-round', game: 'fast-tap' } })));
+    assert.equal(wrong.current.closed.code, 4002);
+    assert.equal(wrong.socket.controls.status(), 'unavailable');
+    assert.deepEqual(wrong.calls.ends, []);
+    wrong.socket.destroy();
+});
+
+await test('authoritative end carries the exact completed round before the parent unmounts the socket', () => {
+    const h = harness();
+    h.current.open();
+    h.current.receive(message('welcome', frame({ starts: 1000 })));
+    h.current.receive(
+        message('end', frame({ revision: 2, server: 12_000, completed: { id: 'round-1', game: 'pulse-dash' } })),
+    );
+    assert.equal(h.socket.controls.status(), 'ended');
+    assert.equal(h.calls.ends.length, 1);
+    assert.equal(h.calls.ends[0].round, null);
+    assert.equal(h.calls.ends[0].completed_round.id, 'round-1');
+    assert.equal(h.socket.controls.sample(12_000).room.completed_round.id, 'round-1');
+    h.socket.destroy();
+});
+
 await test('normal close without an authoritative end expires to resync, never a fabricated final', () => {
     const h = harness();
     h.current.open();
