@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { validateModes } from './mode-contract.mjs';
+import { hasBrowser, usesWasm, validateModes } from './mode-contract.mjs';
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const revision = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -10,10 +10,6 @@ const fullSuites = [...roomSuites, 'browser-solo-local', 'offline'];
 
 function sorted(values) {
     return [...new Set(values)].sort((a, b) => a.localeCompare(b));
-}
-
-function browser(game) {
-    return Object.keys(game.modes).some((mode) => mode !== 'party');
 }
 
 function validPath(path) {
@@ -108,7 +104,7 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
             scopedBrowser.push({ name: 'application', game: '', suite: 'application', party: false });
         for (const id of games) {
             const game = current.get(id);
-            if (rooms && !browser(game)) continue;
+            if (rooms && !hasBrowser(game)) continue;
             const party = Boolean(game.modes.party) && !rooms;
             scopedBrowser.push({
                 name: 'game-' + id,
@@ -127,14 +123,16 @@ export function classifyImpact({ paths, before, after, fullReason = '' }) {
         catalog,
         rooms,
         games,
-        wasm: games.filter((id) => browser(current.get(id))),
+        wasm: games.filter((id) => usesWasm(current.get(id))),
         portable: games.filter((id) => current.get(id).portable),
         partyAssets:
             rooms && !full
                 ? sorted([...current.values()].filter((game) => game.modes.party).map((game) => game.id))
                 : games,
         nativeApps,
-        nativeGames: full ? [] : games.filter((id) => !rooms || browser(current.get(id))),
+        nativeGames: full
+            ? []
+            : games.filter((id) => usesWasm(current.get(id)) || (!rooms && current.get(id).modes.party)),
         runtimeSuites: full ? fullSuites : rooms ? roomSuites : [],
         scopedBrowser,
         partyContract: !full && !rooms && catalog && games.some((id) => current.get(id).modes.party),
@@ -189,9 +187,9 @@ export function planImpact({ cwd = process.cwd(), base = '', head, event, forceF
     try {
         resolveCommit(cwd, base);
         execFileSync('git', ['merge-base', '--is-ancestor', base, head], { cwd, stdio: 'ignore' });
+        baseValid = true;
         before = snapshotCartridges(cwd, base);
         paths = git(cwd, 'diff', '--name-only', '--no-renames', '-z', base, head, '--').split('\0').filter(Boolean);
-        baseValid = true;
     } catch {
         fullReason ||= 'unavailable-or-invalid-base';
     }

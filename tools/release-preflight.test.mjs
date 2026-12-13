@@ -69,7 +69,15 @@ await test('release qualification excludes temporary integration cartridge and s
     assert.doesNotThrow(() => verifyFixtureIsolation([game], manifest));
     assert.throws(() => verifyFixtureIsolation([game, fixture], manifest), /cannot enter a release/);
     assert.throws(() => verifyFixtureIsolation([game], integration), /cannot enter a release/);
-    assert.doesNotThrow(() => verifyFixtureIsolation([game, fixture], integration, true));
+    const typescript = { id: 'verification-typescript-fixture', modes: { solo: { runtime: 'typescript' } } };
+    const complete = { ...integration, 'games/verification-typescript-fixture/Game.tsx': {} };
+    assert.doesNotThrow(() => verifyFixtureIsolation([game, fixture, typescript], complete, true));
+    assert.throws(() => verifyFixtureIsolation([game, fixture], integration, true));
+    assert.throws(() => verifyFixtureIsolation([game, typescript], manifest), /cannot enter a release/);
+    assert.throws(
+        () => verifyFixtureIsolation([game], { 'games/verification-typescript-fixture/Game.tsx': {} }),
+        /cannot enter a release/,
+    );
     assert.throws(() => verifyFixtureIsolation([game], integration, true));
     assert.throws(() => verifyFixtureIsolation([game, fixture], manifest, true));
 });
@@ -109,11 +117,17 @@ await test('reads the native Inertia v3 page version and rejects missing or dupl
     assert.throws(() => initialInertiaPage(script.replace('build-hash', '')), /Missing release asset version/);
 });
 
-await test('release WASM assets must equal the actual compiled rules for every solo cartridge', () => {
+await test('release WASM assets must equal the actual compiled rules for every rust-wasm cartridge', () => {
     const games = [
-        { id: 'demo', modes: { solo: {}, party: {} } },
+        { id: 'demo', modes: { solo: { runtime: 'rust-wasm' }, party: {} } },
         { id: 'party-only', modes: { party: {} } },
     ];
+    const typescript = { id: 'web', modes: { solo: { runtime: 'typescript' } } };
+    assert.doesNotThrow(() => verifyBuiltWasm([typescript], {}));
+    assert.throws(
+        () => verifyBuiltWasm([typescript], { 'games/web/rules.wasm': { file: 'assets/old.wasm' } }),
+        /Unexpected emitted WASM/,
+    );
     const source = 'games/demo/rules.wasm';
     const file = 'assets/rules-hash.wasm';
     const manifest = { [source]: { file } };

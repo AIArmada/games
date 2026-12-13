@@ -1,5 +1,9 @@
 # Implementation status
 
+## Browser game contracts
+
+Device-only cartridges choose TypeScript or Rust/WASM rules. Hosted party authority stays in Rust. The renderer declares DOM or WebGL2 requirements independently of the engine. Skyline Sprint and Treasure Island use frame-time-based resolution changes. See the [cartridge contract](../games/cartridge.md), [playtest guide](../games/playtesting.md) and [verification](../engineering/verification.md) for tests and budgets.
+
 ## First vertical slice
 
 - Laravel Rust starter, PostgreSQL, Inertia delivery shell.

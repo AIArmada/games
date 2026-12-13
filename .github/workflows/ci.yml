@@ -491,6 +491,8 @@ jobs:
               if: needs.impact.outputs.runtime_required == 'true'
               run: |
                   node tools/create-party-verification-fixture.mjs
+                  npm run games:create -- verification-typescript-fixture tools/fixtures/typescript
+                  npm run games:test -- verification-typescript-fixture
                   npm run games:boundaries
                   npm run types:check
                   rm -rf public/build public/offline
@@ -500,7 +502,7 @@ jobs:
                   cargo build --locked
                   mkdir -p "$RUNNER_TEMP/fixture-runtime"
                   node -p "require('./public/build/manifest.json')['games/verification-party-fixture/Party.tsx'].file" > "$RUNNER_TEMP/fixture-runtime/fixture-entry.txt"
-                  tar -czf "$RUNNER_TEMP/fixture-runtime/runtime.tar.gz" target/debug/games public/build public/offline games/*/rules.wasm games/verification-party-fixture target/ci-build-revision
+                  tar -czf "$RUNNER_TEMP/fixture-runtime/runtime.tar.gz" target/debug/games public/build public/offline games/*/rules.wasm games/verification-party-fixture games/verification-typescript-fixture target/ci-build-revision
             - name: Publish integration runtime
               if: needs.impact.outputs.runtime_required == 'true'
               uses: actions/upload-artifact@v4
@@ -656,6 +658,7 @@ jobs:
                   if [[ "$CI_SUITE" == offline ]]; then
                       fixture_entry="$(cat "$RUNNER_TEMP/fixture-entry/fixture-entry.txt")"
                       test ! -d games/verification-party-fixture
+                      test ! -d games/verification-typescript-fixture
                       test ! -e "public/build/$fixture_entry"
                       npm run release:package -- build target/debug/games release-artifacts/pr-stage
                       npm run release:package -- verify release-artifacts/pr-stage
@@ -684,6 +687,7 @@ jobs:
                       done
                       curl --fail --silent "$APP_URL/up" >/dev/null
                       BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
+                      node tools/offline-smoke.mjs verification-typescript-fixture
                       exit 0
                   fi
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
@@ -735,9 +739,9 @@ jobs:
                           ;;
                   esac
 
-            - name: Remove temporary party-only verification cartridge
+            - name: Remove temporary verification cartridges
               if: always()
-              run: rm -rf games/verification-party-fixture
+              run: rm -rf games/verification-party-fixture games/verification-typescript-fixture
 
             - name: Browser verification evidence
               if: always()
@@ -1076,9 +1080,9 @@ jobs:
               if: needs.impact.outputs.docs_only != 'true'
               run: npm run games:boundaries
 
-            - name: Verify offline cache isolation and integrity
+            - name: Verify offline cache isolation, integrity and browser performance gates
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/offline-worker.test.mjs
+              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'
@@ -1103,9 +1107,9 @@ jobs:
               run: |
                   tar -xzf "$RUNNER_TEMP/clean-assets/assets.tar.gz"
                   test "$(cat target/ci-build-revision)" = "$GITHUB_SHA"
-            - name: Verify WASM build tooling
+            - name: Verify WASM build tooling and adaptive graphics
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs
+              run: node --test tools/wasm-dependencies.test.mjs tools/wasm-dev.test.mjs tools/adaptive-resolution.test.mjs
             - name: Test selected game WASM
               if: needs.impact.outputs.wasm != '[]'
               env:

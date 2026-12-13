@@ -42,7 +42,7 @@ function unsupported(game: GameManifest, mode: GameMode): Requirement | null {
     const capability = game.modes[mode];
     if (!capability) throw new Error('Undeclared gameplay capability');
     if (capability.runtime === 'rust-wasm' && !supportsWasm()) return 'wasm';
-    if (capability.renderer === 'three' && !supportsWebgl2()) return 'webgl2';
+    if (capability.renderer === 'webgl2' && !supportsWebgl2()) return 'webgl2';
     return null;
 }
 

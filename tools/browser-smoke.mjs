@@ -11,6 +11,7 @@ import { verifyGamepads } from './gamepad-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
+import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -35,7 +36,7 @@ assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch({
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: ['--enable-precise-memory-info', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 await installLifecycleProbe(context);
@@ -111,9 +112,18 @@ try {
 
     for (const { directory, manifest } of selected.filter(({ manifest }) => browserModes && manifest.modes.solo)) {
         await page.setViewportSize({ width: 1280, height: 900 });
+        const started = performance.now();
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
-        const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
-        await verify({ page, browser, base, output, errors });
+        const { default: verify, playable } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
+        await verifyPerformance({
+            page,
+            output,
+            manifest,
+            mode: 'solo',
+            started,
+            playable,
+            verify: () => verify({ page, browser, base, output, errors }),
+        });
         const before = await lifecycleSnapshot(page);
         await page.getByRole('link', { name: /All games/ }).click();
         await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
@@ -133,6 +143,7 @@ try {
 
     for (const { directory, manifest } of browserModes ? selected : []) {
         for (const mode of Object.keys(manifest.modes).filter((mode) => mode.startsWith('local-'))) {
+            const started = performance.now();
             await page.locator('a[href="/play/' + manifest.id + '"]').click();
             const labels = {
                 'local-duel': 'Two players on this device',
@@ -144,8 +155,18 @@ try {
             if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
                 await page.getByRole('button', { name: label, exact: true }).click();
             }
-            const { default: verify } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
-            await verify({ page, context, output, mode });
+            const { default: verify, playable } = await import(
+                pathToFileURL(resolve(directory, 'local.test.mjs')).href
+            );
+            await verifyPerformance({
+                page,
+                output,
+                manifest,
+                mode,
+                started,
+                playable,
+                verify: () => verify({ page, context, output, mode }),
+            });
             const before = await lifecycleSnapshot(page);
             await page.getByRole('link', { name: /All games/ }).click();
             await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
