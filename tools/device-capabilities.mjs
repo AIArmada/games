@@ -3,19 +3,55 @@ import { readFileSync } from 'node:fs';
 
 export async function verifyDeviceCapabilities(chromium, browser, base) {
     const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
-    const entry = (id) => {
-        const file = manifest['games/' + id + '/Game.tsx']?.file;
+    const entry = (id, component) => {
+        const file = manifest['games/' + id + '/' + component + '.tsx']?.file;
         assert.ok(file);
         return '/build/' + file;
     };
+    const wasmEntry = (id) => {
+        const source = 'games/' + id + '/rules.wasm';
+        const key = Object.keys(manifest).find((candidate) => candidate === source || manifest[candidate].src === source);
+        return key ? '/build/' + manifest[key].file : undefined;
+    };
 
-    async function verifyBlocked(context, id, message) {
+    function assertBlocked(requests, id, local = false) {
+        assert.ok(!requests.includes(entry(id, 'Game')), 'Unsupported game downloaded its entrypoint');
+        if (local) {
+            assert.ok(!requests.includes(entry(id, 'Local')), 'Unsupported game downloaded its local entrypoint');
+        }
+        const wasm = wasmEntry(id);
+        if (wasm) assert.ok(!requests.includes(wasm), 'Unsupported game downloaded its WASM');
+        const wasmModule = manifest['games/' + id + '/wasm.ts']?.file;
+        if (wasmModule) {
+            assert.ok(!requests.includes('/build/' + wasmModule), 'Unsupported game downloaded its WASM loader');
+        }
+    }
+
+    async function verifyBlocked(context, id, message, local = false) {
         const page = await context.newPage();
         const requests = [];
         page.on('request', (request) => requests.push(new URL(request.url()).pathname));
         await page.goto(base + '/play/' + id);
         await page.getByRole('alert').filter({ hasText: message }).waitFor();
-        assert.ok(!requests.includes(entry(id)), 'Unsupported game downloaded its entrypoint');
+        await page.waitForLoadState('networkidle');
+        assertBlocked(requests, id, local);
+        await page.goto(base + '/');
+        const link = page.locator('a[href="/play/' + id + '"]');
+        await link.focus();
+        await link.hover();
+        await page.waitForLoadState('networkidle');
+        assertBlocked(requests, id, local);
+        await link.click();
+        await page.getByRole('alert').filter({ hasText: message }).waitFor();
+        if (local) {
+            const button = page.getByRole('button', { name: 'Dua pemain pada peranti ini' });
+            await button.focus();
+            await button.hover();
+            await button.click();
+            await page.getByRole('alert').filter({ hasText: message }).waitFor();
+        }
+        await page.waitForLoadState('networkidle');
+        assertBlocked(requests, id, local);
         return page;
     }
 
@@ -36,7 +72,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
         await withoutWasm.addInitScript(() => {
             Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true });
         });
-        const page = await verifyBlocked(withoutWasm, 'fast-tap', 'Permainan ini memerlukan WebAssembly');
+        const page = await verifyBlocked(withoutWasm, 'fast-tap', 'Permainan ini memerlukan WebAssembly', true);
         assert.equal(await page.evaluate(() => typeof WebAssembly), 'undefined');
     } finally {
         await withoutWasm.close();

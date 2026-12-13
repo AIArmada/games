@@ -11,17 +11,28 @@ export function createCartridgeRegistry<Props>(
     const wasmModules = options.wasmModules ?? {};
     const loaders = new Map<string, CartridgeLoader<Props>>();
     const components = new Map<string, LazyExoticComponent<ComponentType<Props>>>();
-    for (const [path, load] of Object.entries(modules)) {
-        const id = path.split('/').at(-2);
-        if (id) {
-            loaders.set(id, load);
-            components.set(id, lazy(load));
-        }
-    }
     const wasmLoaders = new Map<string, WasmLoader>();
     for (const [path, load] of Object.entries(wasmModules)) {
         const id = path.split('/').at(-2);
         if (id) wasmLoaders.set(id, load);
+    }
+    const warmFor = async (id: string) => {
+        const warm = wasmLoaders.get(id);
+        if (!warm || !options.warmWasm) return;
+        await options.warmWasm((await warm()).wasmUrl);
+    };
+    for (const [path, load] of Object.entries(modules)) {
+        const id = path.split('/').at(-2);
+        if (id) {
+            loaders.set(id, load);
+            components.set(
+                id,
+                lazy(() => {
+                    void warmFor(id).catch(() => {});
+                    return load();
+                }),
+            );
+        }
     }
     const prefetched = new Map<string, Promise<void>>();
 
@@ -36,8 +47,7 @@ export function createCartridgeRegistry<Props>(
                 const load = loaders.get(id);
                 const warm = wasmLoaders.get(id);
                 if (!load && !warm) return;
-                if (load) await load();
-                if (warm && options.warmWasm) await options.warmWasm((await warm()).wasmUrl);
+                await Promise.all([load?.(), warmFor(id)]);
             })();
             const settled = pending.then(
                 () => {},
