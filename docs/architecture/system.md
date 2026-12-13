@@ -29,12 +29,12 @@ Independent benchmark crate (Bevy; not server-linked)
 | src/http/handlers/games.rs | Catalog and play-page transport |
 | src/features/rooms/{mod.rs,state.rs,http.rs,realtime.rs} | Exclusive room-cache authority, transitions and API adaptation |
 | games/fast-tap/{rules.rs,party.rs} | Solo scoring and party-round domain rules |
-| games/*/{game.json,Game.tsx,wasm.rs,wasm.test.mjs} | Owned cartridge metadata, UI, WASM entry and contract tests |
+| games/* | Owned manifest, mode entrypoints, TypeScript or Rust rules, assets and tests |
 | resources/js/features/games | Shell, localization, lazy discovery, WASM loader, thumbnails, error boundary |
 | resources/js/features/rooms | Client contract, credentials, room transport, invite QR, localized copy |
 | resources/js/pages/{Games,Party} | Inertia composition screens |
 | database/migrations | Canonical PostgreSQL migrations, UUIDv7 users and matching session user identifiers |
-| tools | Discovered WASM build/list/test and browser driver |
+| tools | Cartridge discovery, runtime-specific verification, WASM builds and browser driver |
 | tests | Rust feature and rule tests |
 | benchmarks/engine-comparison | Standalone Bevy probe and shared movement rules |
 | .github/workflows | Main CI and isolated engine probe |

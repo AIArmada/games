@@ -1,6 +1,23 @@
-# Current handover — December 10, 2026
+# Current handover — December 13, 2026
 
-Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `c8101a23415d93ea72f291c4d40d0401fd196f45`. #98 and #95 merged with exact verified trees. #99 synchronized and pending combined CI. Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Playroom. Last observed main `0cc391531eeac9c39dba63852773cec7a6b9c114` ([#125](https://github.com/AIArmada/games/pull/125), merged with passing checks). Always check live head, open PRs, CI and working tree; this is a dated checkpoint, not a promise of future status.
+
+## Browser game quality work
+
+Local branch `platform/browser-game-quality`, implementation `dae3ae095e7ce00c8fbb3146183f530354cb4f11`, based on the main revision above. This work is local and unmerged. Use the [cartridge contract](games/cartridge.md) and [playtest guide](games/playtesting.md). WebGL2 replaces the engine-specific renderer identifier. Device-only cartridges may use TypeScript. Party remains Rust-authoritative.
+
+| Capability | Selection and local evidence |
+|---|---|
+| Runtime and authority | TypeScript fixture verified factory, direct rule tests, keyboard, pointer, touch with WebAssembly unavailable, replay and offline cold reload. No new production cartridge or change to multiplayer authority. |
+| Continuous 3D | Skyline Sprint solo and split screen plus Treasure Island solo retain Rust/WASM and Three.js. Chromium gameplay and teardown passed, along with the offline Skyline Sprint trial (1,092,678 bytes). Adaptive resolution thresholds still need phone measurements. |
+| Downloads | Per-mode limits of 5 MiB initial plus 15 MiB additional deferred gzip. The second limit is a design choice. All 16 production modes passed. Synthetic nested imports test the deferred tier. Verify actual request timing for a real progressive game. |
+| Player experience | Updated the game skills and submission criteria for art, interaction feedback, replay, reduced motion, EN/MS and human review. No new storage, analytics, accounts, transport or renderer dependency. |
+
+Local checks on the implementation tree used Node 22.23.3 and disposable PostgreSQL 19 and Redis 8. Cargo Dune check and ci reported zero violations and 15 unknown ownership findings in existing account, user and room code. Dune reconciled 125 native tests. Scoped API, catalog, game manifest and cartridge rule suites passed. Consulted the [framework references](engineering/laravel-rust.md) and installed Laravel Rust 0.3.0 structure, testing and Inertia guides. No framework API change.
+
+Production build, all eight WASM suites, frontend checks, boundaries, party asset isolation, documentation and budgets passed. Node tools suite passed 101 tests with the container-only Redis drain test skipped. Local release preflight with rooms disabled verified 17 routes, 12 Inertia responses and 62 assets. Device capability rejection and cartridge reload recovery passed. Version progression against main passed and CI impact selected full coverage.
+
+The integration build with both temporary fixtures passed preflight for 19 routes, 13 Inertia responses and 66 assets. The full solo/local sweep on Playwright 1.65.1 and a scoped retry timed out at Sudoku's Finish calmly button after restoring the two-second rush checkpoint. The unchanged scoped Sudoku journey passed with CI's Playwright 1.56.1. Use the pinned browser for comparison. Full hosted CI, physical devices, human playtesting and independent review remain open. No deployment or room changes.
 
 ## Start here
 
@@ -10,7 +27,7 @@ Repository [AIArmada/games](https://github.com/AIArmada/games). Working name Pla
 
 ## Current implemented platform
 
-Eight solo cartridges (inspect games/*/game.json for actual current catalog); Fast Tap and Brain Battle also support party. Typed manifest/discovery, independent native/WASM and actual browser tests; current runtime rust-wasm or rust-server, renderer dom or three. No manual registry. Native Reverb/Echo, private HttpOnly room admissions, Redis CAS and fixed TTL, per-admission notification/snapshot recovery, authoritative party scores and playlists, capability gate, lazy load/recovery, shared held-input, browser and WASM source isolation, asset budgets and clean release preflight. PostgreSQL baseline and real disposable logical restore; no durable player records. Original standalone Skyline Sprint and Sudoku trials qualified offline. No physical-device, production-hosting or universal engine certification.
+Eight solo cartridges (inspect games/*/game.json for actual current catalog); Fast Tap and Brain Battle also support party. Typed manifest/discovery, independent native/WASM and actual browser tests; see the [current runtime and renderer contract](games/cartridge.md). No manual registry. Native Reverb/Echo, private HttpOnly room admissions, Redis CAS and fixed TTL, per-admission notification/snapshot recovery, authoritative party scores and playlists, capability gate, lazy load/recovery, shared held-input, browser and WASM source isolation, asset budgets and clean release preflight. PostgreSQL baseline and real disposable logical restore; no durable player records. Original standalone Skyline Sprint and Sudoku trials qualified offline. No physical-device, production-hosting or universal engine certification.
 
 ## Recent exact verified milestones
 
