@@ -114,6 +114,43 @@ fn party_source(party: &[PartyCartridge]) -> String {
     }
     source.push_str("}}\n");
 
+    for (method, field) in [("id", "id"), ("starts_at", "starts_at"), ("ends_at", "ends_at")] {
+        writeln!(source, "pub fn {method}(&self) -> {} {{ match self {{", match field {
+            "id" => "&str",
+            _ => "i64",
+        })
+        .unwrap();
+        for index in 0..party.len() {
+            writeln!(source, "Self::Game{index}(round) => round.{method}(),").unwrap();
+        }
+        source.push_str("}}\n");
+    }
+
+    source.push_str("pub fn is_realtime(&self) -> bool { matches!(self,\n");
+    let mut realtime = Vec::new();
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.timing == Timing::Realtime {
+            realtime.push(format!("Self::Game{index}(_)"));
+        }
+    }
+    if realtime.is_empty() {
+        source.push_str("    _ if false");
+    } else {
+        source.push_str(&realtime.join(" | "));
+        source.push_str("\n");
+    }
+    source.push_str(") }\n");
+
+    source.push_str("pub fn tick(&mut self, now: i64) { match self {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.timing == Timing::Realtime {
+            writeln!(source, "Self::Game{index}(round) => round.tick(now),").unwrap();
+        } else {
+            writeln!(source, "Self::Game{index}(_) => {{}}").unwrap();
+        }
+    }
+    source.push_str("}}\n");
+
     source.push_str("fn completed_outcome(&self, scores: Vec<Score>) -> CompletedOutcome { match self {\n");
     for (index, cartridge) in party.iter().enumerate() {
         if cartridge.relationship == Relationship::Competitive {

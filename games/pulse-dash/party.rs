@@ -103,6 +103,30 @@ impl<'de> Deserialize<'de> for PartyRound {
 }
 
 impl PartyRound {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn starts_at(&self) -> i64 {
+        self.starts_at
+    }
+
+    pub fn ends_at(&self) -> i64 {
+        self.ends_at
+    }
+
+    /// Advance every participant to the fixed tick containing `now`.
+    ///
+    /// The room actor calls this once per fixed step so stored state and projected views
+    /// describe the same authoritative tick. It is idempotent for an unchanged tick.
+    pub fn tick(&mut self, now: i64) {
+        let until = self.tick_at(now);
+        let offset = self.offset;
+        for player in &mut self.players {
+            player.advance(until, offset);
+        }
+    }
+
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
         let starts_at = now + COUNTDOWN_MS;
         Self {
@@ -130,7 +154,7 @@ impl PartyRound {
         now < self.ends_at
     }
 
-    fn tick(&self, now: i64) -> u32 {
+    fn tick_at(&self, now: i64) -> u32 {
         (now.saturating_sub(self.starts_at).clamp(0, TICK_MS * i64::from(TICKS)) / TICK_MS) as u32
     }
 
@@ -144,7 +168,7 @@ impl PartyRound {
         {
             return false;
         }
-        let tick = self.tick(now);
+        let tick = self.tick_at(now);
         let Some(player) = self.players.iter_mut().find(|p| p.id == player_id) else {
             return false;
         };
@@ -170,7 +194,7 @@ impl PartyRound {
     }
 
     pub fn view(&self, game: &'static str, now: i64, _viewer: Option<&str>) -> RoundView {
-        let tick = self.tick(now);
+        let tick = self.tick_at(now);
         let mut players = self.players.clone();
         for player in &mut players {
             player.advance(tick, self.offset);

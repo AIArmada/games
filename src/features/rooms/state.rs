@@ -423,6 +423,55 @@ impl Room {
         accepted
     }
 
+    /// Advance the authoritative fixed step for the actor's round.
+    pub(super) fn tick(&mut self, round_id: &str, now: i64) {
+        if let Some(session) = self.session.as_mut() {
+            session.tick(round_id, now);
+        }
+    }
+
+    /// Merge an actor's authoritative round state into this canonical room while retaining
+    /// membership, lock, expiry and playlist schedule. Returns false when the round cannot be
+    /// adopted, which must fail the actor closed rather than overwrite newer state.
+    pub(super) fn adopt_round(&mut self, source: &Room, round_id: &str) -> bool {
+        if self.code != source.code || self.instance != source.instance {
+            return false;
+        }
+        let (Some(destination), Some(origin)) = (self.session.as_mut(), source.session.as_ref()) else {
+            return false;
+        };
+        if !destination.replace_round(origin, round_id) {
+            return false;
+        }
+        self.revision = self.revision.max(source.revision);
+        true
+    }
+
+    pub(super) fn realtime_round_at(&self, now: i64) -> Option<RoundView> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.round_view(now, None))
+            .filter(|round| super::rounds::realtime_party(round.game))
+    }
+
+    pub(super) fn realtime_schedule(&self, now: i64) -> Vec<(String, i64)> {
+        self.session
+            .as_ref()
+            .map_or_else(Vec::new, |session| session.realtime_schedule(now))
+    }
+
+    /// Apply an authenticated admission's discrete or steering input exactly once in arrival
+    /// order. The round itself enforces the deadline, monotonic sequence and value bounds.
+    pub(super) fn input_from(&mut self, admission: &str, round_id: &str, sequence: u32, value: u32, now: i64) -> bool {
+        let Some(index) = self.members.iter().position(|member| member.id == admission) else {
+            return false;
+        };
+        if self.members[index].number().is_none() || !self.members[index].approved() {
+            return false;
+        }
+        self.input(Role::Member(index), round_id, sequence, value, now)
+    }
+
     pub(super) fn completed_results(&self, role: Role, now: i64) -> Option<Vec<CompletedRound>> {
         if matches!(role, Role::Member(index) if !self.members[index].approved()) {
             return None;
@@ -434,7 +483,19 @@ impl Room {
         )
     }
 
+    /// The completed round a snapshot would expose, if any. Realtime results are only exposed to
+    /// HTTP readers after their authoritative terminal checkpoint is recorded.
+    pub(super) fn completion_round(&self, now: i64) -> Option<String> {
+        let completed = self.session.as_ref()?.completed_view(now)?;
+        super::rounds::realtime_party(completed.game).then_some(completed.id)
+    }
+
     pub fn snapshot(&self, role: Role, now: i64) -> Snapshot {
+        let allow = self.completion_round(now);
+        self.snapshot_filtered(role, now, allow.as_deref())
+    }
+
+    pub(super) fn snapshot_filtered(&self, role: Role, now: i64, allow_completed: Option<&str>) -> Snapshot {
         let (name, own_id, pair, next_admission_expiry_at) = match role {
             Role::Host => (
                 "host",
@@ -531,7 +592,13 @@ impl Room {
             completed_round: if name == "pending" {
                 None
             } else {
-                self.session.as_ref().and_then(|session| session.completed_view(now))
+                self.session
+                    .as_ref()
+                    .and_then(|session| session.completed_view(now))
+                    .filter(|completed| {
+                        !super::rounds::realtime_party(completed.game)
+                            || allow_completed == Some(completed.id.as_str())
+                    })
             },
             playlist: if name == "pending" {
                 None

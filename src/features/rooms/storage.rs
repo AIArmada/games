@@ -265,6 +265,184 @@ pub(super) async fn change_from<T>(
     Err(laravel::abort(503))
 }
 
+const RENEW_LEASE: &str = r#"
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return 1
+"#;
+const RELEASE_LEASE: &str = r#"
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])
+"#;
+const FENCED_REPLACE: &str = r#"
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
+if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
+redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[4])
+return 1
+"#;
+
+/// Whether an identifier is safe to embed in a Redis key or Pub/Sub channel.
+pub(super) fn valid_round(id: &str) -> bool {
+    (1..=80).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn realtime_prefix(code: &str, round: &str) -> laravel::Result<String> {
+    if !valid_round(round) {
+        return Err(laravel::abort(404));
+    }
+    // Reuse the canonical code validation performed by `key`.
+    key(code)?;
+    Ok(format!("{}:rt:{code}:{round}", namespace()))
+}
+
+pub(super) fn lease_key(code: &str, round: &str) -> laravel::Result<String> {
+    Ok(format!("{}:owner", realtime_prefix(code, round)?))
+}
+
+pub(super) fn input_channel(code: &str, round: &str) -> laravel::Result<String> {
+    Ok(format!("{}:in", realtime_prefix(code, round)?))
+}
+
+pub(super) fn output_channel(code: &str, round: &str) -> laravel::Result<String> {
+    Ok(format!("{}:out", realtime_prefix(code, round)?))
+}
+
+fn index_key() -> String {
+    format!("{}:rt:index", namespace())
+}
+
+fn final_key(code: &str, round: &str) -> laravel::Result<String> {
+    Ok(format!("{}:final", realtime_prefix(code, round)?))
+}
+
+pub(super) async fn acquire_lease(key: &str, token: &str, ttl_ms: u64) -> laravel::Result<bool> {
+    let acquired: Option<String> = redis::default_connection()?
+        .command("SET")
+        .arg(key)
+        .arg(token)
+        .arg("NX")
+        .arg("PX")
+        .arg(ttl_ms)
+        .await?;
+    Ok(acquired.is_some())
+}
+
+pub(super) async fn renew_lease(key: &str, token: &str, ttl_ms: u64) -> laravel::Result<bool> {
+    let renewed: i64 = redis::default_connection()?
+        .eval(RENEW_LEASE)
+        .key(key)
+        .arg(token)
+        .arg(ttl_ms)
+        .await?;
+    Ok(renewed == 1)
+}
+
+pub(super) async fn release_lease(key: &str, token: &str) -> laravel::Result<()> {
+    let _: i64 = redis::default_connection()?
+        .eval(RELEASE_LEASE)
+        .key(key)
+        .arg(token)
+        .await?;
+    Ok(())
+}
+
+/// Replace the canonical room payload only while this actor still holds the owner lease and
+/// the storage revision and room generation it read are unchanged.
+pub(super) async fn fenced_replace(
+    key: &str,
+    lease: &str,
+    expected_rev: u64,
+    generation: &str,
+    token: &str,
+    room: &Room,
+) -> laravel::Result<bool> {
+    let changed: i64 = redis::default_connection()?
+        .eval(FENCED_REPLACE)
+        .key(key)
+        .key(lease)
+        .arg(expected_rev)
+        .arg(generation)
+        .arg(token)
+        .arg(serde_json::to_string(room)?)
+        .await?;
+    Ok(changed == 1)
+}
+
+pub(super) async fn index_rounds(entries: &[(String, i64)]) -> laravel::Result<()> {
+    let Some((first, _)) = entries.first() else {
+        return Ok(());
+    };
+    let mut command = redis::default_connection()?.command("ZADD");
+    command.arg(index_key());
+    let _ = first;
+    for (member, starts_at) in entries {
+        command.arg(*starts_at).arg(member);
+    }
+    let _: i64 = command.await?;
+    Ok(())
+}
+
+pub(super) async fn remove_index(member: &str) -> laravel::Result<()> {
+    let _: i64 = redis::default_connection()?
+        .command("ZREM")
+        .arg(index_key())
+        .arg(member)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn due_rounds(limit: u32) -> laravel::Result<Vec<String>> {
+    let now = now_ms();
+    let members: Vec<String> = redis::default_connection()?
+        .command("ZRANGEBYSCORE")
+        .arg(index_key())
+        .arg("-inf")
+        .arg(now)
+        .arg("LIMIT")
+        .arg(0)
+        .arg(limit)
+        .await?;
+    let _: i64 = redis::default_connection()?
+        .command("ZREMRANGEBYSCORE")
+        .arg(index_key())
+        .arg("-inf")
+        .arg(now - 600_000)
+        .await?;
+    Ok(members)
+}
+
+pub(super) async fn active_rooms(limit: u32) -> laravel::Result<Vec<String>> {
+    redis::default_connection()?
+        .command("ZRANGE")
+        .arg(capacity_key())
+        .arg(0)
+        .arg(limit.saturating_sub(1))
+        .await
+        .map_err(Into::into)
+}
+
+pub(super) async fn finalize(code: &str, round: &str) -> laravel::Result<()> {
+    let _: String = redis::default_connection()?
+        .command("SET")
+        .arg(final_key(code, round)?)
+        .arg("1")
+        .arg("EX")
+        .arg(MAX_ROOM_AGE)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn finalized(code: &str, round: &str) -> laravel::Result<bool> {
+    let key = final_key(code, round)?;
+    let value: Option<String> = redis::default_connection()?.command("GET").arg(key).await?;
+    Ok(value.is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use laravel::str;

@@ -141,10 +141,86 @@ impl Session {
         }
     }
 
-    pub fn realtime_score(&self, player: &str, now: i64) -> Option<u32> {
+    pub fn tick(&mut self, round_id: &str, now: i64) {
         match self {
-            Self::Single(round) => round.realtime_score(player),
-            Self::Playlist(playlist) => playlist.rounds[playlist.index(now)].round.realtime_score(player),
+            Self::Single(round) if round.id() == round_id => round.tick(now),
+            Self::Playlist(playlist) => {
+                if let Some(scheduled) = playlist.rounds.iter_mut().find(|round| round.round.id() == round_id) {
+                    scheduled.round.tick(now);
+                }
+            }
+            Self::Single(_) => {}
+        }
+    }
+
+    pub fn has_round(&self, round_id: &str) -> bool {
+        match self {
+            Self::Single(round) => round.id() == round_id,
+            Self::Playlist(playlist) => playlist.rounds.iter().any(|round| round.round.id() == round_id),
+        }
+    }
+
+    /// Replace one round's authoritative state from `source` while preserving every other
+    /// canonical field. Returns false when the round no longer exists in both sessions.
+    pub fn replace_round(&mut self, source: &Self, round_id: &str) -> bool {
+        fn copy(source: &PartyRound, round_id: &str) -> Option<PartyRound> {
+            (source.id() == round_id)
+                .then(|| serde_json::from_value(serde_json::to_value(source).ok()?).ok())
+                .flatten()
+        }
+
+        match (self, source) {
+            (Self::Single(destination), Self::Single(origin)) => {
+                let Some(round) = copy(origin, round_id) else {
+                    return false;
+                };
+                if destination.starts_at() != origin.starts_at() || destination.ends_at() != origin.ends_at() {
+                    return false;
+                }
+                *destination = round;
+                true
+            }
+            (Self::Playlist(destination), Self::Playlist(origin)) => {
+                let Some(from) = origin
+                    .rounds
+                    .iter()
+                    .find(|round| round.round.id() == round_id)
+                    .and_then(|round| copy(&round.round, round_id))
+                else {
+                    return false;
+                };
+                let Some(into) = destination
+                    .rounds
+                    .iter_mut()
+                    .find(|round| round.round.id() == round_id)
+                else {
+                    return false;
+                };
+                if into.starts_at != from.starts_at() || into.ends_at != from.ends_at() {
+                    return false;
+                }
+                into.round = from;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Every realtime round that has not ended, with its authoritative start. Used to index
+    /// rounds for the cross-process actor sweep.
+    pub fn realtime_schedule(&self, now: i64) -> Vec<(String, i64)> {
+        match self {
+            Self::Single(round) => (super::rounds::realtime_party(round.game()) && round.ends_at() > now)
+                .then(|| vec![(round.id().to_owned(), round.starts_at())])
+                .unwrap_or_default(),
+            Self::Playlist(playlist) => playlist
+                .rounds
+                .iter()
+                .filter(|round| {
+                    super::rounds::realtime_party(round.round.game()) && round.round.ends_at() > now
+                })
+                .map(|round| (round.round.id().to_owned(), round.starts_at()))
+                .collect(),
         }
     }
 

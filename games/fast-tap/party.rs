@@ -28,6 +28,22 @@ struct Participant {
 }
 
 impl PartyRound {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn starts_at(&self) -> i64 {
+        self.starts_at
+    }
+
+    pub fn ends_at(&self) -> i64 {
+        self.ends_at
+    }
+
+    /// Fast Tap is event-driven: taps are applied exactly once at their server receipt time, so a
+    /// fixed step has no additional state to advance.
+    pub fn tick(&mut self, _now: i64) {}
+
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, _seed: u32) -> Self {
         let starts_at = now + COUNTDOWN_MS;
 
