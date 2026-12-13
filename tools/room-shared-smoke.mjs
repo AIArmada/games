@@ -454,7 +454,9 @@ async function activePlaylistCancellation() {
                 until(
                     state,
                     () =>
-                        state.snapshot?.round.scores.some((score) => score.id === guest.room.own_id && score.sequence === 1),
+                        state.snapshot?.round.scores.some(
+                            (score) => score.id === guest.room.own_id && score.sequence === 1,
+                        ),
                     'Input visible before cancellation',
                 ),
             ),
