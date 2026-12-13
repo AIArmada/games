@@ -1,0 +1,31 @@
+{
+    "id": "moon-skiff",
+    "version": "1.0.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "rust-wasm",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "turn-based",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
+    "translations": {
+        "en": {
+            "title": "Moon Skiff",
+            "description": "Glide between asteroids and sweep up every star in five puzzles.",
+            "category": "Puzzle"
+        },
+        "ms": {
+            "title": "Perahu Bulan",
+            "description": "Luncur di antara asteroid dan kutip semua bintang dalam lima teka-teki.",
+            "category": "Teka-teki"
+        }
+    }
+}

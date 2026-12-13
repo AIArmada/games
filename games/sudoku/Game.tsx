@@ -325,23 +325,6 @@ const GARDEN_TINTS: Array<[string, string]> = [
     ['#3a4a7d', '#5568a8'],
 ];
 
-const FLIES = [
-    [8, 22],
-    [16, 48],
-    [24, 14],
-    [33, 62],
-    [42, 30],
-    [51, 55],
-    [59, 18],
-    [67, 44],
-    [74, 28],
-    [82, 52],
-    [90, 20],
-    [45, 74],
-    [12, 68],
-    [88, 70],
-] as const;
-
 function read(rules: Rules): Board {
     return {
         cells: Array.from({ length: 81 }, (_, index) => ({
@@ -380,40 +363,16 @@ function digits(notes: number) {
     return numbers.filter((number) => notes & (1 << (number - 1)));
 }
 
-function mix(a: string, b: string, t: number) {
-    const parse = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    const va = parse(a);
-    const vb = parse(b);
-    const mixed = va.map((v, i) => Math.round(v + (vb[i] - v) * t));
-    return '#' + mixed.map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-
-function skyAt(progress: number) {
-    const stops: Array<[string, string, string]> = [
-        ['#0b1938', '#1b3a5c', '#2c5f6d'],
-        ['#27536f', '#3f8a8b', '#d9b26a'],
-        ['#7fb6c9', '#a8c8a3', '#ffd9a0'],
-    ];
-    const p = Math.min(1, Math.max(0, progress));
-    const segment = p < 0.5 ? 0 : 1;
-    const t = segment === 0 ? p * 2 : (p - 0.5) * 2;
-    const [top, mid, bottom] = stops[segment].map((color, i) => mix(color, stops[segment + 1][i], t));
-    return `linear-gradient(180deg, ${top} 0%, ${mid} 52%, ${bottom} 100%)`;
-}
-
 const SCENE_CSS = `
 @keyframes sg-pop { 0% { transform: scale(.4); opacity: .2; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
-@keyframes sg-ignite { 0%,100% { box-shadow: 0 0 0 2px rgba(251,191,36,.95), 0 0 14px 2px rgba(251,191,36,.55); } 50% { box-shadow: 0 0 0 2px rgba(251,191,36,.65), 0 0 6px 1px rgba(251,191,36,.3); } }
-@keyframes sg-float { 0%,100% { transform: translate3d(0,0,0); opacity: .15; } 50% { transform: translate3d(6px,-10px,0); opacity: .95; } }
+@keyframes sg-ignite { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes sg-bloom { 0% { transform: scale(.92); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
-@keyframes sg-shimmer { 0% { background-position: 0 0; } 100% { background-position: 220px 0; } }
 @keyframes sg-unitwave { 0% { transform: scale(1); filter: brightness(1); } 40% { transform: scale(1.16) translateY(-4px); filter: brightness(1.9); } 100% { transform: scale(1); filter: brightness(1); } }
 @keyframes sg-banner { 0% { opacity: 0; transform: scale(.55) translateY(14px); } 16% { opacity: 1; transform: scale(1.1); } 28% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02) translateY(-10px); } }
 @keyframes sg-burst { 0% { transform: translate(-50%,-50%) scale(1); opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.15); opacity: 0; } }
 @keyframes sg-ring { 0% { opacity: .95; transform: scale(.65); } 100% { opacity: 0; transform: scale(1.4); } }
 @keyframes sg-cascadebar { from { width: 100%; } to { width: 0%; } }
 @keyframes sg-heartbeat { 0%,100% { transform: scale(1); } 12% { transform: scale(1.08); } 24% { transform: scale(1); } 36% { transform: scale(1.05); } }
-@keyframes sg-lantern { 0%,100% { filter: drop-shadow(0 0 3px rgba(251,191,36,.35)); } 50% { filter: drop-shadow(0 0 9px rgba(251,191,36,.8)); } }
 [data-sg-reduced="true"] *, [data-sg-reduced="true"] *::before, [data-sg-reduced="true"] *::after {
   animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
 }
@@ -471,7 +430,7 @@ function CandidatePad({
                             'grid min-h-11 place-items-center rounded-lg border text-sm font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 ' +
                             (active
                                 ? 'border-amber-300 bg-amber-400/25 text-amber-100'
-                                : 'border-white/15 bg-white/5 text-teal-100 hover:bg-white/10')
+                                : 'border-white/15 bg-white/5 text-teal-100 hover:bg-white/10 md:border-[#182b29]/25 md:text-[#182b29]')
                         }
                     >
                         {number}
@@ -479,23 +438,6 @@ function CandidatePad({
                 );
             })}
         </div>
-    );
-}
-
-function Lantern({ lit }: { lit: boolean }) {
-    return (
-        <svg
-            viewBox="0 0 24 34"
-            aria-hidden="true"
-            className={'h-5 w-4 sm:h-9 sm:w-6 ' + (lit ? 'sg-lantern-lit' : 'opacity-45')}
-        >
-            <line x1="12" y1="0" x2="12" y2="6" stroke="#d9b26a" strokeWidth="1.6" />
-            <rect x="7" y="6" width="10" height="3" rx="1" fill="#d9b26a" />
-            <ellipse cx="12" cy="18" rx="8" ry="10" fill={lit ? '#fbbf24' : '#475569'} />
-            <ellipse cx="12" cy="18" rx="4.5" ry="6.5" fill={lit ? '#fde68a' : '#64748b'} />
-            <rect x="8" y="28" width="8" height="2.5" rx="1" fill="#d9b26a" />
-            <line x1="12" y1="30.5" x2="12" y2="34" stroke="#d9b26a" strokeWidth="1.4" />
-        </svg>
     );
 }
 
@@ -552,6 +494,7 @@ export default function Game({ locale }: GameProps) {
     const [cascadeSeq, setCascadeSeq] = useState(0);
     const [prunedCells, setPrunedCells] = useState<number[]>([]);
     const [visionDigit, setVisionDigit] = useState<number | null>(null);
+    const [highlightDigit, setHighlightDigit] = useState<number | null>(null);
     const [puzzleTechniques, setPuzzleTechniques] = useState<TechniqueCounts>({});
     const [sanctuary, setSanctuary] = useState<Sanctuary>(() => defaultSanctuary());
 
@@ -829,6 +772,7 @@ export default function Game({ locale }: GameProps) {
 
     function select(index: number, focus = false) {
         setSelected(index);
+        setHighlightDigit(board?.cells[index]?.value || null);
         if (hint && hint.index !== index) setHint(null);
         if (focus) focusCell(index);
     }
@@ -863,6 +807,7 @@ export default function Game({ locale }: GameProps) {
         window.clearTimeout(celebrationTimer.current);
         setPrunedCells([]);
         setVisionDigit(null);
+        setHighlightDigit(null);
         setPuzzleTechniques({});
         const next = read(current.rules);
         setBoard(next);
@@ -1074,6 +1019,7 @@ export default function Game({ locale }: GameProps) {
     function cellActivated(index: number) {
         if (visionDigit && !notesMode) {
             tryVisionPlace(index);
+            setHighlightDigit(visionDigit);
             return;
         }
         select(index);
@@ -1201,6 +1147,7 @@ export default function Game({ locale }: GameProps) {
             return;
         }
         enter(digit);
+        setHighlightDigit(digit);
     }
 
     function keyboard(event: KeyboardEvent<HTMLElement>) {
@@ -1223,6 +1170,7 @@ export default function Game({ locale }: GameProps) {
         } else if (/^[1-9]$/.test(key)) {
             event.preventDefault();
             enter(Number(key));
+            setHighlightDigit(Number(key));
         } else if (key === 'Backspace' || key === 'Delete' || key === '0') {
             event.preventDefault();
             erase();
@@ -1253,16 +1201,14 @@ export default function Game({ locale }: GameProps) {
     }
 
     const controlClass =
-        'min-h-10 rounded-xl border border-white/15 bg-white/5 px-1.5 py-1.5 text-xs font-bold text-teal-50 transition hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm';
-    const skyProgress = mode === 'rush' ? bloomProgress * (rushLeft / RUSH_SECONDS) : bloomProgress;
-    const skyBackground = skyAt(skyProgress);
+        'min-h-10 rounded-xl border border-white/15 bg-white/5 px-1.5 py-1.5 text-xs font-bold text-teal-50 transition hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm md:border-[#182b29]/25 md:text-[#182b29]';
 
     return (
         <section
             onKeyDown={keyboard}
             onPointerDown={() => unlockAudio(preferences.sound)}
             data-sg-reduced={preferences.reduceMotion}
-            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:w-full md:grid-cols-[auto_22rem] md:justify-center md:gap-x-4 md:gap-y-2"
+            className="relative flex flex-col overflow-hidden rounded-none border border-teal-200/20 bg-[#0b1626] text-teal-50 max-md:h-[calc(100dvh-52px)] sm:rounded-[2rem] sm:p-6 md:grid md:h-[calc(100dvh-3.5rem)] md:w-full md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-[auto_auto_auto_auto_minmax(0,1fr)] md:gap-x-4 md:gap-y-1 md:border-transparent md:bg-transparent md:px-4 md:pt-2 md:pb-4 md:text-[#182b29] md:rounded-none"
         >
             <style>{SCENE_CSS}</style>
             <div className="px-2 pt-2 sm:px-0 sm:pt-0 md:contents">
@@ -1270,30 +1216,32 @@ export default function Game({ locale }: GameProps) {
                     <span className="min-w-0 max-w-44 shrink-0 truncate rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-bold md:hidden">
                         {difficultyLabel}
                     </span>
-                    <div className="contents md:col-start-2 md:row-start-2 md:grid md:grid-cols-3 md:gap-2">
-                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
+                    <div className="contents md:col-start-2 md:row-start-3 md:grid md:grid-cols-3 md:gap-2 md:self-start">
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e] min-[420px]:inline">
                                 {copy.restored}
                             </span>
                             <span data-testid="sudoku-filled" className="text-xs font-black tabular-nums sm:text-sm">
                                 {board?.filled ?? 0}
-                                <span className="text-xs font-bold text-teal-100/50">/81</span>
+                                <span className="text-xs font-bold text-teal-100/50 md:text-[#51645e]">/81</span>
                             </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 min-[420px]:inline">
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="hidden text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e] min-[420px]:inline">
                                 {copy.gardens}
                             </span>
                             <span data-testid="sudoku-gardens" className="text-xs font-black tabular-nums sm:text-sm">
                                 {gardensDone}
-                                <span className="text-xs font-bold text-teal-100/50">/9</span>
+                                <span className="text-xs font-bold text-teal-100/50 md:text-[#51645e]">/9</span>
                             </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
-                            <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.harmony}</span>
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5 md:bg-black/5 md:flex-col md:items-start md:gap-0.5 md:rounded-2xl md:py-2">
+                            <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">
+                                {copy.harmony}
+                            </span>
                             <span
                                 data-testid="sudoku-harmony"
-                                className="text-xs font-black tabular-nums text-amber-200 sm:text-sm"
+                                className="text-xs font-black tabular-nums text-amber-200 sm:text-sm md:text-amber-700"
                             >
                                 {score}
                             </span>
@@ -1301,7 +1249,7 @@ export default function Game({ locale }: GameProps) {
                         {saved !== null && (
                             <p
                                 data-testid="sudoku-save-status"
-                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 sm:px-3 sm:py-1.5 md:col-span-3"
+                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 md:text-[#51645e] sm:px-3 sm:py-1.5 md:col-span-3 md:bg-black/5"
                             >
                                 <span
                                     aria-hidden="true"
@@ -1323,7 +1271,7 @@ export default function Game({ locale }: GameProps) {
                             {cascade >= 2 && (
                                 <span
                                     data-testid="sudoku-cascade"
-                                    className="shrink-0 rounded-full bg-amber-400/25 px-2 py-1 text-xs font-black text-amber-200 sm:px-3 sm:py-1.5"
+                                    className="shrink-0 rounded-full bg-amber-400/25 px-2 py-1 text-xs font-black text-amber-200 sm:px-3 sm:py-1.5 md:text-amber-800"
                                 >
                                     {copy.cascade} ×{cascade}
                                 </span>
@@ -1332,7 +1280,7 @@ export default function Game({ locale }: GameProps) {
                                 <span
                                     data-testid="sudoku-rush"
                                     className={
-                                        'shrink-0 rounded-full bg-rose-400/20 px-2 py-1 text-xs font-black tabular-nums text-rose-100 sm:ml-auto sm:px-3 sm:py-1.5 sm:text-sm' +
+                                        'shrink-0 rounded-full bg-rose-400/20 px-2 py-1 text-xs font-black tabular-nums text-rose-100 sm:ml-auto sm:px-3 sm:py-1.5 sm:text-sm md:text-rose-800' +
                                         (rushLeft <= 30 && !finished
                                             ? ' [animation:sg-heartbeat_1s_ease-in-out_infinite]'
                                             : '')
@@ -1343,11 +1291,13 @@ export default function Game({ locale }: GameProps) {
                             )}
                             <div
                                 className={
-                                    'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex md:ml-auto ' +
+                                    'hidden shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 min-[420px]:flex md:ml-auto md:bg-black/5 ' +
                                     (preferences.timer === 'always' ? 'md:flex' : 'md:hidden')
                                 }
                             >
-                                <span className="text-[0.65rem] font-bold text-teal-100/70">{copy.elapsed}</span>
+                                <span className="text-[0.65rem] font-bold text-teal-100/70 md:text-[#51645e]">
+                                    {copy.elapsed}
+                                </span>
                                 <span className="text-sm font-black tabular-nums">
                                     <Clock
                                         running={running}
@@ -1363,7 +1313,7 @@ export default function Game({ locale }: GameProps) {
                 </div>
 
                 <div className="mt-1.5 hidden items-center gap-2 sm:flex md:hidden" aria-label={copy.bloom}>
-                    <span className="hidden text-[0.65rem] font-black tracking-widest text-teal-100/60 sm:inline">
+                    <span className="hidden text-[0.65rem] font-black tracking-widest text-teal-100/60 md:text-[#51645e] sm:inline">
                         {copy.bloom}
                     </span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10 sm:h-2.5">
@@ -1372,14 +1322,14 @@ export default function Game({ locale }: GameProps) {
                             style={{ width: `${Math.round(bloomProgress * 100)}%` }}
                         />
                     </div>
-                    <span className="text-[0.65rem] font-bold tabular-nums text-teal-100/60">
+                    <span className="text-[0.65rem] font-bold tabular-nums text-teal-100/60 md:text-[#51645e]">
                         {rowsDone + colsDone + gardensDone}/27
                     </span>
                 </div>
 
                 {cascade >= 2 && (
                     <div
-                        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10 md:col-start-2 md:row-start-3 md:mt-0"
+                        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10 md:col-start-2 md:row-start-4 md:mt-0"
                         aria-hidden="true"
                     >
                         <div
@@ -1397,7 +1347,7 @@ export default function Game({ locale }: GameProps) {
                     <div className="mt-3 hidden items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm sm:flex md:col-start-1 md:row-start-2 md:mt-0 md:w-0 md:min-w-full md:max-w-[42rem]">
                         <div className="min-w-0">
                             <p className="font-black">{copy.coachTitle}</p>
-                            <p className="text-teal-100/70">{copy.coachBody}</p>
+                            <p className="text-teal-100/70 md:text-[#51645e]">{copy.coachBody}</p>
                         </div>
                         <button
                             type="button"
@@ -1415,8 +1365,10 @@ export default function Game({ locale }: GameProps) {
 
             <div
                 className={
-                    'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem]' +
-                    (coach ? ' sm:hidden' : '')
+                    !hint && !visionDigit && !notice
+                        ? 'sr-only'
+                        : 'mt-1.5 flex min-h-7 items-center rounded-xl bg-white/10 px-2 py-1 text-xs font-semibold text-teal-50 sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm md:col-span-2 md:row-start-1 md:mt-0 md:min-h-7 md:w-fit md:max-w-[36rem] md:bg-black/5 md:text-[#182b29]' +
+                          (coach ? ' sm:hidden' : '')
                 }
                 role="status"
                 aria-live="polite"
@@ -1431,7 +1383,9 @@ export default function Game({ locale }: GameProps) {
                         >
                             {format(copy.hintPlace, { number: hint.value })}
                         </button>
-                        <span className="text-[0.65rem] font-bold text-teal-100/60">{copy.hintCost}</span>
+                        <span className="text-[0.65rem] font-bold text-teal-100/60 md:text-[#51645e]">
+                            {copy.hintCost}
+                        </span>
                     </span>
                 ) : visionDigit ? (
                     <span className="flex flex-wrap items-center gap-2">
@@ -1451,62 +1405,14 @@ export default function Game({ locale }: GameProps) {
                 )}
             </div>
 
-            <div className="mt-2 grid min-h-0 flex-1 gap-4 md:contents">
+            <div className="mt-2 grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-4 md:contents">
                 <div
                     data-testid="sudoku-stage"
-                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden shadow-2xl sm:rounded-[1.6rem] md:col-start-1 md:row-start-4 md:w-fit"
-                    style={{ background: skyBackground }}
+                    className="relative isolate flex h-full min-h-0 flex-col overflow-hidden md:col-start-1 md:row-start-3 md:row-end-6"
                 >
-                    <svg
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 w-full"
-                        viewBox="0 0 100 40"
-                        preserveAspectRatio="none"
-                    >
-                        <path d="M0 18 Q18 8 38 15 T72 12 T100 16 V40 H0 Z" fill="#0a2530" opacity="0.75" />
-                        <path d="M0 28 Q25 20 50 26 T100 24 V40 H0 Z" fill="#071a24" opacity="0.9" />
-                    </svg>
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 opacity-50"
-                        style={{
-                            background:
-                                'linear-gradient(90deg, transparent, rgba(125,211,252,.35), transparent, rgba(251,191,36,.25), transparent)',
-                            backgroundSize: '220px 100%',
-                            animation: 'sg-shimmer 7s linear infinite',
-                        }}
-                    />
-                    {!preferences.reduceMotion &&
-                        FLIES.slice(0, Math.round(5 + bloomProgress * 9)).map(([left, top], i) => (
-                            <span
-                                key={i}
-                                aria-hidden="true"
-                                className="pointer-events-none absolute size-1.5 rounded-full bg-amber-200 blur-[1px]"
-                                style={{
-                                    left: `${left}%`,
-                                    top: `${top}%`,
-                                    animation: `sg-float ${3 + (i % 4)}s ease-in-out ${i * 0.45}s infinite`,
-                                }}
-                            />
-                        ))}
-                    <div className="relative flex min-h-0 flex-1 flex-col justify-start px-0 pt-1 sm:px-5 sm:pt-4 md:justify-center md:pb-12">
+                    <div className="relative flex min-h-0 flex-1 flex-col justify-end px-0 pt-1 pb-[calc(9.5rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 md:justify-start md:pb-0 md:pt-0 [container-type:size]">
                         <div
-                            className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-end justify-center gap-2 sm:gap-3"
-                            aria-label={copy.gardens}
-                        >
-                            {Array.from({ length: 9 }, (_, garden) => (
-                                <span
-                                    key={garden}
-                                    className={
-                                        completed[garden + 18] ? '[animation:sg-lantern_2.4s_ease-in-out_infinite]' : ''
-                                    }
-                                >
-                                    <Lantern lit={Boolean(completed[garden + 18])} />
-                                </span>
-                            ))}
-                        </div>
-                        <div
-                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 backdrop-blur-[2px] [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:w-[min(1280px,max(300px,calc(100vw_-_28.5rem)))] md:max-w-[1280px]"
+                            className="mx-auto mt-1 grid w-[min(100%,max(240px,calc(100dvh_-_310px)))] max-w-[640px] grid-cols-9 gap-0 rounded-none border-[3px] border-[#e6d7a8] bg-[#e6d7a8] p-0 [container-type:inline-size] sm:mt-2 sm:rounded-3xl sm:p-2 md:mt-0 md:max-w-[1280px] md:w-[min(100cqw,100cqh)]"
                             style={{
                                 background: '#e6d7a8',
                                 boxShadow: '0 18px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(120,90,20,.35)',
@@ -1517,10 +1423,7 @@ export default function Game({ locale }: GameProps) {
                                 const cell = board?.cells[index];
                                 const isSelected = selected === index;
                                 const isPeer = selected >= 0 && related(index, selected);
-                                const sameDigit =
-                                    selected >= 0 &&
-                                    Boolean(cell?.value) &&
-                                    board?.cells[selected]?.value === cell?.value;
+                                const isHighlighted = highlightDigit !== null && cell?.value === highlightDigit;
                                 const invalid = Boolean(checked && cell?.incorrect);
                                 const isIgnited = Boolean(board && ignited[index] && !finished);
                                 const inVision = visionHomes.has(index);
@@ -1555,6 +1458,7 @@ export default function Game({ locale }: GameProps) {
                                         data-incorrect={invalid}
                                         data-selected={isSelected}
                                         data-ignited={isIgnited}
+                                        data-highlighted={isHighlighted}
                                         aria-label={label}
                                         aria-pressed={isSelected}
                                         tabIndex={isSelected ? 0 : -1}
@@ -1563,7 +1467,7 @@ export default function Game({ locale }: GameProps) {
                                         onFocus={() => select(index, false)}
                                         onPointerEnter={(event) => cellSwept(index, event)}
                                         className={
-                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-[transform,filter,box-shadow] focus-visible:outline-3 focus-visible:outline-amber-300 ' +
+                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-none focus-visible:outline-3 focus-visible:outline-amber-300 ' +
                                             (cell?.given
                                                 ? 'border-stone-700 bg-linear-to-b from-stone-600 to-stone-800 text-amber-50 shadow-[inset_0_2px_0_rgba(255,255,255,.18),inset_0_-3px_0_rgba(0,0,0,.35)]'
                                                 : cell?.value
@@ -1572,7 +1476,9 @@ export default function Game({ locale }: GameProps) {
                                                       : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),0_4px_10px_rgba(0,0,0,.35)]'
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
                                             (isPeer && !cell?.given ? ' brightness-125' : '') +
-                                            (sameDigit && !isSelected ? ' ring-2 ring-amber-200/80' : '') +
+                                            (isHighlighted && !isSelected
+                                                ? ' ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,.65)]'
+                                                : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
                                             (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
                                             (inVision ? ' ring-2 ring-cyan-300' : '') +
@@ -1601,6 +1507,13 @@ export default function Game({ locale }: GameProps) {
                                             ...(completed[garden + 18] && !isSelected
                                                 ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.45)' }
                                                 : {}),
+                                            ...(isHighlighted && cell?.value && !cell.conflict
+                                                ? {
+                                                      background: 'linear-gradient(180deg, #fbbf24, #f97316)',
+                                                      color: '#451a03',
+                                                      boxShadow: '0 0 12px rgba(249,115,22,.65)',
+                                                  }
+                                                : {}),
                                             ...(finished
                                                 ? {
                                                       animation: 'sg-bloom 1s ease-out both',
@@ -1608,7 +1521,10 @@ export default function Game({ locale }: GameProps) {
                                                   }
                                                 : {}),
                                             ...(isIgnited && !isSelected
-                                                ? { animation: 'sg-ignite 1.6s ease-in-out infinite' }
+                                                ? {
+                                                      boxShadow:
+                                                          '0 0 0 2px rgba(251,191,36,.8), 0 0 10px 1px rgba(251,191,36,.45)',
+                                                  }
                                                 : {}),
                                             ...(celebrationOrder.has(index)
                                                 ? {
@@ -1654,7 +1570,7 @@ export default function Game({ locale }: GameProps) {
                                         ) : isIgnited ? (
                                             <span
                                                 aria-hidden="true"
-                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(251,191,36,.8)]"
+                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(251,191,36,.8)] [animation:sg-ignite_1.6s_ease-in-out_infinite]"
                                             />
                                         ) : null}
                                         {invalid && (
@@ -1800,11 +1716,11 @@ export default function Game({ locale }: GameProps) {
                     )}
                 </div>
 
-                <div className="grid min-h-0 gap-3 md:col-start-2 md:row-start-4">
+                <div className="grid min-h-0 gap-3 md:col-start-2 md:row-start-5">
                     <div
                         className={
                             'fixed inset-x-0 bottom-0 ' +
-                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:rounded-[1.6rem] md:border md:p-5'
+                            'z-40 grid gap-2 border-t border-white/10 bg-[#0b1626]/95 px-2 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] backdrop-blur sm:rounded-t-[1.6rem] sm:border-x sm:border-t sm:bg-white/5 sm:p-4 md:static md:h-full md:min-h-0 md:overflow-y-auto md:rounded-[1.6rem] md:border md:border-[#182b29]/15 md:p-5 md:backdrop-blur-none'
                         }
                     >
                         <div className="hidden items-center gap-1.5 md:flex" role="group" aria-label={copy.difficulty}>
@@ -1820,7 +1736,7 @@ export default function Game({ locale }: GameProps) {
                                         'min-h-9 flex-1 rounded-full px-2 text-xs font-black transition focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 ' +
                                         (difficulty === level
                                             ? 'bg-amber-400 text-teal-950'
-                                            : 'bg-white/10 text-teal-50 hover:bg-white/20')
+                                            : 'bg-white/10 text-teal-50 hover:bg-white/20 md:text-[#182b29]')
                                     }
                                 >
                                     {label}
@@ -1830,7 +1746,7 @@ export default function Game({ locale }: GameProps) {
                         <div className="hidden items-center justify-between gap-2 sm:flex">
                             <div>
                                 <h3 className="text-xl font-black">{copy.palette}</h3>
-                                <p className="text-xs text-teal-100/60">
+                                <p className="text-xs text-teal-100/60 md:text-[#51645e]">
                                     {chosen
                                         ? copy.row +
                                           ' ' +
@@ -1841,7 +1757,7 @@ export default function Game({ locale }: GameProps) {
                                           (colOf(selected) + 1)
                                         : copy.select}
                                 </p>
-                                <p className="mt-0.5 text-[0.7rem] font-semibold text-amber-200/80">
+                                <p className="mt-0.5 text-[0.7rem] font-semibold text-amber-200/80 md:text-amber-700">
                                     {copy.visionHint}
                                 </p>
                             </div>
@@ -1875,7 +1791,7 @@ export default function Game({ locale }: GameProps) {
                                     'min-h-7 shrink-0 rounded-full px-2.5 text-[0.65rem] font-black transition focus-visible:outline-3 focus-visible:outline-rose-300 disabled:opacity-40 sm:min-h-8 sm:px-3 md:min-h-9 md:px-4 md:text-xs ' +
                                     (mode === 'rush'
                                         ? 'bg-rose-400 text-rose-950'
-                                        : 'bg-white/10 text-rose-100 hover:bg-rose-400/20')
+                                        : 'bg-white/10 text-rose-100 hover:bg-rose-400/20 md:text-rose-800')
                                 }
                             >
                                 {copy.rush}
@@ -1903,12 +1819,15 @@ export default function Game({ locale }: GameProps) {
                                         onPointerCancel={padPointerClear}
                                         onClick={() => padClick(number)}
                                         className={
-                                            'grid min-h-10 touch-manipulation place-items-center rounded-xl border px-0.5 py-1 shadow-[0_3px_0_rgba(0,0,0,.4)] transition active:translate-y-0.5 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-45 sm:min-h-14 sm:py-1.5 ' +
+                                            'grid min-h-10 touch-manipulation place-items-center rounded-xl border px-0.5 py-1 shadow-[0_3px_0_rgba(0,0,0,.4)] transition-none active:translate-y-0.5 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-45 sm:min-h-14 sm:py-1.5 ' +
                                             (visionDigit === number
                                                 ? 'border-cyan-300 bg-cyan-400/30 text-cyan-50'
                                                 : done
                                                   ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100'
-                                                  : 'border-amber-200/40 bg-linear-to-b from-amber-200/90 to-amber-500/90 text-teal-950 hover:-translate-y-0.5')
+                                                  : 'border-amber-200/40 bg-linear-to-b from-amber-200/90 to-amber-500/90 text-teal-950 hover:-translate-y-0.5') +
+                                            (highlightDigit === number && visionDigit !== number
+                                                ? ' ring-2 ring-amber-600'
+                                                : '')
                                         }
                                     >
                                         <span className="text-lg font-black sm:text-2xl">{number}</span>
@@ -1963,11 +1882,11 @@ export default function Game({ locale }: GameProps) {
                                 {copy.newPuzzle}
                             </button>
                         </div>
-                        <p className="hidden rounded-2xl bg-black/25 p-3 text-xs leading-relaxed text-teal-100/65 md:block">
+                        <p className="hidden rounded-2xl bg-black/25 p-3 text-xs leading-relaxed text-teal-100/65 md:block md:bg-black/[0.04] md:text-[#51645e]">
                             {copy.instructions}
                         </p>
-                        <div className="hidden rounded-2xl bg-black/25 p-3 text-xs text-teal-100/70 md:block">
-                            <p className="font-black text-amber-200">{copy.sanctuary}</p>
+                        <div className="hidden rounded-2xl bg-black/25 p-3 text-xs text-teal-100/70 md:block md:bg-black/[0.04] md:text-[#51645e]">
+                            <p className="font-black text-amber-200 md:text-amber-700">{copy.sanctuary}</p>
                             <p>
                                 {format(copy.sanctuaryLine, { puzzles: sanctuary.puzzles, gardens: sanctuary.gardens })}
                             </p>
@@ -2105,7 +2024,11 @@ export default function Game({ locale }: GameProps) {
                         {copy.confirmBody}
                     </AlertDialogDescription>
                     <div className="mt-5 grid grid-cols-2 gap-2">
-                        <AlertDialogClose value="cancel" data-testid="sudoku-confirm-cancel" className={controlClass}>
+                        <AlertDialogClose
+                            value="cancel"
+                            data-testid="sudoku-confirm-cancel"
+                            className={controlClass + ' md:border-white/15 md:text-teal-50'}
+                        >
                             {copy.cancel}
                         </AlertDialogClose>
                         <AlertDialogClose
