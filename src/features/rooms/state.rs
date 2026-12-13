@@ -154,6 +154,10 @@ fn digest(token: &str) -> [u8; 32] {
 }
 
 impl Room {
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
     pub fn instance(&self) -> &str {
         &self.instance
     }

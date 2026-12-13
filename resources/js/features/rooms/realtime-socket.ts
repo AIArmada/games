@@ -57,6 +57,7 @@ const MAX_PENDING_INPUTS = 16;
 const MAX_FRAME_HISTORY = 3;
 const PROTOCOL_CLOSE = 4002;
 const REVOKED_CLOSE = 4403;
+const SUPERSEDED_CLOSE = 4409;
 
 export function roomWebSocketUrl(credentials: Credentials, round: string) {
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -669,6 +670,12 @@ export class RealtimeSocket {
             this.pending.clear();
             this.setStatus('revoked');
             this.onRevoked();
+            return;
+        }
+        if (code === SUPERSEDED_CLOSE) {
+            // The admission is still valid; only this round ended or was replaced. Stop the
+            // stale transport and let the parent resync over canonical HTTP.
+            this.expireWithoutEnd();
             return;
         }
         if (code === 1000) {

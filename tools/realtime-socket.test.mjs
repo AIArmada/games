@@ -337,6 +337,17 @@ await test('reconnect attempts are bounded and revocation never reconnects', () 
     revoked.advance(60_000);
     assert.equal(revoked.sockets.length, 1);
     revoked.socket.destroy();
+
+    const superseded = harness();
+    superseded.current.open();
+    superseded.current.receive(message('welcome', frame()));
+    superseded.current.serverClose(4409);
+    assert.equal(superseded.calls.revoked, 0, 'superseded transport must not revoke the admission');
+    assert.equal(superseded.socket.controls.status(), 'unavailable');
+    assert.deepEqual(superseded.calls.ends, [null], 'parent resyncs over canonical HTTP');
+    superseded.advance(60_000);
+    assert.equal(superseded.sockets.length, 1, 'superseded socket does not retry the stale round');
+    superseded.socket.destroy();
 });
 
 await test('ping/pong keeps the best bounded clock offset and ignores stale pongs', () => {

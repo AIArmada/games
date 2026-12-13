@@ -42,7 +42,11 @@ impl CloseReason {
     pub(super) fn code(self) -> u16 {
         match self {
             Self::LeaseLost => 1012,
-            Self::Revoked | Self::RoomClosed | Self::RoundSuperseded => 4403,
+            // RoundSuperseded is deliberately distinct from revocation: the admission is still
+            // valid, only this round's transport is stale. Clients stop the old socket and
+            // resync over canonical HTTP without losing the admission.
+            Self::RoundSuperseded => 4409,
+            Self::Revoked | Self::RoomClosed => 4403,
         }
     }
 

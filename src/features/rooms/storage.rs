@@ -44,6 +44,15 @@ if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
 redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[3])
 return 1
 "#;
+const REPLACE_WM: &str = r#"
+local rev = redis.call('HGET', KEYS[1], 'rev')
+if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
+if redis.call('HGET', KEYS[1], 'gen') ~= ARGV[2] then return 0 end
+local floor = tonumber(redis.call('GET', KEYS[2]) or '0')
+if floor >= tonumber(ARGV[4]) then return 0 end
+redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[3])
+return 1
+"#;
 const DELETE: &str = r#"
 local rev = redis.call('HGET', KEYS[1], 'rev')
 if not rev or tonumber(rev) ~= tonumber(ARGV[1]) then return 0 end
@@ -145,14 +154,30 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
     }
 }
 
-async fn replace(key: &str, stored: &Version) -> laravel::Result<bool> {
-    let changed: i64 = redis::default_connection()?
-        .eval(REPLACE)
-        .key(key)
-        .arg(stored.rev)
-        .arg(&stored.generation)
-        .arg(serde_json::to_string(&stored.room)?)
-        .await?;
+async fn replace(key: &str, stored: &Version, watermark: Option<(&str, u64)>) -> laravel::Result<bool> {
+    let payload = serde_json::to_string(&stored.room)?;
+    let changed: i64 = match watermark {
+        Some((published, candidate)) => {
+            redis::default_connection()?
+                .eval(REPLACE_WM)
+                .key(key)
+                .key(published)
+                .arg(stored.rev)
+                .arg(&stored.generation)
+                .arg(payload)
+                .arg(candidate)
+                .await?
+        }
+        None => {
+            redis::default_connection()?
+                .eval(REPLACE)
+                .key(key)
+                .arg(stored.rev)
+                .arg(&stored.generation)
+                .arg(payload)
+                .await?
+        }
+    };
     Ok(changed == 1)
 }
 
@@ -234,7 +259,17 @@ pub(super) async fn change_from<T>(
             Some(mutation) => mutation,
             None => begin(key).await?,
         };
-        let result = match apply(&mut stored.room, now_ms()) {
+        // Watermark: a lifecycle snapshot must outrank every frame the actor already published
+        // for the current realtime round. Raise the domain revision above the published floor
+        // before applying, and let REPLACE atomically reject any candidate at/below the floor.
+        // Lookup failures fail closed: no lifecycle write may bypass the watermark.
+        let at = now_ms();
+        let watermark_round = stored.room.realtime_round_at(at).map(|round| round.id);
+        if let Some(round) = &watermark_round {
+            let floor = published_revision(stored.room.code(), round).await?;
+            stored.room.raise_revision(floor.saturating_add(1));
+        }
+        let result = match apply(&mut stored.room, at) {
             Ok(result) => result,
             Err(error) => {
                 let unchanged = version(key)
@@ -251,8 +286,17 @@ pub(super) async fn change_from<T>(
         if stored.room.expires_at * 1_000 <= now_ms() {
             return Err(laravel::abort(404));
         }
+        let watermark = match (&result, &watermark_round) {
+            (Change::Save(_), Some(round)) => published_key(stored.room.code(), round)
+                .ok()
+                .map(|key| (key, stored.room.revision())),
+            _ => None,
+        };
         let (committed, result) = match result {
-            Change::Save(result) => (replace(key, &stored).await?, result),
+            Change::Save(result) => (
+                replace(key, &stored, watermark.as_ref().map(|(k, c)| (k.as_str(), *c))).await?,
+                result,
+            ),
             Change::Delete(result) => (delete(key, &stored).await?, result),
         };
         drop(lease);
@@ -690,7 +734,7 @@ mod tests {
         assert_eq!(count, 1);
         let mut existing = version(&first).await?.unwrap();
         existing.room.set_locked(true);
-        assert!(replace(&first, &existing).await?);
+        assert!(replace(&first, &existing, None).await?);
         let existing = version(&first).await?.unwrap();
         assert!(delete(&first, &existing).await?);
         assert!(create(&second, &room("NEXT")).await.is_err());
@@ -714,24 +758,24 @@ mod tests {
         let mut current = version(&key).await?.unwrap();
         let ttl_before: i64 = redis::default_connection()?.command("PTTL").arg(&key).await?;
         current.room.set_locked(true);
-        assert!(replace(&key, &current).await?);
+        assert!(replace(&key, &current, None).await?);
         let ttl_after: i64 = redis::default_connection()?.command("PTTL").arg(&key).await?;
         assert!(ttl_after > 0 && ttl_after <= ttl_before);
         stale.room.set_locked(false);
-        assert!(!replace(&key, &stale).await?);
+        assert!(!replace(&key, &stale, None).await?);
         assert!(!delete(&key, &stale).await?);
         let locked = version(&key).await?.unwrap();
         assert!(delete(&key, &locked).await?);
         assert!(read(&key).await?.is_none());
-        assert!(!replace(&key, &locked).await?);
+        assert!(!replace(&key, &locked, None).await?);
 
         let replacement = room("TEST");
         assert!(create(&key, &replacement).await?);
         // Both rooms start at storage revision 0; the generation guard rejects the stale writer.
         assert_eq!(original.rev, 0);
-        assert!(!replace(&key, &original).await?);
+        assert!(!replace(&key, &original, None).await?);
         assert!(!delete(&key, &original).await?);
-        assert!(!replace(&key, &locked).await?);
+        assert!(!replace(&key, &locked, None).await?);
         assert!(!delete(&key, &locked).await?);
         let count: i64 = redis::default_connection()?
             .command("ZCARD")
@@ -773,6 +817,72 @@ mod tests {
         assert!(waiter.await.is_err());
         drop(held);
         assert!(!room_locks().lock().unwrap().contains_key(&key));
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn watermark_rejects_candidates_at_or_below_the_published_floor() -> laravel::Result<()> {
+        use crate::features::rooms::state::AdmissionKind;
+        let now = now_ms();
+        let mut room = room("TEST");
+        for index in 0..2 {
+            room.join(
+                format!("player-{index}"),
+                format!("PAIR{index:02}"),
+                &str::random(48),
+                AdmissionKind::Player,
+                now - 3_200,
+            )
+            .map_err(|_| laravel::abort(409))?;
+            room.approve(&format!("player-{index}"), now - 3_200)
+                .map_err(|_| laravel::abort(409))?;
+        }
+        room.start_round("pulse-dash", "round-test".into(), now - 3_200, 1)
+            .map_err(|_| laravel::abort(409))?;
+        let key = key("TEST")?;
+        assert!(create(&key, &room).await?);
+        let lease = lease_key("TEST", "round-test")?;
+        let token = str::random(48);
+        assert!(acquire_lease(&lease, &token, 4_000).await?);
+
+        // Actor publishes a high frame revision: the floor becomes 500 atomically.
+        let stored = version(&key).await?.unwrap();
+        let frame = serde_json::json!({ "t": "frame", "epoch": token }).to_string();
+        assert!(matches!(
+            publish_fenced("TEST", "round-test", &token, stored.rev, &frame, Some(500)).await?,
+            Publish::Sent
+        ));
+        assert_eq!(published_revision("TEST", "round-test").await?, 500);
+
+        // A lifecycle candidate read before the floor existed (revision 3) must be rejected
+        // by REPLACE_WM, while a candidate raised above the floor commits.
+        let mut stale = version(&key).await?.unwrap();
+        stale.room.set_locked(true);
+        let low = published_key("TEST", "round-test")?;
+        assert!(!replace(&key, &stale, Some((&low, stale.room.revision()))).await?);
+        stale.room.raise_revision(501);
+        assert!(replace(&key, &stale, Some((&low, stale.room.revision()))).await?);
+        assert!(read(&key).await?.unwrap().revision() > 500);
+
+        // A plain lifecycle change_from (no manual raise by the caller) must itself raise the
+        // snapshot above the published floor and persist exactly that raised revision.
+        let snapshot = change_from(&key, None, |room, _at| {
+            room.set_locked(false);
+            Ok(Change::Save(room.snapshot(Role::Host, _at)))
+        })
+        .await?;
+        assert!(
+            snapshot.revision > 500,
+            "lifecycle snapshot must outrank published frames"
+        );
+        assert_eq!(read(&key).await?.unwrap().revision(), snapshot.revision);
+
+        // The actor's next publication under its stale expected revision must Refresh, never
+        // emit a frame at or below the watermark the lifecycle snapshot established.
+        assert!(matches!(
+            publish_fenced("TEST", "round-test", &token, stored.rev, &frame, Some(500)).await?,
+            Publish::Refresh
+        ));
+        Ok(())
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]

@@ -207,13 +207,17 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
     .await;
 }
 
-/// Validate an admission and exact round against one room. Used for the canonical welcome
-/// recheck so a revocation committed after the handshake can never fall through on stale watch
-/// state, even when the watch room carries a newer simulation revision.
-fn admitted(room: &Room, credential: &Credential, at: i64, id: &str) -> Option<Role> {
-    let role = credential.role(room, at)?;
-    let snapshot = room.snapshot(role, at);
-    current_round(&snapshot, id).then_some(role)
+/// Canonical welcome classification: a missing role is a revocation (4403); a valid admission
+/// whose exact round is no longer current is superseded (4409). Generation changes are handled
+/// by the caller as 4403 before this classification.
+fn welcome_close(room: &Room, credential: &Credential, at: i64, id: &str) -> Option<u16> {
+    let Some(role) = credential.role(room, at) else {
+        return Some(4403);
+    };
+    if !current_round(&room.snapshot(role, at), id) {
+        return Some(4409);
+    }
+    None
 }
 
 /// Project a non-terminal frame. While the authoritative terminal checkpoint is pending, the
@@ -354,12 +358,16 @@ async fn run(session: Session) {
         Ok(Some(canonical)) if canonical.instance() == current.instance() => {
             // Admission and round identity are canonical. A higher simulation revision in the
             // watch cache must never resurrect a revoked admission or a superseded round.
-            let Some(canonical_role) = admitted(&canonical, &credential, at, &id) else {
-                close(&mut socket, 4403, "admission revoked").await;
+            if let Some(code) = welcome_close(&canonical, &credential, at, &id) {
+                let reason = if code == 4403 {
+                    "admission revoked"
+                } else {
+                    "round superseded"
+                };
+                close(&mut socket, code, reason).await;
                 reservation.release().await;
                 return;
-            };
-            let _ = canonical_role;
+            }
             finished = storage::finalized(&code, &id).await.unwrap_or(false);
             if finished {
                 // The marker may have landed after the canonical read above; reload the
@@ -412,7 +420,7 @@ async fn run(session: Session) {
     let own_admission = welcome.own_id.clone();
     let mut last_revision = welcome.revision;
     if !current_round(&welcome, &id) && !finished {
-        close(&mut socket, 4403, "round superseded").await;
+        close(&mut socket, 4409, "round superseded").await;
         reservation.release().await;
         return;
     }
@@ -635,7 +643,7 @@ async fn run(session: Session) {
                 };
                 let snapshot = projection(&room, role, at, ends_at);
                 if !current_round(&snapshot, &id) {
-                    close(&mut socket, 4403, "round superseded").await;
+                    close(&mut socket, 4409, "round superseded").await;
                     break 'connection;
                 }
                 last_revision = snapshot.revision;
@@ -701,6 +709,7 @@ async fn ack(socket: &mut WebSocket, sequence: u32, accepted: bool, retry_after_
 
 #[cfg(test)]
 mod tests {
+    use super::super::actor::CloseReason;
     use super::*;
 
     fn tiny_streams() -> laravel::Application {
@@ -787,22 +796,46 @@ mod tests {
     }
 
     #[test]
+    fn welcome_classification_splits_revocation_from_round_supersession() {
+        let at = 1_800_000_000_000;
+        let (mut room, credential, id) = pulse_room(at);
+        assert_eq!(welcome_close(&room, &credential, at, &id), None);
+        assert_eq!(
+            welcome_close(&room, &credential, at, "other-round"),
+            Some(4409),
+            "valid admission, wrong round: superseded transport, admission preserved"
+        );
+        room.remove("player-0").unwrap();
+        assert_eq!(
+            welcome_close(&room, &credential, at, &id),
+            Some(4403),
+            "revoked admission: authorization lost"
+        );
+        assert_eq!(CloseReason::RoundSuperseded.code(), 4409);
+        assert_eq!(CloseReason::Revoked.code(), 4403);
+        assert_eq!(CloseReason::RoomClosed.code(), 4403);
+        assert_eq!(CloseReason::LeaseLost.code(), 1012);
+    }
+
+    #[test]
     fn canonical_revocation_fails_welcome_validation_even_with_a_newer_watch_room() {
         let at = 1_800_000_000_000;
         let (mut canonical, credential, id) = pulse_room(at);
         let mut watch: Room = serde_json::from_value(serde_json::to_value(&canonical).unwrap()).unwrap();
         watch.raise_revision(canonical.revision() + 100);
-        assert!(admitted(&canonical, &credential, at, &id).is_some());
+        assert_eq!(welcome_close(&canonical, &credential, at, &id), None);
         canonical.remove("player-0").unwrap();
-        assert!(
-            admitted(&canonical, &credential, at, &id).is_none(),
+        assert_eq!(
+            welcome_close(&canonical, &credential, at, &id),
+            Some(4403),
             "a canonical revocation must fail closed regardless of watch revision"
         );
-        assert!(
-            admitted(&watch, &credential, at, &id).is_some(),
+        assert_eq!(
+            welcome_close(&watch, &credential, at, &id),
+            None,
             "the stale watch room still believes the admission exists; canonical state governs"
         );
-        assert!(admitted(&watch, &credential, at, "other-round").is_none());
+        assert_eq!(welcome_close(&watch, &credential, at, "other-round"), Some(4409));
     }
 
     #[test]
