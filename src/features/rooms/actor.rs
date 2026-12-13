@@ -860,6 +860,31 @@ async fn finish(owner: &mut Owner) -> laravel::Result<()> {
     Ok(())
 }
 
+#[derive(Debug)]
+enum EnqueueError {
+    /// Bounded queue overflowed on an input; caller answers it with a fenced rejection.
+    Overflow {
+        admission: String,
+        sequence: u32,
+    },
+    Closed,
+}
+
+/// Enqueue one command. Controls use FIFO backpressure (`send().await`) so they are never
+/// dropped or overtaken by later Pub/Sub inputs; inputs fail fast for a fenced rejection.
+async fn enqueue(sender: &mpsc::Sender<Command>, command: Command) -> Result<(), EnqueueError> {
+    match sender.try_send(command) {
+        Ok(()) => Ok(()),
+        Err(mpsc::error::TrySendError::Full(Command::Input {
+            admission, sequence, ..
+        })) => Err(EnqueueError::Overflow { admission, sequence }),
+        Err(mpsc::error::TrySendError::Full(Command::Control)) => {
+            sender.send(Command::Control).await.map_err(|_| EnqueueError::Closed)
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => Err(EnqueueError::Closed),
+    }
+}
+
 async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, token: String) {
     let channel = match storage::input_channel(&code, &round) {
         Ok(channel) => channel,
@@ -908,24 +933,24 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
         let Some(sender) = sender else {
             return;
         };
-        if let Err(mpsc::error::TrySendError::Full(Command::Input {
-            admission, sequence, ..
-        })) = sender.try_send(command)
-        {
-            let message = RelayOut::Acks {
-                epoch: token.clone(),
-                items: vec![AckItem {
-                    admission: admission.clone(),
-                    sequence,
-                    accepted: false,
-                    retry_after_ms: Some(100),
-                }],
-            };
-            let Ok(message) = serde_json::to_string(&message) else {
-                continue;
-            };
-            let expected = hub.expected_rev.load(Ordering::SeqCst);
-            let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
+        match enqueue(&sender, command).await {
+            Ok(()) => {}
+            Err(EnqueueError::Closed) => return,
+            Err(EnqueueError::Overflow { admission, sequence }) => {
+                let message = RelayOut::Acks {
+                    epoch: token.clone(),
+                    items: vec![AckItem {
+                        admission,
+                        sequence,
+                        accepted: false,
+                        retry_after_ms: Some(100),
+                    }],
+                };
+                if let Ok(message) = serde_json::to_string(&message) {
+                    let expected = hub.expected_rev.load(Ordering::SeqCst);
+                    let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
+                }
+            }
         }
     }
 }
@@ -1485,6 +1510,64 @@ mod tests {
             .unwrap();
         assert_eq!(player.sequence, 1, "only the acknowledged batch may checkpoint");
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn full_queue_preserves_control_fifo_and_rejects_overflow_input() {
+        let (sender, mut receiver) = mpsc::channel(1);
+        sender
+            .send(Command::Input {
+                admission: "a".into(),
+                sequence: 1,
+                value: 0,
+            })
+            .await
+            .unwrap();
+        // Queue full: a control must wait (backpressure), an input must overflow immediately.
+        let control_sender = sender.clone();
+        let control = tokio::spawn(async move { enqueue(&control_sender, Command::Control).await });
+        tokio::task::yield_now().await;
+        assert!(
+            !control.is_finished(),
+            "control waits behind the full queue instead of dropping"
+        );
+        match enqueue(
+            &sender,
+            Command::Input {
+                admission: "b".into(),
+                sequence: 2,
+                value: 0,
+            },
+        )
+        .await
+        {
+            Err(EnqueueError::Overflow { admission, sequence }) => {
+                assert_eq!(admission, "b");
+                assert_eq!(sequence, 2);
+            }
+            _ => panic!("overflow input must fail fast on a full queue"),
+        }
+        assert!(matches!(
+            receiver.recv().await,
+            Some(Command::Input { sequence: 1, .. })
+        ));
+        assert!(matches!(control.await.unwrap(), Ok(())), "control enqueues after drain");
+        assert!(matches!(receiver.recv().await, Some(Command::Control)));
+        // A later input cannot overtake the queued control.
+        enqueue(
+            &sender,
+            Command::Input {
+                admission: "b".into(),
+                sequence: 3,
+                value: 0,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            receiver.recv().await,
+            Some(Command::Input { sequence: 3, .. })
+        ));
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]
