@@ -32,7 +32,7 @@ await test('rejects insecure CSP and mismatched deployed asset content or MIME',
         'referrer-policy': 'no-referrer',
         'content-security-policy': policy,
     });
-    assert.doesNotThrow(() => verifyPageHeaders(headers));
+    assert.doesNotThrow(() => verifyPageHeaders(headers, 'https://games.example'));
     for (const bad of [
         policy.replace('wss://', 'ws://'),
         policy.replace('games.example', '*'),
@@ -42,19 +42,23 @@ await test('rejects insecure CSP and mismatched deployed asset content or MIME',
         policy.replace('games.example:443', 'games.example:000'),
         policy.replace('games.example:443', 'games.example:443/path'),
         policy.replace('games.example:443', 'games.example:65536'),
-        policy + ' wss://other.example:443',
+        policy + ' wss://other.example:443 wss://third.example:443',
         policy + "; script-src-elem 'unsafe-inline'",
         policy + "; script-src 'none'",
         policy.replace("img-src 'self' data: blob:", 'img-src *'),
         policy.replace("style-src 'self' 'unsafe-inline'; ", ''),
     ]) {
         headers.set('content-security-policy', bad);
-        assert.throws(() => verifyPageHeaders(headers), undefined, bad);
+        assert.throws(() => verifyPageHeaders(headers, 'https://games.example'), undefined, bad);
     }
+    headers.set('content-security-policy', policy + ' wss://reverb.example:443');
+    assert.doesNotThrow(() => verifyPageHeaders(headers, 'https://games.example'));
+    headers.set('content-security-policy', policy.replace('games.example', 'other.example'));
+    assert.throws(() => verifyPageHeaders(headers, 'https://games.example'), /Missing exact same-origin/);
     headers.set('content-security-policy', policy + '; upgrade-insecure-requests');
-    assert.doesNotThrow(() => verifyPageHeaders(headers));
+    assert.doesNotThrow(() => verifyPageHeaders(headers, 'https://games.example'));
     headers.set('content-security-policy', policy.replace('wss://', 'ws://'));
-    assert.doesNotThrow(() => verifyPageHeaders(headers, true));
+    assert.doesNotThrow(() => verifyPageHeaders(headers, 'http://games.example:443', true));
     const bytes = Buffer.from([0, 97, 115, 109]);
     assert.doesNotThrow(() => verifyAsset('rules.wasm', 'application/wasm', bytes, bytes));
     assert.throws(() => verifyAsset('rules.wasm', 'text/html', bytes, bytes));
@@ -150,13 +154,19 @@ await test('release WASM assets must equal the actual compiled rules for every r
 
 await test('runtime Reverb endpoint agrees with the exact CSP source and contains no secret', () => {
     const endpoint = { key: 'public-key', host: 'playroom.local', port: 8443, scheme: 'https' };
-    const headers = new Headers({ 'content-security-policy': "connect-src 'self' wss://playroom.local:8443" });
-    assert.doesNotThrow(() => verifyRealtimeEndpoint(headers, endpoint));
-    assert.throws(() => verifyRealtimeEndpoint(headers, null));
-    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, host: 'other.local' }), /differs from CSP/);
-    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, scheme: 'http' }), /differs from CSP/);
-    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, secret: 'private' }));
-    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, key: '' }));
+    const origin = 'https://games.example';
+    const headers = new Headers({
+        'content-security-policy': "connect-src 'self' wss://games.example:443 wss://playroom.local:8443",
+    });
+    assert.doesNotThrow(() => verifyRealtimeEndpoint(headers, endpoint, origin));
+    assert.throws(() => verifyRealtimeEndpoint(headers, null, origin));
+    assert.throws(
+        () => verifyRealtimeEndpoint(headers, { ...endpoint, host: 'other.local' }, origin),
+        /differs from CSP/,
+    );
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, scheme: 'http' }, origin), /differs from CSP/);
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, secret: 'private' }, origin));
+    assert.throws(() => verifyRealtimeEndpoint(headers, { ...endpoint, key: '' }, origin));
 });
 
 await test('room service denial is explicit and local only', () => {

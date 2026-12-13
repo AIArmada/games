@@ -12,7 +12,7 @@ const shared = new Set([
     'resources/js/features/games/local-input',
     'resources/js/features/games/SplitScreen',
     'resources/js/features/rooms/cartridges',
-    'resources/js/features/rooms/continuous-input',
+    'resources/js/features/rooms/realtime-socket',
 ]);
 
 const discovery = new Map([

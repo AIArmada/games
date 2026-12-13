@@ -9,7 +9,7 @@ Browser portal / play page / party page
     -> Inertia pages + lazy cartridge
     -> local TypeScript or WASM rules (solo and local)
     -> HTTP room commands and snapshots (party)
-    -> Reverb private admission invalidations and authorized SSE frames (party)
+    -> Reverb private admission invalidations and one authenticated realtime WebSocket per admission/round (party)
 Laravel Rust
     -> routes -> feature-owned operations -> pure state transition
     -> build-generated catalog (read only)
@@ -27,7 +27,7 @@ Independent benchmark crate (Bevy; not server-linked)
 | src/features/catalog | Embedded typed manifest catalog; shared build/runtime schema and read-only lookup |
 | build.rs | Build-time manifest discovery and validation; generates catalog.json in OUT_DIR |
 | src/http/handlers/games.rs | Catalog and play-page transport |
-| src/features/rooms/{mod.rs,state.rs,http.rs,realtime.rs} | Exclusive room-cache authority, transitions and API adaptation |
+| src/features/rooms/{mod.rs,state.rs,http.rs,realtime.rs,actor.rs,storage.rs,ws.rs} | Exclusive room-cache authority, transitions, fenced realtime actor and API adaptation |
 | games/fast-tap/{rules.rs,party.rs} | Solo scoring and party-round domain rules |
 | games/* | Owned manifest, mode entrypoints, TypeScript or Rust rules, assets and tests |
 | resources/js/features/games | Shell, localization, lazy discovery, WASM loader, thumbnails, error boundary |
@@ -43,7 +43,7 @@ The existing Laravel paths are intentional; do not move them to branded architec
 
 ## Target architecture (not implemented)
 
-Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Native Reverb for authorized invalidation events and the existing native SSE frame stream for bounded high-frequency rounds; qualify more demanding simulation before extending the shared transport. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. Public leaderboard projection consumes authorized authoritative results; first-party analytics owns separate bounded aggregate dimensions, never identity or leaderboard records. See [competition and analytics policy](../product/competition-and-analytics.md) for staged implementation and activation gates. No per-frame PostgreSQL writes.
+Separate platform identity/family/catalog/rooms/parties/sessions/achievements/content/billing/safety/admin ownership, game SDK/protocol/input/audio/asset/localization/physics/testkit shared only when required, interchangeable render adapters and isolated cartridges. Native Reverb for authorized lifecycle invalidations and the accepted A-015 authenticated WebSocket transport for realtime rounds, backed by a fenced in-memory tick actor and Redis Pub/Sub. No SSE or realtime HTTP fallback; qualify more demanding simulation before extending the shared transport. Keep rendering local; only validated actions cross network. Durable game/session/result and entitlement mutations have one state owner, transactions, constraints and idempotency. Public leaderboard projection consumes authorized authoritative results; first-party analytics owns separate bounded aggregate dimensions, never identity or leaderboard records. See [competition and analytics policy](../product/competition-and-analytics.md) for staged implementation and activation gates. No per-frame PostgreSQL writes.
 
 Persistent PostgreSQL 19 only, UUIDv7 model identifiers (framework-generated), matching UUID foreign keys, UTC timestamp storage via Laravel Rust's Timestamp API, JSONB for genuinely flexible data, normalized relational references and purposeful indexes. Valkey/Redis for transient room snapshots with exact-value atomic compare-and-commit and absolute TTL; no expiring write lease. Prove cross-process failure semantics before scale. The generic framework cache remains available independently. Asset hashes/CDN, lazy runtime and content chunks, no global 3D dependency. Multiple locales/regions can coexist in one room.
 

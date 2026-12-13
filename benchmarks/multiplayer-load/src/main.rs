@@ -1,19 +1,30 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::StreamExt;
-use serde_json::Value;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message};
+use tokio_tungstenite::WebSocketStream;
 
 type BenchResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSE_DRAIN: Duration = Duration::from_secs(2);
+const SESSION_GRACE: Duration = Duration::from_secs(15);
+const COLLECT_GRACE: Duration = Duration::from_secs(18);
 
 #[derive(Clone, Debug)]
 struct Config {
     base_url: String,
+    target: Target,
     rooms: usize,
     players: usize,
     hz: u64,
@@ -21,11 +32,31 @@ struct Config {
     redis_url: Option<String>,
 }
 
+#[derive(Clone, Debug)]
+struct Target {
+    authority: String,
+    origin: String,
+}
+
+fn target(base_url: &str) -> BenchResult<Target> {
+    let authority = base_url
+        .strip_prefix("http://")
+        .ok_or("base URL must be a plain http:// origin; the loopback load harness binds one IPv4 source address")?;
+    if authority.is_empty() || authority.contains('/') || authority.contains('@') {
+        return Err("base URL must be an http:// origin without a path, query or userinfo".into());
+    }
+    Ok(Target {
+        authority: authority.to_owned(),
+        origin: format!("http://{authority}"),
+    })
+}
+
 fn usage() -> ! {
     eprintln!(
         "usage: multiplayer-load [--base-url URL] [--rooms N] [--players N] [--hz N] [--duration-secs N] [--redis-url URL]\n\
          defaults: --base-url http://127.0.0.1:8000 --rooms 20 --players 8 --hz 10 --duration-secs 8\n\
-         env equivalents: MULTIPLAYER_LOAD_BASE_URL, MULTIPLAYER_LOAD_ROOMS, MULTIPLAYER_LOAD_PLAYERS, MULTIPLAYER_LOAD_HZ, MULTIPLAYER_LOAD_DURATION_SECS, MULTIPLAYER_LOAD_REDIS_URL"
+         env equivalents: MULTIPLAYER_LOAD_BASE_URL, MULTIPLAYER_LOAD_ROOMS, MULTIPLAYER_LOAD_PLAYERS, MULTIPLAYER_LOAD_HZ, MULTIPLAYER_LOAD_DURATION_SECS, MULTIPLAYER_LOAD_REDIS_URL\n\
+         base-url must be the plain http:// origin of a loopback app server (round WebSockets use source-bound IPv4 loopback)"
     );
     std::process::exit(2);
 }
@@ -33,6 +64,10 @@ fn usage() -> ! {
 fn parse_config() -> Config {
     let mut config = Config {
         base_url: std::env::var("MULTIPLAYER_LOAD_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:8000".to_owned()),
+        target: Target {
+            authority: String::new(),
+            origin: String::new(),
+        },
         rooms: parse_env("MULTIPLAYER_LOAD_ROOMS", 20),
         players: parse_env("MULTIPLAYER_LOAD_PLAYERS", 8),
         hz: parse_env("MULTIPLAYER_LOAD_HZ", 10),
@@ -74,6 +109,10 @@ fn parse_config() -> Config {
         usage();
     }
     config.base_url = config.base_url.trim_end_matches('/').to_owned();
+    config.target = target(&config.base_url).unwrap_or_else(|error| {
+        eprintln!("{error}");
+        usage()
+    });
     config
 }
 
@@ -91,10 +130,9 @@ struct Stats {
     scheduled: AtomicU64,
     skipped: AtomicU64,
     accepted: AtomicU64,
-    input_status: Mutex<HashMap<u16, u64>>,
-    sse_status: Mutex<HashMap<u16, u64>>,
+    rejected: AtomicU64,
+    socket_status: Mutex<HashMap<u16, u64>>,
     frames: AtomicU64,
-    keepalives: AtomicU64,
     streams_held: AtomicUsize,
     streams_peak: AtomicUsize,
     streams_converged: AtomicUsize,
@@ -102,13 +140,17 @@ struct Stats {
 }
 
 impl Stats {
-    fn record_input(&self, status: u16, latency: Duration) {
-        *self.input_status.lock().unwrap().entry(status).or_default() += 1;
+    fn record_ack(&self, latency: Duration, accepted: bool) {
         self.latencies_ms.lock().unwrap().push(latency.as_secs_f64() * 1_000.0);
+        if accepted {
+            self.accepted.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.rejected.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
-    fn record_sse_open(&self, status: u16) {
-        *self.sse_status.lock().unwrap().entry(status).or_default() += 1;
+    fn record_socket(&self, status: u16) {
+        *self.socket_status.lock().unwrap().entry(status).or_default() += 1;
     }
 
     fn stream_opened(&self) {
@@ -130,14 +172,18 @@ struct Admission {
 struct BenchClient {
     http: reqwest::Client,
     base_url: String,
+    source: Ipv4Addr,
 }
 
 impl BenchClient {
     fn new(base_url: &str, room_index: usize) -> BenchResult<Self> {
-        let source = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, (room_index + 2) as u8));
+        let source = Ipv4Addr::new(127, 0, 0, u8::try_from(room_index + 2)?);
         Ok(Self {
-            http: reqwest::Client::builder().local_address(source).build()?,
+            http: reqwest::Client::builder()
+                .local_address(std::net::IpAddr::V4(source))
+                .build()?,
             base_url: base_url.to_owned(),
+            source,
         })
     }
 
@@ -205,7 +251,7 @@ impl BenchClient {
         Ok(())
     }
 
-    async fn start_round(&self, code: &str, host: &Admission) -> BenchResult<(String, i64, i64)> {
+    async fn start_round(&self, code: &str, host: &Admission) -> BenchResult<Round> {
         let response = self
             .authenticated(
                 reqwest::Method::POST,
@@ -215,55 +261,25 @@ impl BenchClient {
             .send()
             .await?;
         let body = self.json(response).await?;
-        let round_id = body["round"]["id"].as_str().ok_or("start missing round.id")?.to_owned();
+        let id = body["round"]["id"].as_str().ok_or("start missing round.id")?.to_owned();
         let starts_at = body["round"]["starts_at"].as_i64().ok_or("start missing starts_at")?;
+        let ends_at = body["round"]["ends_at"].as_i64().ok_or("start missing ends_at")?;
         let server_now = body["server_now_ms"].as_i64().ok_or("start missing server_now_ms")?;
-        Ok((round_id, starts_at, server_now))
+        Ok(Round {
+            id,
+            starts_at,
+            ends_at,
+            server_now,
+            anchor: Instant::now(),
+        })
     }
 
-    async fn input(
-        &self,
-        code: &str,
-        round_id: &str,
-        admission: &Admission,
-        sequence: u32,
-        stats: &Stats,
-    ) -> BenchResult<Option<u32>> {
-        let started = Instant::now();
+    async fn room(&self, code: &str, host: &Admission) -> BenchResult<Value> {
         let response = self
-            .authenticated(
-                reqwest::Method::POST,
-                &format!("/api/rooms/{code}/rounds/{round_id}/inputs/{sequence}/0"),
-                admission,
-            )
+            .authenticated(reqwest::Method::GET, &format!("/api/rooms/{code}"), host)
             .send()
-            .await;
-        let response = match response {
-            Ok(response) => response,
-            Err(error) => {
-                stats.record_input(0, started.elapsed());
-                return Err(error.into());
-            }
-        };
-        let status = response.status().as_u16();
-        let body = response.text().await;
-        stats.record_input(status, started.elapsed());
-        let body = body?;
-        if status != 200 {
-            return Ok(None);
-        }
-        let ack: Value = serde_json::from_str(&body)?;
-        if ack["sequence"].as_u64() != Some(u64::from(sequence))
-            || ack["revision"].as_u64().is_none()
-            || ack.get("round").is_some()
-        {
-            return Err("invalid realtime acknowledgement".into());
-        }
-        let score = ack["score"].as_u64().ok_or("acknowledgement missing score")?;
-        if score > u64::from(sequence) {
-            return Err("score exceeds sequence".into());
-        }
-        Ok(Some(score as u32))
+            .await?;
+        self.json(response).await
     }
 
     async fn close_room(&self, code: &str, host: &Admission) {
@@ -284,107 +300,517 @@ fn cookie_from(headers: &reqwest::header::HeaderMap) -> BenchResult<String> {
         .ok_or_else(|| "admission response missing cookie".into())
 }
 
-async fn stream_task(
-    http: reqwest::Client,
-    config: Config,
+struct Round {
+    id: String,
+    starts_at: i64,
+    ends_at: i64,
+    server_now: i64,
+    anchor: Instant,
+}
+
+impl Round {
+    fn wall(&self, at: i64) -> Instant {
+        self.anchor + Duration::from_millis(at.saturating_sub(self.server_now).max(0) as u64)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Host,
+    Player,
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Player => "player",
+        }
+    }
+}
+
+struct Wire {
+    role: Role,
     code: String,
-    round_id: String,
-    admission: Admission,
+    channel: String,
+    own_id: Option<String>,
+    round: String,
+    starts_at: i64,
+    ends_at: i64,
+    live_end: i64,
+    start_wall: Instant,
+    deadline: Instant,
+    period: Duration,
+    ticks: u32,
+    gap_limit_ms: u64,
     stats: Arc<Stats>,
-) -> BenchResult<Value> {
-    let request = http
-        .get(format!("{}/api/rooms/{code}/rounds/{round_id}/frames", config.base_url))
-        .timeout(Duration::from_secs(18))
-        .header("accept", "text/event-stream")
-        .header("x-party-admission", &admission.channel)
-        .header("cookie", &admission.cookie);
-    let response = match request.send().await {
-        Ok(response) => response,
-        Err(error) => {
-            stats.record_sse_open(0);
-            return Err(error.into());
+}
+
+struct Cadence {
+    starts_at: i64,
+    live_end: i64,
+    last: Option<i64>,
+    live_frames: u64,
+    max_gap_ms: u64,
+}
+
+impl Cadence {
+    fn new(starts_at: i64, live_end: i64) -> Self {
+        Self {
+            starts_at,
+            live_end,
+            last: None,
+            live_frames: 0,
+            max_gap_ms: 0,
         }
-    };
-    let status = response.status().as_u16();
-    stats.record_sse_open(status);
-    if status != 200 {
-        return Err(format!("SSE returned {status}").into());
     }
-    if !response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("text/event-stream"))
-    {
-        return Err("invalid SSE content type".into());
+
+    fn limit_ms(hz: u64) -> u64 {
+        (2_000 / hz).max(500)
     }
-    stats.stream_opened();
-    let result: BenchResult<Value> = async {
-        let mut buffer = Vec::new();
-        let mut stream = response.bytes_stream();
-        let mut previous = None;
-        let mut last = None;
-        let mut live_frames = 0;
-        let mut last_live_clock = None;
-        let mut max_live_gap = 0;
-        while let Some(chunk) = stream.next().await {
-            buffer.extend_from_slice(&chunk?);
-            while let Some(end) = buffer.windows(2).position(|pair| pair == b"\n\n") {
-                let frame = std::str::from_utf8(&buffer[..end])?;
-                if frame.starts_with(':') {
-                    stats.keepalives.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    let data = frame.strip_prefix("event: update\ndata: ").ok_or("invalid SSE frame")?;
-                    let snapshot: Value = serde_json::from_str(data)?;
-                    let revision = snapshot["revision"].as_u64().ok_or("missing SSE revision")?;
-                    let clock = snapshot["server_now_ms"].as_i64().ok_or("missing SSE clock")?;
-                    if snapshot["code"].as_str() != Some(code.as_str())
-                        || snapshot["channel"].as_str() != Some(admission.channel.as_str())
-                        || snapshot["round"]["id"].as_str() != Some(round_id.as_str())
-                        || previous.is_some_and(|(rev, time)| revision < rev || clock < time)
-                    {
-                        return Err("invalid SSE identity or ordering".into());
-                    }
-                    previous = Some((revision, clock));
-                    let starts = snapshot["round"]["starts_at"].as_i64().ok_or("missing round start")?;
-                    let live_end = starts + (config.duration_secs * 1_000) as i64;
-                    if (starts..=live_end).contains(&clock) {
-                        let gap = clock - last_live_clock.unwrap_or(starts);
-                        max_live_gap = max_live_gap.max(gap);
-                        last_live_clock = Some(clock);
-                        live_frames += 1;
-                    }
-                    stats.frames.fetch_add(1, Ordering::Relaxed);
-                    last = Some(snapshot);
+
+    fn observe(&mut self, clock: i64) {
+        if (self.starts_at..=self.live_end).contains(&clock) {
+            let gap = clock.saturating_sub(self.last.unwrap_or(self.starts_at));
+            self.max_gap_ms = self.max_gap_ms.max(gap as u64);
+            self.last = Some(clock);
+            self.live_frames += 1;
+        }
+    }
+
+    fn finish(&mut self) {
+        let gap = self.live_end.saturating_sub(self.last.unwrap_or(self.starts_at));
+        self.max_gap_ms = self.max_gap_ms.max(gap as u64);
+    }
+}
+
+struct SocketReport {
+    role: Role,
+    own_id: Option<String>,
+    terminal: Option<Value>,
+    closed: Option<u16>,
+    failure: Option<String>,
+    live_frames: u64,
+    sequence: u32,
+    observed_sequence: u32,
+    observed_score: u32,
+    attempted: u64,
+    skipped: u64,
+    accepted: u64,
+    rejected: u64,
+    scheduled: u64,
+}
+
+struct Session {
+    ws: WebSocketStream<TcpStream>,
+    wire: Wire,
+    welcomed: bool,
+    last_revision: u64,
+    last_clock: i64,
+    cadence: Cadence,
+    terminal: Option<Value>,
+    closed: Option<u16>,
+    failure: Option<String>,
+    in_flight: Option<(u32, Instant)>,
+    tick: u32,
+    sequence: u32,
+    observed_sequence: u32,
+    observed_score: u32,
+    attempted: u64,
+    skipped: u64,
+    accepted: u64,
+    rejected: u64,
+    scheduled: u64,
+    frames: u64,
+}
+
+impl Session {
+    fn new(ws: WebSocketStream<TcpStream>, wire: Wire) -> Self {
+        let cadence = Cadence::new(wire.starts_at, wire.live_end);
+        Self {
+            ws,
+            wire,
+            welcomed: false,
+            last_revision: 0,
+            last_clock: i64::MIN,
+            cadence,
+            terminal: None,
+            closed: None,
+            failure: None,
+            in_flight: None,
+            tick: 0,
+            sequence: 0,
+            observed_sequence: 0,
+            observed_score: 0,
+            attempted: 0,
+            skipped: 0,
+            accepted: 0,
+            rejected: 0,
+            scheduled: 0,
+            frames: 0,
+        }
+    }
+
+    async fn run(mut self) -> SocketReport {
+        loop {
+            if Instant::now() >= self.wire.deadline {
+                self.fail("socket exceeded the terminal deadline");
+                break;
+            }
+            if self.terminal.is_some() {
+                if self.closed.is_some() || !self.drain_terminal().await {
+                    break;
                 }
-                buffer.drain(..end + 2);
+                continue;
             }
-            if buffer.len() > 128 * 1024 {
-                return Err("oversized SSE frame".into());
+            if self.wire.role == Role::Player && self.in_flight.is_none() && self.tick < self.wire.ticks {
+                let due = self.wire.start_wall + self.wire.period * self.tick;
+                if Instant::now() >= due {
+                    self.scheduled += 1;
+                    self.wire.stats.scheduled.fetch_add(1, Ordering::Relaxed);
+                    let lag = Instant::now().saturating_duration_since(due);
+                    if lag >= self.wire.period {
+                        self.skipped += 1;
+                        self.wire.stats.skipped.fetch_add(1, Ordering::Relaxed);
+                        self.tick += 1;
+                        continue;
+                    }
+                    self.wire
+                        .stats
+                        .schedule_lag_ms
+                        .lock()
+                        .unwrap()
+                        .push(lag.as_secs_f64() * 1_000.0);
+                    let sequence = self.tick + 1;
+                    let payload = json!({ "t": "input", "seq": sequence, "value": 0 }).to_string();
+                    let started = Instant::now();
+                    match tokio::time::timeout(SEND_TIMEOUT, self.ws.send(Message::Text(payload.into()))).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => {
+                            self.fail(format!("input send failed: {error}"));
+                            break;
+                        }
+                        Err(_) => {
+                            self.fail("input send timed out");
+                            break;
+                        }
+                    }
+                    self.in_flight = Some((sequence, started));
+                    self.attempted += 1;
+                    self.tick += 1;
+                    continue;
+                }
+            }
+            let wake = match (self.wire.role, self.in_flight.is_none(), self.tick < self.wire.ticks) {
+                (Role::Player, true, true) => {
+                    (self.wire.start_wall + self.wire.period * self.tick).min(self.wire.deadline)
+                }
+                _ => self.wire.deadline,
+            };
+            tokio::select! {
+                biased;
+                message = self.ws.next() => {
+                    match message {
+                        Some(Ok(message)) => {
+                            if !self.on_message(message) {
+                                break;
+                            }
+                        }
+                        Some(Err(error)) => {
+                            self.fail(format!("socket error: {error}"));
+                            break;
+                        }
+                        None => {
+                            self.fail("socket transport ended");
+                            break;
+                        }
+                    }
+                }
+                _ = tokio::time::sleep_until(wake) => {}
             }
         }
-        if !buffer.is_empty() {
-            return Err("incomplete SSE frame".into());
-        }
-        let last = last.ok_or("SSE returned no snapshots")?;
-        let clock = last["server_now_ms"].as_i64().ok_or("missing final SSE clock")?;
-        let end = last["round"]["ends_at"].as_i64().ok_or("missing round end")?;
-        if clock < end {
-            return Err("SSE ended before the terminal snapshot".into());
-        }
-        let starts = last["round"]["starts_at"].as_i64().ok_or("missing round start")?;
-        let live_end = starts + (config.duration_secs * 1_000) as i64;
-        max_live_gap = max_live_gap.max(live_end - last_live_clock.unwrap_or(starts));
-        stats.max_live_gap_ms.fetch_max(max_live_gap as u64, Ordering::Relaxed);
-        let gap_limit = (2_000 / config.hz).max(500) as i64;
-        if live_frames == 0 || max_live_gap > gap_limit {
-            return Err(format!("SSE live frame gap {max_live_gap}ms exceeds {gap_limit}ms or no live data").into());
-        }
-        Ok(last)
+        self.finish()
     }
-    .await;
-    stats.stream_closed();
-    result
+
+    fn fail(&mut self, reason: impl Into<String>) {
+        if self.failure.is_none() {
+            self.failure = Some(reason.into());
+        }
+    }
+
+    async fn drain_terminal(&mut self) -> bool {
+        match tokio::time::timeout(CLOSE_DRAIN, self.ws.next()).await {
+            Ok(Some(Ok(Message::Close(frame)))) => {
+                self.closed = Some(frame.map_or(1005, |frame| frame.code.into()));
+                true
+            }
+            Ok(Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)))) => true,
+            Ok(Some(Ok(Message::Text(text)))) => {
+                // Late snapshots after the terminal frame are ignored but must still be well formed.
+                serde_json::from_str::<Value>(text.as_str()).is_ok()
+            }
+            Ok(Some(Ok(Message::Binary(_)))) => {
+                self.fail("server sent a binary message");
+                false
+            }
+            Ok(Some(Err(error))) => {
+                self.fail(format!("socket error while awaiting close: {error}"));
+                false
+            }
+            Ok(None) => {
+                self.fail("socket ended without a close frame");
+                false
+            }
+            Err(_) => {
+                self.fail("socket did not close after its terminal frame");
+                false
+            }
+        }
+    }
+
+    fn on_message(&mut self, message: Message) -> bool {
+        match message {
+            Message::Text(text) => self.on_text(text.as_str()),
+            Message::Close(frame) => {
+                self.closed = Some(frame.map_or(1005, |frame| frame.code.into()));
+                self.fail("socket closed before its terminal frame");
+                false
+            }
+            Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => true,
+            Message::Binary(_) => {
+                self.fail("server sent a binary message");
+                false
+            }
+        }
+    }
+
+    fn on_text(&mut self, text: &str) -> bool {
+        let value: Value = match serde_json::from_str(text) {
+            Ok(value) => value,
+            Err(error) => {
+                self.fail(format!("invalid server message: {error}"));
+                return false;
+            }
+        };
+        match value["t"].as_str() {
+            Some("welcome") => {
+                if self.welcomed {
+                    self.fail("duplicate welcome frame");
+                    return false;
+                }
+                self.welcomed = true;
+                self.on_snapshot(&value, false)
+            }
+            Some("frame") => {
+                if !self.welcomed {
+                    self.fail("frame received before welcome");
+                    return false;
+                }
+                self.on_snapshot(&value, true)
+            }
+            Some("end") => {
+                if !self.welcomed {
+                    self.fail("terminal frame received before welcome");
+                    return false;
+                }
+                if !self.on_snapshot(&value, false) {
+                    return false;
+                }
+                match terminal(&value, &self.wire.round, self.wire.ends_at) {
+                    Ok(snapshot) => self.terminal = Some(snapshot),
+                    Err(reason) => {
+                        self.fail(reason);
+                        return false;
+                    }
+                }
+                true
+            }
+            Some("ack") => self.on_ack(&value),
+            Some("pong") => true,
+            _ => {
+                self.fail("unknown server message");
+                false
+            }
+        }
+    }
+
+    fn on_snapshot(&mut self, value: &Value, cadence: bool) -> bool {
+        let Some(snapshot) = value.get("snapshot") else {
+            self.fail("snapshot message missing snapshot");
+            return false;
+        };
+        let revision = snapshot["revision"].as_u64();
+        let clock = snapshot["server_now_ms"].as_i64();
+        let (Some(revision), Some(clock)) = (revision, clock) else {
+            self.fail("snapshot missing revision or clock");
+            return false;
+        };
+        if revision < self.last_revision || clock < self.last_clock {
+            self.fail("snapshot revision or clock regressed");
+            return false;
+        }
+        if snapshot["code"].as_str() != Some(self.wire.code.as_str())
+            || snapshot["channel"].as_str() != Some(self.wire.channel.as_str())
+            || snapshot["role"].as_str() != Some(self.wire.role.name())
+            || snapshot["round"]["id"].as_str() != Some(self.wire.round.as_str())
+            || snapshot["round"]["game"].as_str() != Some("fast-tap")
+        {
+            self.fail("snapshot identity does not match the admission");
+            return false;
+        }
+        match (self.wire.role, &self.wire.own_id) {
+            (Role::Player, Some(own_id)) => {
+                if snapshot["own_id"].as_str() != Some(own_id.as_str()) {
+                    self.fail("player snapshot own_id changed");
+                    return false;
+                }
+                if let Some(score) = snapshot["round"]["scores"].as_array().and_then(|scores| {
+                    scores
+                        .iter()
+                        .find(|score| score["id"].as_str() == Some(own_id.as_str()))
+                }) {
+                    let (Some(sequence), Some(score)) = (score["sequence"].as_u64(), score["score"].as_u64()) else {
+                        self.fail("own score missing sequence or score");
+                        return false;
+                    };
+                    let sequence = u32::try_from(sequence).unwrap_or(u32::MAX);
+                    let score = u32::try_from(score).unwrap_or(u32::MAX);
+                    if sequence < self.observed_sequence || score < self.observed_score {
+                        self.fail("own score regressed");
+                        return false;
+                    }
+                    self.observed_sequence = sequence;
+                    self.observed_score = score;
+                } else {
+                    self.fail("player snapshot missing own score");
+                    return false;
+                }
+            }
+            (Role::Host, _) => {
+                if !snapshot["own_id"].is_null() {
+                    self.fail("host snapshot exposed an own_id");
+                    return false;
+                }
+            }
+            (Role::Player, None) => {
+                self.fail("player session missing own_id");
+                return false;
+            }
+        }
+        self.last_revision = revision;
+        self.last_clock = clock;
+        self.frames += 1;
+        if cadence {
+            self.cadence.observe(clock);
+        }
+        true
+    }
+
+    fn on_ack(&mut self, value: &Value) -> bool {
+        let (Some(sequence), Some(accepted)) = (value["seq"].as_u64(), value["accepted"].as_bool()) else {
+            self.fail("ack missing seq or accepted");
+            return false;
+        };
+        let Some((expected, started)) = self.in_flight.take() else {
+            self.fail("unexpected acknowledgement");
+            return false;
+        };
+        if u64::from(expected) != sequence {
+            self.fail("acknowledgement sequence does not match the in-flight input");
+            return false;
+        }
+        self.wire.stats.record_ack(started.elapsed(), accepted);
+        if accepted {
+            self.accepted += 1;
+            self.sequence = expected;
+        } else {
+            self.rejected += 1;
+        }
+        true
+    }
+
+    fn finish(mut self) -> SocketReport {
+        self.cadence.finish();
+        if self.terminal.is_some() && self.in_flight.is_some() {
+            self.fail("terminal frame arrived with an unacknowledged input");
+        }
+        if self.terminal.is_none() {
+            self.fail("socket closed before its terminal frame");
+        }
+        if self.terminal.is_some() && self.closed != Some(1000) {
+            self.fail(format!("expected normal close 1000, received {:?}", self.closed));
+        }
+        if self.cadence.live_frames == 0 {
+            self.fail("observer received no live frames");
+        }
+        if self.cadence.max_gap_ms > self.wire.gap_limit_ms {
+            self.fail(format!(
+                "observer live frame gap {}ms exceeds {}ms",
+                self.cadence.max_gap_ms, self.wire.gap_limit_ms
+            ));
+        }
+        self.wire.stats.frames.fetch_add(self.frames, Ordering::Relaxed);
+        self.wire
+            .stats
+            .max_live_gap_ms
+            .fetch_max(self.cadence.max_gap_ms, Ordering::Relaxed);
+        SocketReport {
+            role: self.wire.role,
+            own_id: self.wire.own_id.clone(),
+            terminal: self.terminal.clone(),
+            closed: self.closed,
+            failure: self.failure.clone(),
+            live_frames: self.cadence.live_frames,
+            sequence: self.sequence,
+            observed_sequence: self.observed_sequence,
+            observed_score: self.observed_score,
+            attempted: self.attempted,
+            skipped: self.skipped,
+            accepted: self.accepted,
+            rejected: self.rejected,
+            scheduled: self.scheduled,
+        }
+    }
+}
+
+async fn open_socket(
+    target: &Target,
+    source: Ipv4Addr,
+    code: &str,
+    round: &str,
+    admission: &Admission,
+) -> BenchResult<WebSocketStream<TcpStream>> {
+    let address = tokio::net::lookup_host(&target.authority)
+        .await?
+        .find(SocketAddr::is_ipv4)
+        .ok_or("benchmark target must resolve to an IPv4 address")?;
+    let stream = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
+        let socket = TcpSocket::new_v4()?;
+        socket.bind(SocketAddr::new(source.into(), 0))?;
+        let stream = socket.connect(address).await?;
+        stream.set_nodelay(true)?;
+        Ok::<TcpStream, std::io::Error>(stream)
+    })
+    .await??;
+    let uri = format!("ws://{}/api/rooms/{code}/rounds/{round}/ws", target.authority).parse()?;
+    let request = ClientRequestBuilder::new(uri)
+        .with_header("Origin", target.origin.clone())
+        .with_header("Cookie", admission.cookie.clone())
+        .with_sub_protocol(admission.channel.clone())
+        .into_client_request()?;
+    let (ws, response) =
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, tokio_tungstenite::client_async(request, stream)).await??;
+    if response.status() != 101 {
+        return Err(format!("WebSocket upgrade returned {}", response.status()).into());
+    }
+    let selected = response
+        .headers()
+        .get("sec-websocket-protocol")
+        .and_then(|value| value.to_str().ok());
+    if selected != Some(admission.channel.as_str()) {
+        return Err(format!("subprotocol {:?} was not the selected admission channel", selected).into());
+    }
+    Ok(ws)
 }
 
 async fn run_room(config: Config, stats: Arc<Stats>, index: usize) -> BenchResult<()> {
@@ -392,10 +818,16 @@ async fn run_room(config: Config, stats: Arc<Stats>, index: usize) -> BenchResul
     let (code, host) = client
         .create_room()
         .await
-        .map_err(|e| format!("room {index}: create: {e}"))?;
+        .map_err(|error| format!("room {index}: create: {error}"))?;
     let result = run_room_inner(&config, client.clone(), stats, &code, &host).await;
     client.close_room(&code, &host).await;
-    result.map_err(|e| format!("room {index}: {e}").into())
+    result.map_err(|error| format!("room {index}: {error}").into())
+}
+
+struct Participant {
+    admission: Admission,
+    own_id: Option<String>,
+    role: Role,
 }
 
 async fn run_room_inner(
@@ -411,114 +843,189 @@ async fn run_room_inner(
         client.approve(code, host, &id).await?;
         players.push((admission, id));
     }
-    let (round_id, starts_at, server_now) = client.start_round(code, host).await?;
-
-    let mut stream_handles = Vec::new();
-    for admission in std::iter::once(host.clone()).chain(players.iter().map(|(admission, _)| admission.clone())) {
-        stream_handles.push(tokio::spawn(stream_task(
-            client.http.clone(),
-            config.clone(),
-            code.to_owned(),
-            round_id.clone(),
-            admission,
-            stats.clone(),
-        )));
-    }
-
-    let wait_ms = starts_at - server_now;
-    if wait_ms > 0 {
-        tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;
-    }
-    let start = Instant::now();
+    let round = client.start_round(code, host).await?;
+    let start_wall = round.wall(round.starts_at);
+    let live_end = round.starts_at + (config.duration_secs * 1_000) as i64;
+    let ends_wall = round.wall(round.ends_at);
+    let deadline = ends_wall + SESSION_GRACE;
+    let collect_deadline = ends_wall + COLLECT_GRACE;
     let period = Duration::from_secs_f64(1.0 / config.hz as f64);
-    let ticks = (config.duration_secs * config.hz) as u32;
-    let mut input_handles = Vec::new();
+    let ticks = u32::try_from(config.duration_secs * config.hz)?;
+    let mut participants: Vec<Participant> = Vec::with_capacity(config.players + 1);
+    participants.push(Participant {
+        admission: host.clone(),
+        own_id: None,
+        role: Role::Host,
+    });
     for (admission, id) in &players {
-        let client = client.clone();
-        let stats = stats.clone();
-        let code = code.to_owned();
-        let round_id = round_id.clone();
-        let admission = admission.clone();
-        let id = id.clone();
-        input_handles.push(tokio::spawn(async move {
-            let mut sequence = 0;
-            let mut score = 0;
-            let mut failed = false;
-            for tick in 0..ticks {
-                stats.scheduled.fetch_add(1, Ordering::Relaxed);
-                let scheduled_at = start + period * tick;
-                tokio::time::sleep_until(scheduled_at).await;
-                let lag = Instant::now().saturating_duration_since(scheduled_at);
-                if lag >= period {
-                    stats.skipped.fetch_add(1, Ordering::Relaxed);
-                    continue;
-                }
-                stats.schedule_lag_ms.lock().unwrap().push(lag.as_secs_f64() * 1_000.0);
-                match client.input(&code, &round_id, &admission, tick + 1, &stats).await {
-                    Ok(Some(next)) if next >= score => {
-                        sequence = tick + 1;
-                        score = next;
-                        stats.accepted.fetch_add(1, Ordering::Relaxed);
-                    }
-                    Ok(_) => failed = true,
-                    Err(error) => {
-                        eprintln!("input failed: {error}");
-                        failed = true;
-                    }
-                }
+        participants.push(Participant {
+            admission: admission.clone(),
+            own_id: Some(id.clone()),
+            role: Role::Player,
+        });
+    }
+
+    let mut sockets = Vec::with_capacity(participants.len());
+    for participant in &participants {
+        match open_socket(&config.target, client.source, code, &round.id, &participant.admission).await {
+            Ok(socket) => {
+                stats.record_socket(101);
+                stats.stream_opened();
+                sockets.push((participant, socket));
             }
-            (id, sequence, score, failed)
+            Err(error) => {
+                stats.record_socket(0);
+                return Err(format!("WebSocket open failed: {error}").into());
+            }
+        }
+    }
+
+    let mut handles = Vec::with_capacity(sockets.len());
+    for (participant, socket) in sockets {
+        let wire = Wire {
+            role: participant.role,
+            code: code.to_owned(),
+            channel: participant.admission.channel.clone(),
+            own_id: participant.own_id.clone(),
+            round: round.id.clone(),
+            starts_at: round.starts_at,
+            ends_at: round.ends_at,
+            live_end,
+            start_wall,
+            deadline,
+            period,
+            ticks,
+            gap_limit_ms: Cadence::limit_ms(config.hz),
+            stats: stats.clone(),
+        };
+        let session_stats = stats.clone();
+        handles.push(tokio::spawn(async move {
+            let report = Session::new(socket, wire).run().await;
+            session_stats.stream_closed();
+            report
         }));
     }
-    let mut expected = Vec::new();
-    let mut failed = false;
-    for handle in input_handles {
-        match handle.await {
-            Ok((id, sequence, score, input_failed)) => {
-                expected.push((id, sequence, score));
-                failed |= input_failed || sequence == 0;
-            }
-            Err(error) => {
-                eprintln!("input task failed: {error}");
-                failed = true;
-            }
+
+    let mut reports = Vec::with_capacity(handles.len());
+    for handle in handles {
+        match tokio::time::timeout_at(collect_deadline, handle).await {
+            Ok(Ok(report)) => reports.push(report),
+            Ok(Err(error)) => return Err(format!("socket task failed: {error}").into()),
+            Err(_) => return Err("socket task exceeded the terminal deadline".into()),
         }
     }
-    for handle in stream_handles {
-        match handle.await {
-            Ok(Ok(snapshot)) => {
-                let Some(scores) = snapshot["round"]["scores"].as_array() else {
-                    failed = true;
-                    continue;
-                };
-                if scores.len() != expected.len()
-                    || !expected.iter().all(|(id, sequence, score)| {
-                        scores.iter().any(|entry| {
-                            entry["id"].as_str() == Some(id.as_str())
-                                && entry["sequence"].as_u64() == Some(u64::from(*sequence))
-                                && entry["score"].as_u64() == Some(u64::from(*score))
-                        })
-                    })
-                {
-                    failed = true;
-                } else {
-                    stats.streams_converged.fetch_add(1, Ordering::Relaxed);
-                }
-            }
-            Ok(Err(error)) => {
-                eprintln!("SSE observer failed: {error}");
-                failed = true;
-            }
-            Err(error) => {
-                eprintln!("SSE task failed: {error}");
-                failed = true;
-            }
-        }
+
+    let canonical = client.room(code, host).await?;
+    if canonical["server_now_ms"]
+        .as_i64()
+        .is_none_or(|clock| clock < round.ends_at)
+    {
+        return Err("canonical read predates the round end".into());
     }
-    if failed {
-        return Err("input or SSE convergence qualification failed".into());
+    let expected = normalized_scores(&canonical)?;
+    let expected_streams = u64::try_from(participants.len())?;
+
+    for report in &reports {
+        if let Some(failure) = &report.failure {
+            return Err(format!("{} observer failed: {failure}", report.role.name()).into());
+        }
+        if report.closed != Some(1000) {
+            return Err(format!(
+                "{} observer closed with {:?} instead of 1000",
+                report.role.name(),
+                report.closed
+            )
+            .into());
+        }
+        let terminal = report
+            .terminal
+            .as_ref()
+            .ok_or_else(|| format!("{} observer missing terminal frame", report.role.name()))?;
+        if normalized_scores(terminal)? != expected {
+            return Err(format!(
+                "{} observer terminal scores diverged from canonical state",
+                report.role.name()
+            )
+            .into());
+        }
+        if let Some(own_id) = &report.own_id {
+            let (sequence, score) = *expected
+                .get(own_id)
+                .ok_or_else(|| format!("player {own_id} missing from canonical scores"))?;
+            if report.attempted != report.accepted + report.rejected {
+                return Err(format!("player {own_id} has an unacknowledged input").into());
+            }
+            if report.accepted != u64::from(ticks)
+                || report.rejected != 0
+                || report.skipped != 0
+                || report.scheduled != u64::from(ticks)
+            {
+                return Err(format!(
+                    "player {own_id} offered {} scheduled={} attempted={} skipped={} accepted={} rejected={}",
+                    ticks, report.scheduled, report.attempted, report.skipped, report.accepted, report.rejected
+                )
+                .into());
+            }
+            if report.sequence != sequence {
+                return Err(format!(
+                    "player {own_id} final accepted sequence {} does not match canonical {sequence}",
+                    report.sequence
+                )
+                .into());
+            }
+            if report.observed_sequence > sequence {
+                return Err(format!("player {own_id} observed a sequence beyond the canonical terminal").into());
+            }
+            if report.observed_score > score {
+                return Err(format!("player {own_id} observed a score beyond the canonical terminal").into());
+            }
+            if score > u32::try_from(report.accepted)? {
+                return Err(format!("player {own_id} canonical score exceeds its acknowledged taps").into());
+            }
+            if report.live_frames == 0 {
+                return Err(format!("player {own_id} observed no live frames").into());
+            }
+        } else if report.attempted != 0 || report.accepted != 0 {
+            return Err("host observer submitted inputs".into());
+        }
+        stats.streams_converged.fetch_add(1, Ordering::Relaxed);
+    }
+    if u64::try_from(reports.len())? != expected_streams {
+        return Err(format!("converged {} observers but expected {expected_streams}", reports.len()).into());
     }
     Ok(())
+}
+
+fn terminal(value: &Value, round: &str, ends_at: i64) -> Result<Value, &'static str> {
+    let snapshot = value.get("snapshot").ok_or("terminal frame missing snapshot")?;
+    let clock = snapshot["server_now_ms"]
+        .as_i64()
+        .ok_or("terminal frame missing its snapshot clock")?;
+    if clock < ends_at {
+        return Err("terminal frame predates the round end");
+    }
+    let completed = &snapshot["completed_round"];
+    if completed["id"].as_str() != Some(round) {
+        return Err("terminal frame missing the completed round marker");
+    }
+    if completed["game"].as_str() != Some("fast-tap") {
+        return Err("terminal frame completed a different game");
+    }
+    Ok(snapshot.clone())
+}
+
+fn normalized_scores(value: &Value) -> BenchResult<BTreeMap<String, (u32, u32)>> {
+    let scores = value["round"]["scores"]
+        .as_array()
+        .ok_or("snapshot missing round scores")?;
+    let mut normalized = BTreeMap::new();
+    for entry in scores {
+        let id = entry["id"].as_str().ok_or("score missing id")?.to_owned();
+        let sequence = u32::try_from(entry["sequence"].as_u64().ok_or("score missing sequence")?)?;
+        let score = u32::try_from(entry["score"].as_u64().ok_or("score missing score")?)?;
+        normalized.insert(id, (sequence, score));
+    }
+    Ok(normalized)
 }
 
 fn percentile(sorted: &[f64], percent: f64) -> f64 {
@@ -651,19 +1158,18 @@ async fn main() -> BenchResult<()> {
         None => None,
     };
     let mut latencies = stats.latencies_ms.lock().unwrap().clone();
-    latencies.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    latencies.sort_by(f64::total_cmp);
     let p50 = percentile(&latencies, 50.0);
     let p95 = percentile(&latencies, 95.0);
     let p99 = percentile(&latencies, 99.0);
-    let input_status = stats.input_status.lock().unwrap().clone();
-    let sse_status = stats.sse_status.lock().unwrap().clone();
-    let total_inputs: u64 = input_status.values().sum();
+    let socket_status = stats.socket_status.lock().unwrap().clone();
     let planned = config.rooms as u64 * config.players as u64 * config.hz * config.duration_secs;
     let scheduled = stats.scheduled.load(Ordering::Relaxed);
     let skipped = stats.skipped.load(Ordering::Relaxed);
     let accepted = stats.accepted.load(Ordering::Relaxed);
+    let rejected = stats.rejected.load(Ordering::Relaxed);
     let streams_expected = (config.rooms * (config.players + 1)) as u64;
-    let streams_opened = sse_status.get(&200).copied().unwrap_or_default();
+    let streams_opened = socket_status.get(&101).copied().unwrap_or_default();
     let streams_converged = stats.streams_converged.load(Ordering::Relaxed) as u64;
     let mut schedule_lag = stats.schedule_lag_ms.lock().unwrap().clone();
     schedule_lag.sort_by(f64::total_cmp);
@@ -671,8 +1177,8 @@ async fn main() -> BenchResult<()> {
     let qualified = failures == 0
         && scheduled == planned
         && skipped == 0
-        && total_inputs == planned
         && accepted == planned
+        && rejected == 0
         && streams_opened == streams_expected
         && streams_converged == streams_expected
         && p99 < 25.0;
@@ -688,7 +1194,7 @@ async fn main() -> BenchResult<()> {
                 })
                 .collect();
             let ops_per_sec = delta as f64 / elapsed.as_secs_f64().max(0.001);
-            Some(serde_json::json!({
+            Some(json!({
                 "total_commands_delta": delta,
                 "command_calls_delta": commands,
                 "ops_per_sec": ops_per_sec,
@@ -706,19 +1212,20 @@ async fn main() -> BenchResult<()> {
         "elapsed_secs={:.3} rooms_failed={} inputs={}",
         elapsed.as_secs_f64(),
         failures,
-        total_inputs
+        accepted + rejected
     );
-    println!("input_latency_ms p50={p50:.2} p95={p95:.2} p99={p99:.2}");
+    println!("input_ack_latency_ms p50={p50:.2} p95={p95:.2} p99={p99:.2}");
     println!(
-        "planned={planned} scheduled={scheduled} attempted={total_inputs} skipped={skipped} accepted={accepted} schedule_lag_p99_ms={schedule_p99:.2} qualified={qualified}"
+        "planned={planned} scheduled={scheduled} attempted={} skipped={skipped} accepted={accepted} rejected={rejected} schedule_lag_p99_ms={schedule_p99:.2} qualified={qualified}",
+        accepted + rejected
     );
-    println!("input_status_counts {}", format_counts(&input_status));
-    println!("sse_open_status_counts {}", format_counts(&sse_status));
+    println!("ws_open_status_counts {}", format_counts(&socket_status));
     println!(
-        "sse_streams_peak={} frames={} keepalives={}",
+        "ws_streams_peak={} converged={} frames={} max_live_gap_ms={}",
         stats.streams_peak.load(Ordering::Relaxed),
+        streams_converged,
         stats.frames.load(Ordering::Relaxed),
-        stats.keepalives.load(Ordering::Relaxed)
+        stats.max_live_gap_ms.load(Ordering::Relaxed)
     );
     if let Some(report) = &redis_report {
         println!(
@@ -730,7 +1237,7 @@ async fn main() -> BenchResult<()> {
     }
     println!(
         "REPORT_JSON={}",
-        serde_json::json!({
+        json!({
             "config": {
                 "base_url": config.base_url,
                 "rooms": config.rooms,
@@ -738,24 +1245,23 @@ async fn main() -> BenchResult<()> {
                 "hz": config.hz,
                 "duration_secs": config.duration_secs,
             },
+            "transport": "websocket",
             "elapsed_secs": elapsed.as_secs_f64(),
             "rooms_failed": failures,
-            "inputs": total_inputs,
+            "inputs": accepted + rejected,
             "planned": planned,
             "scheduled": scheduled,
             "skipped": skipped,
             "accepted": accepted,
-            "failed_inputs": total_inputs - accepted,
+            "rejected": rejected,
             "schedule_lag_p99_ms": schedule_p99,
             "qualified": qualified,
-            "input_latency_ms": { "p50": p50, "p95": p95, "p99": p99 },
-            "input_status_counts": input_status,
-            "sse_open_status_counts": sse_status,
-            "sse_streams_peak": stats.streams_peak.load(Ordering::Relaxed),
-            "sse_streams_converged": streams_converged,
-            "sse_max_live_gap_ms": stats.max_live_gap_ms.load(Ordering::Relaxed),
-            "sse_frames": stats.frames.load(Ordering::Relaxed),
-            "sse_keepalives": stats.keepalives.load(Ordering::Relaxed),
+            "input_ack_latency_ms": { "p50": p50, "p95": p95, "p99": p99 },
+            "ws_open_status_counts": socket_status,
+            "ws_streams_peak": stats.streams_peak.load(Ordering::Relaxed),
+            "ws_streams_converged": streams_converged,
+            "ws_max_live_gap_ms": stats.max_live_gap_ms.load(Ordering::Relaxed),
+            "ws_frames": stats.frames.load(Ordering::Relaxed),
             "redis": redis_report,
         })
     );
@@ -787,5 +1293,97 @@ mod tests {
         assert_eq!(percentile(&values, 50.0), 50.0);
         assert_eq!(percentile(&values, 99.0), 99.0);
         assert_eq!(percentile(&[], 99.0), 0.0);
+    }
+
+    #[test]
+    fn target_accepts_only_a_plain_http_origin() {
+        let origin = target("http://127.0.0.1:8000").unwrap();
+        assert_eq!(origin.authority, "127.0.0.1:8000");
+        assert_eq!(origin.origin, "http://127.0.0.1:8000");
+        assert!(target("https://games.example").is_err());
+        assert!(target("http://127.0.0.1:8000/api").is_err());
+        assert!(target("http://user@127.0.0.1:8000").is_err());
+    }
+
+    #[test]
+    fn cadence_tracks_live_gaps_and_bounds_the_tail() {
+        let starts_at = 1_000;
+        let live_end = 2_000;
+        let mut cadence = Cadence::new(starts_at, live_end);
+        cadence.observe(900);
+        cadence.observe(2_500);
+        cadence.observe(1_100);
+        cadence.observe(1_350);
+        cadence.finish();
+        assert_eq!(cadence.live_frames, 2);
+        assert_eq!(cadence.max_gap_ms, 650);
+        assert_eq!(Cadence::limit_ms(10), 500);
+        assert_eq!(Cadence::limit_ms(20), 500);
+        assert_eq!(Cadence::limit_ms(4), 500);
+
+        let mut starved = Cadence::new(starts_at, live_end);
+        starved.finish();
+        assert_eq!(starved.live_frames, 0);
+        assert_eq!(starved.max_gap_ms, 1_000);
+    }
+
+    #[test]
+    fn terminal_envelope_yields_the_inner_snapshot_for_convergence() {
+        let player = "0193fced-4f35-7000-8000-000000000002";
+        let round = "0193fced-4f35-7000-8000-000000000003";
+        let envelope = json!({
+            "t": "end",
+            "snapshot": {
+                "code": "PLAY",
+                "revision": 42,
+                "expires_at": 20_000,
+                "role": "player",
+                "channel": "rooms.PLAY.0193fced-4f35-7000-8000-000000000001.0193fced-4f35-7000-8000-000000000002",
+                "locked": false,
+                "players": [{ "id": player, "number": 1 }],
+                "pending": [],
+                "displays": [],
+                "own_id": player,
+                "pair": null,
+                "round": {
+                    "game": "fast-tap",
+                    "id": round,
+                    "starts_at": 1_000,
+                    "ends_at": 11_000,
+                    "next_refresh_at": null,
+                    "scores": [{ "id": player, "number": 1, "score": 5, "sequence": 6 }],
+                    "data": {}
+                },
+                "completed_round": {
+                    "game": "fast-tap",
+                    "game_version": "1.0.0",
+                    "id": round,
+                    "ends_at": 11_000,
+                    "outcome": {
+                        "relationship": "competitive",
+                        "scores": [{ "id": player, "number": 1, "score": 5, "sequence": 6, "rank": 1 }]
+                    }
+                },
+                "playlist": null,
+                "server_now_ms": 11_010,
+                "next_admission_expiry_at": null
+            }
+        });
+
+        assert!(envelope["server_now_ms"].is_null());
+        let snapshot = terminal(&envelope, round, 11_000).unwrap();
+        assert_eq!(snapshot["server_now_ms"], 11_010);
+        assert_eq!(snapshot["completed_round"]["id"], round);
+        assert_eq!(normalized_scores(&snapshot).unwrap()[player], (6, 5));
+        assert!(normalized_scores(&envelope).is_err());
+        assert!(terminal(&envelope, "0193fced-4f35-7000-8000-000000000099", 11_000).is_err());
+        assert!(terminal(&envelope, round, 11_011).is_err());
+
+        let mut missing = envelope.clone();
+        missing["snapshot"]["completed_round"] = Value::Null;
+        assert!(terminal(&missing, round, 11_000).is_err());
+        let mut other_game = envelope;
+        other_game["snapshot"]["completed_round"]["game"] = json!("pulse-dash");
+        assert!(terminal(&other_game, round, 11_000).is_err());
     }
 }

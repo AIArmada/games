@@ -4,7 +4,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { latencySummary, paceInputs } from './paced-inputs.mjs';
-import { createFrameDecoder } from '../resources/js/features/rooms/room-frames.ts';
 
 const primary = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
 const peer = process.env.ROOM_PEER_URL;
@@ -33,10 +32,170 @@ async function request(base, path, method = 'GET', auth, expected = 200) {
     }
 }
 
-async function openFrames(base, suffix, admission, signal = AbortSignal.timeout(10000)) {
-    const headers = { Accept: 'text/event-stream' };
-    if (admission) Object.assign(headers, { 'X-Party-Admission': admission.channel, Cookie: admission.cookie });
-    return fetch(base + '/api/rooms' + suffix, { headers, signal });
+function roundSocket(base, code, round, auth, role, origin = base) {
+    const url = new URL('/api/rooms/' + code + '/rounds/' + encodeURIComponent(round.id) + '/ws', base);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const headers = { Origin: new URL(origin).origin };
+    if (auth) headers.Cookie = auth.cookie;
+    const ws = new WebSocket(url, { protocols: auth ? [auth.channel] : [], headers });
+    const state = { ws, messages: [], frames: [], snapshot: null, closed: null, failure: null, opened: false };
+    ws.addEventListener('open', () => {
+        state.opened = true;
+    });
+    ws.addEventListener('error', () => {
+        state.failure ??= new Error('Room WebSocket connection failed');
+    });
+    ws.addEventListener('close', (event) => {
+        state.closed = event.code;
+    });
+    ws.addEventListener('message', (event) => {
+        try {
+            assert.equal(typeof event.data, 'string');
+            const message = JSON.parse(event.data);
+            assert.ok(['welcome', 'frame', 'end', 'pong', 'ack'].includes(message.t));
+            assert.ok(state.messages.length < 1024, 'Bounded round messages');
+            state.messages.push(message);
+            if (!['welcome', 'frame', 'end'].includes(message.t)) return;
+            const snapshot = message.snapshot;
+            assert.equal(snapshot.code, code);
+            assert.equal(snapshot.channel, auth.channel);
+            assert.equal(snapshot.role, role);
+            assert.equal(snapshot.round.id, round.id);
+            assert.equal(snapshot.round.game, round.game);
+            assert.ok(Number.isSafeInteger(snapshot.server_now_ms));
+            assert.ok(Number.isSafeInteger(snapshot.revision));
+            if (role !== 'host') {
+                assert.deepEqual(snapshot.pending, []);
+                assert.deepEqual(snapshot.displays, []);
+            }
+            if (role === 'display') assert.equal(snapshot.own_id, null);
+            if (state.snapshot) {
+                assert.ok(snapshot.server_now_ms >= state.snapshot.server_now_ms, 'Server time must not regress');
+                assert.ok(snapshot.revision >= state.snapshot.revision, 'Frame revision must not regress');
+            }
+            state.snapshot = snapshot;
+            state.frames.push({ snapshot, at: performance.now(), t: message.t });
+        } catch (error) {
+            state.failure = error;
+            ws.close();
+        }
+    });
+    return state;
+}
+
+async function until(state, predicate, description, timeoutMs = 5000) {
+    const deadline = performance.now() + timeoutMs;
+    for (;;) {
+        if (state.failure) throw state.failure;
+        const result = predicate();
+        if (result) return result;
+        assert.equal(state.closed, null, description + ': socket closed before expected message');
+        assert.ok(performance.now() < deadline, description + ': timeout');
+        await delay(5);
+    }
+}
+
+async function connectRound(base, code, round, auth, role, lastSeq) {
+    const state = roundSocket(base, code, round, auth, role);
+    try {
+        await until(
+            state,
+            () => state.opened && state.messages.some((message) => message.t === 'welcome'),
+            'Round welcome',
+        );
+        assert.equal(state.ws.protocol, auth.channel);
+        if (lastSeq !== undefined) {
+            const before = state.frames.length;
+            state.ws.send(JSON.stringify({ t: 'resume', lastSeq }));
+            await until(state, () => state.frames.length > before, 'Resume frame');
+        }
+        return state;
+    } catch (error) {
+        state.ws.close();
+        throw error;
+    }
+}
+
+async function closeRound(state) {
+    if (!state || (!state.opened && state.failure)) return;
+    if (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING) state.ws.close();
+    const deadline = performance.now() + 3000;
+    while (state.closed === null && performance.now() < deadline) await delay(10);
+    assert.notEqual(state.closed, null, 'Socket close must settle');
+}
+
+async function expectDenied(base, code, round, auth, role, origin = base) {
+    const state = roundSocket(base, code, round, auth, role, origin);
+    try {
+        const deadline = performance.now() + 5000;
+        while (!state.failure && state.closed === null && !state.opened && performance.now() < deadline)
+            await delay(10);
+        assert.equal(state.opened, false, 'Unauthorized or duplicate upgrade must not succeed');
+        assert.ok(state.failure || state.closed !== null, 'Denied upgrade must settle');
+    } finally {
+        await closeRound(state);
+    }
+}
+
+async function sendInput(state, seq, value, expectAccepted = true) {
+    assert.equal(state.ws.readyState, WebSocket.OPEN);
+    const before = state.messages.length;
+    state.ws.send(JSON.stringify({ t: 'input', seq, value }));
+    const ack = await until(
+        state,
+        () => state.messages.slice(before).find((message) => message.t === 'ack' && message.seq === seq),
+        'Input acknowledgement',
+    );
+    assert.equal(ack.accepted, expectAccepted, 'Unexpected input acceptance');
+    return ack;
+}
+
+async function acceptedScore(state, sequence) {
+    return until(
+        state,
+        () => {
+            const own = state.snapshot?.round.scores.find((entry) => entry.id === state.snapshot.own_id);
+            return own && own.sequence >= sequence ? own : null;
+        },
+        'Authoritative own sequence',
+    );
+}
+
+async function terminalFrame(state, round) {
+    const frame = await until(
+        state,
+        () => state.frames.find((entry) => entry.t === 'end'),
+        'Authoritative terminal frame',
+        Math.max(5000, round.ends_at - Date.now() + 5000),
+    );
+    assert.ok(frame.snapshot.server_now_ms >= round.ends_at);
+    return frame.snapshot;
+}
+
+async function expectPolicyClosed(state, reason) {
+    const deadline = performance.now() + 3000;
+    while (state.closed === null && performance.now() < deadline) await delay(5);
+    assert.notEqual(state.closed, null, reason + ': socket must close');
+    assert.notEqual(state.closed, 1000, reason + ': must not report normal completion');
+}
+
+async function expectRevoked(state) {
+    const deadline = performance.now() + 5000;
+    while (state.closed === null && performance.now() < deadline) await delay(5);
+    assert.equal(state.closed, 4403, 'Revoked admission must receive close code 4403');
+}
+
+async function openPlayers(host, round, guests) {
+    const states = [];
+    try {
+        for (const [index, guest] of guests.entries()) {
+            states.push(await connectRound(index % 2 ? peer : primary, host.code, round, guest.auth, 'player'));
+        }
+        return states;
+    } catch (error) {
+        await Promise.allSettled(states.map(closeRound));
+        throw error;
+    }
 }
 
 async function authorize(base, channel, auth, expected) {
@@ -130,176 +289,124 @@ async function roomContracts() {
         }
         const started = await request(primary, path + '/rounds/fast-tap', 'POST', auth);
         assert.equal(started.round.scores.length, 8);
-        const round = path + '/rounds/' + started.round.id + '/inputs/';
-        await delay(Math.max(0, started.round.starts_at - started.server_now_ms) + 100);
-
+        const round = started.round;
+        const players = await openPlayers(host, round, guests);
         const latencies = [];
         const tapsPerPlayer = 8;
         const began = performance.now();
-        await Promise.all(
-            guests.map(async (guest, index) => {
-                for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
-                    const sent = performance.now();
-                    const ack = await request(
-                        (index + sequence) % 2 ? primary : peer,
-                        round + sequence + '/0',
-                        'POST',
-                        guest.auth,
-                    );
-                    latencies.push(performance.now() - sent);
-                    assert.equal(ack.sequence, sequence);
-                    assert.equal(ack.score, sequence);
-                    if (sequence < tapsPerPlayer) await delay(75);
-                }
-            }),
-        );
-        const elapsed = performance.now() - began;
-        const scored = await request(peer, path, 'GET', auth);
-        assert.equal(scored.round.scores.length, guests.length);
-        assert.ok(
-            scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer),
-        );
-        await request(primary, round + tapsPerPlayer + '/0', 'POST', guests[0].auth, 409);
-        const replay = await request(peer, path, 'GET', auth);
-        assert.deepEqual(replay.round.scores, scored.round.scores);
-
-        const samples = latencies.toSorted((a, b) => a - b);
-        const percentile = (fraction) => Math.round(samples[Math.ceil(fraction * samples.length) - 1] * 100) / 100;
-        const metrics = {
-            workload: 'one eight-player Fast Tap round, paced 75 ms, two app processes, synchronous Reverb',
-            players: guests.length,
-            acceptedInputs: samples.length,
-            elapsedMs: Math.round(elapsed),
-            requestLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
-            exactScorePerPlayer: tapsPerPlayer,
-        };
+        try {
+            await delay(Math.max(0, round.starts_at - Date.now()) + 100);
+            await Promise.all(
+                players.map(async (state) => {
+                    for (let sequence = 1; sequence <= tapsPerPlayer; sequence++) {
+                        const sent = performance.now();
+                        await sendInput(state, sequence, 0);
+                        latencies.push(performance.now() - sent);
+                        assert.equal((await acceptedScore(state, sequence)).score, sequence);
+                        if (sequence < tapsPerPlayer) await delay(75);
+                    }
+                }),
+            );
+            await sendInput(players[0], tapsPerPlayer, 0, false);
+            const finals = await Promise.all(players.map((state) => terminalFrame(state, round)));
+            const scored = await request(peer, path, 'GET', auth);
+            assert.ok(
+                scored.round.scores.every((score) => score.score === tapsPerPlayer && score.sequence === tapsPerPlayer),
+            );
+            for (const final of finals) assert.deepEqual(final.round.scores, scored.round.scores);
+        } finally {
+            await Promise.allSettled(players.map(closeRound));
+        }
         const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
         await mkdir(output, { recursive: true });
+        const metrics = {
+            workload: 'Eight-player Fast Tap, WebSocket commands, two app processes',
+            players: guests.length,
+            acceptedInputs: latencies.length,
+            elapsedMs: Math.round(performance.now() - began),
+            acknowledgementLatencyMs: latencySummary(latencies),
+            exactScorePerPlayer: tapsPerPlayer,
+        };
         await writeFile(join(output, 'room-load.json'), JSON.stringify(metrics, null, 2) + '\n');
         console.log('Bounded room scoring smoke: ' + JSON.stringify(metrics));
 
-        await delay(Math.max(0, scored.round.ends_at - scored.server_now_ms) + 100);
         const rapid = await request(peer, path + '/rounds/fast-tap', 'POST', auth);
-        const rapidInput = path + '/rounds/' + rapid.round.id + '/inputs/';
-        const hz = 20;
-        const ticks = 60;
-        const start = performance.now() + Math.max(0, rapid.round.starts_at - rapid.server_now_ms) + 150;
-        const reports = await Promise.all(
-            guests.map((guest, index) =>
-                paceInputs({
-                    start,
-                    hz,
-                    ticks,
-                    send: async (sequence) => {
-                        const base = (index + sequence) % 2 ? primary : peer;
-                        const response = await fetch(base + '/api/rooms' + rapidInput + sequence + '/0', {
-                            method: 'POST',
-                            headers: {
-                                Accept: 'application/json',
-                                'X-Party-Admission': guest.auth.channel,
-                                Cookie: guest.auth.cookie,
-                            },
-                            signal: AbortSignal.timeout(10000),
-                        });
-                        assert.match(response.headers.get('cache-control') ?? '', /no-store/);
-                        if ([429, 503].includes(response.status)) {
-                            await response.arrayBuffer();
-                            return { status: response.status };
-                        }
-                        assert.equal(response.status, 200, 'Paced input must be accepted or explicitly backpressured');
-                        const ack = await response.json();
-                        assert.equal(ack.round, undefined);
-                        assert.equal(ack.sequence, sequence);
-                        assert.ok(ack.score >= 1 && ack.score <= sequence);
-                        return { status: 200, score: { sequence: ack.sequence, score: ack.score } };
-                    },
-                }),
-            ),
-        );
-        const rapidResult = await request(primary, path, 'GET', auth);
-        const samplesRapid = reports.flatMap((report) => report.samples);
-        for (const [index, report] of reports.entries()) {
-            assert.equal(report.attempted + report.skipped, ticks);
-            const own = rapidResult.round.scores.find((entry) => entry.id === guests[index].room.own_id);
-            assert.ok(report.latest, 'Each player must commit at least one input');
-            assert.equal(own.sequence, report.latest.sequence);
-            assert.equal(own.score, report.latest.score);
-        }
-        const rapidMetrics = {
-            workload:
-                'Eight authenticated players, 20 Hz offered commands, one in flight per player, two app processes',
-            players: guests.length,
-            targetHzPerPlayer: hz,
-            scheduledTicks: guests.length * ticks,
-            attempted: samplesRapid.length,
-            skipped: reports.reduce((sum, report) => sum + report.skipped, 0),
-            accepted: samplesRapid.filter((sample) => sample.status === 200).length,
-            throttled: samplesRapid.filter((sample) => sample.status === 429).length,
-            unavailable: samplesRapid.filter((sample) => sample.status === 503).length,
-            requestLatencyMs: latencySummary(samplesRapid.map((sample) => sample.latency)),
-            schedulingLatenessMs: latencySummary(samplesRapid.map((sample) => sample.lateness)),
-            playersCommittedScores: rapidResult.round.scores.map(({ number, score, sequence }) => ({
-                number,
-                score,
-                sequence,
-            })),
-        };
-        await writeFile(join(output, 'room-paced-inputs.json'), JSON.stringify(rapidMetrics, null, 2) + '\n');
-        console.log('Paced input baseline: ' + JSON.stringify(rapidMetrics));
-
-        const framePath = path + '/rounds/' + rapid.round.id + '/frames';
-        const deniedFrame = await openFrames(primary, framePath);
-        assert.equal(deniedFrame.status, 404);
-        await deniedFrame.arrayBuffer();
-        const wrongRound = await openFrames(primary, path + '/rounds/not-current/frames', guests[0].auth);
-        assert.equal(wrongRound.status, 404);
-        await wrongRound.arrayBuffer();
-        const frameResponse = await openFrames(primary, framePath, guests[0].auth);
-        assert.equal(frameResponse.status, 200);
-        assert.match(frameResponse.headers.get('content-type') ?? '', /^text\/event-stream/);
-        assert.match(frameResponse.headers.get('cache-control') ?? '', /no-store/);
-        assert.equal(frameResponse.headers.get('x-accel-buffering'), 'no');
-        const frameReader = frameResponse.body.getReader();
-        const decoded = [];
-        const frameDecoder = createFrameDecoder(
-            (snapshot) => decoded.push(snapshot),
-            () => {},
-        );
-        const utf8 = new TextDecoder();
-        async function readFrameChunk() {
-            const { done, value } = await frameReader.read();
-            if (done) {
-                frameDecoder.push(utf8.decode());
-                frameDecoder.finish();
-                return false;
-            }
-            frameDecoder.push(utf8.decode(value, { stream: true }));
-            return true;
-        }
+        const rapidPlayers = await openPlayers(host, rapid.round, guests);
         try {
-            while (!decoded.length) assert.ok(await readFrameChunk(), 'Expected an authorized frame');
-            assert.equal(decoded[0].channel, guests[0].auth.channel);
-            assert.equal(decoded[0].role, 'player');
-            assert.equal(decoded[0].round.id, rapid.round.id);
-            assert.deepEqual(decoded[0].pending, []);
-            const duplicate = await openFrames(peer, framePath, guests[0].auth);
-            assert.equal(duplicate.status, 429, 'One reservation per admission and round across processes');
-            await duplicate.arrayBuffer();
-            await request(peer, path + '/admission', 'DELETE', guests[0].auth);
-            const revokedAt = Date.now();
-            while (await readFrameChunk()) {
-                assert.ok(decoded.length < 100, 'Revoked stream must close promptly');
+            await expectDenied(primary, host.code, rapid.round, undefined, 'player');
+            await expectDenied(primary, host.code, { ...rapid.round, id: 'not-current' }, guests[0].auth, 'player');
+            await expectDenied(peer, host.code, rapid.round, guests[0].auth, 'player');
+            await expectDenied(primary, host.code, rapid.round, host.auth, 'host', 'https://unrelated.example');
+            await request(primary, path + '/rounds/' + rapid.round.id + '/inputs/1/0', 'POST', guests[0].auth, 409);
+
+            const oversizedSocket = await connectRound(primary, host.code, rapid.round, host.auth, 'host');
+            try {
+                oversizedSocket.ws.send(JSON.stringify({ t: 'ping', at: Date.now(), padding: 'x'.repeat(256) }));
+                await expectPolicyClosed(oversizedSocket, 'Oversized WebSocket message');
+            } finally {
+                await closeRound(oversizedSocket);
             }
-            assert.ok(decoded.every((snapshot) => snapshot.server_now_ms <= revokedAt));
+            await delay(100);
+            const rateSocket = await connectRound(peer, host.code, rapid.round, host.auth, 'host');
+            try {
+                const before = rateSocket.messages.length;
+                for (let index = 0; index < 61; index++) {
+                    rateSocket.ws.send(JSON.stringify({ t: 'ping', at: Date.now() + index }));
+                }
+                await expectPolicyClosed(rateSocket, 'WebSocket message rate limit');
+                assert.ok(rateSocket.messages.slice(before).filter((message) => message.t === 'pong').length <= 60);
+            } finally {
+                await closeRound(rateSocket);
+            }
+
+            const hz = 20;
+            const ticks = 60;
+            const start = performance.now() + Math.max(0, rapid.round.starts_at - Date.now()) + 150;
+            const reports = await Promise.all(
+                rapidPlayers.map((state) =>
+                    paceInputs({
+                        start,
+                        hz,
+                        ticks,
+                        send: async (sequence) => {
+                            await sendInput(state, sequence, 0);
+                            const own = await acceptedScore(state, sequence);
+                            return { status: 200, score: { sequence: own.sequence, score: own.score } };
+                        },
+                    }),
+                ),
+            );
+            for (const report of reports) {
+                assert.equal(report.attempted + report.skipped, ticks);
+                assert.ok(report.latest, 'Each player must commit at least one input');
+            }
+            const samples = reports.flatMap((report) => report.samples);
+            const rapidMetrics = {
+                workload:
+                    'Eight WebSocket players, 20 Hz offered commands, acknowledgement-paced baseline, two app processes',
+                players: guests.length,
+                targetHzPerPlayer: hz,
+                scheduledTicks: guests.length * ticks,
+                attempted: samples.length,
+                skipped: reports.reduce((sum, report) => sum + report.skipped, 0),
+                accepted: samples.length,
+                acknowledgementLatencyMs: latencySummary(samples.map((sample) => sample.latency)),
+                schedulingLatenessMs: latencySummary(samples.map((sample) => sample.lateness)),
+                playersCommittedScores: reports.map((report, index) => ({ number: index + 1, ...report.latest })),
+            };
+            await writeFile(join(output, 'room-paced-inputs.json'), JSON.stringify(rapidMetrics, null, 2) + '\n');
+            console.log('Paced WebSocket input baseline: ' + JSON.stringify(rapidMetrics));
+
+            const revoked = rapidPlayers[0];
+            await request(peer, path + '/admission', 'DELETE', guests[0].auth);
+            await expectRevoked(revoked);
+            await expectDenied(peer, host.code, rapid.round, guests[0].auth, 'player');
+            console.log(
+                'Authorized round socket: duplicate denied across processes, revoked socket closed 4403, new socket denied',
+            );
         } finally {
-            await frameReader.cancel();
+            await Promise.allSettled(rapidPlayers.map(closeRound));
         }
-        const revokedFrame = await openFrames(peer, framePath, guests[0].auth);
-        assert.equal(revokedFrame.status, 404);
-        await revokedFrame.arrayBuffer();
-        console.log(
-            'Authorized frame stream: cross-process duplicate denied, revoked stream closed, new stream denied',
-        );
         await request(primary, path, 'GET', guests[0].auth, 404);
         await authorize(primary, guests[0].room.channel, guests[0].auth, 403);
         assert.equal((await request(primary, path, 'GET', auth)).players.length, 7);
@@ -318,6 +425,69 @@ async function roomContracts() {
             headers: { 'X-Party-Admission': auth.channel, Cookie: auth.cookie, Accept: 'application/json' },
             signal: AbortSignal.timeout(10000),
         });
+    }
+}
+
+async function activePlaylistCancellation() {
+    const host = await request(primary, '', 'POST');
+    const path = '/' + host.code;
+    const states = [];
+    try {
+        const guest = await request(peer, path + '/members', 'POST');
+        await request(primary, path + '/members/' + guest.room.own_id + '/approval', 'POST', host.auth);
+        const display = await request(primary, path + '/displays', 'POST');
+        await request(peer, path + '/members/' + display.room.own_id + '/approval', 'POST', host.auth);
+        const started = await request(primary, path + '/playlist/1/5/fast-tap', 'POST', host.auth);
+        const round = started.round;
+        const observers = [
+            { base: primary, admission: host, role: 'host' },
+            { base: peer, admission: guest, role: 'player' },
+            { base: primary, admission: display, role: 'display' },
+        ];
+        for (const { base, admission, role } of observers) {
+            states.push(await connectRound(base, host.code, round, admission.auth, role));
+        }
+        await delay(Math.max(0, round.starts_at - Date.now()) + 100);
+        await sendInput(states[1], 1, 0);
+        await Promise.all(
+            states.map((state) =>
+                until(
+                    state,
+                    () =>
+                        state.snapshot?.round.scores.some(
+                            (score) => score.id === guest.room.own_id && score.sequence === 1,
+                        ),
+                    'Input visible before cancellation',
+                ),
+            ),
+        );
+        assert.ok(Date.now() < round.ends_at, 'Cancellation must occur during gameplay');
+        const stopped = await request(peer, path + '/playlist', 'DELETE', host.auth);
+        assert.equal(stopped.playlist.cancelled, true);
+        assert.equal(stopped.round, null);
+        assert.equal(stopped.completed_round, null);
+        await Promise.all(
+            states.map(async (state) => {
+                await until(state, () => state.closed !== null, 'Cancelled round close');
+                assert.equal(state.closed, 4409, 'Round cancellation must not revoke the admission');
+                assert.ok(!state.frames.some((frame) => frame.t === 'end'), 'Cancelled round has no terminal result');
+                assert.ok(stopped.revision > state.snapshot.revision, 'Canonical cancellation outranks live frames');
+            }),
+        );
+        for (const { base, admission, role } of observers) {
+            const snapshot = await request(base, path, 'GET', admission.auth);
+            assert.equal(snapshot.channel, admission.auth.channel);
+            assert.equal(snapshot.role, role);
+            assert.equal(snapshot.playlist.cancelled, true);
+            assert.equal(snapshot.round, null);
+            assert.equal(snapshot.completed_round, null);
+            assert.equal(snapshot.revision, stopped.revision);
+            await expectDenied(base, host.code, round, admission.auth, role);
+        }
+        console.log('Active playlist cancellation passed: both processes, all admissions retained, close 4409');
+    } finally {
+        await Promise.allSettled(states.map(closeRound));
+        await request(primary, path, 'DELETE', host.auth);
     }
 }
 
@@ -384,40 +554,43 @@ async function multiRoomPlaylists() {
         const gameplayAt = performance.now();
         for (let roundIndex = 0; roundIndex < rounds; roundIndex++) {
             await Promise.all(
-                rooms.map(async (room, roomIndex) => {
+                rooms.map(async (room) => {
                     const snapshot = room.snapshot;
                     assert.equal(snapshot.playlist.current, roundIndex + 1);
                     assert.equal(snapshot.playlist.completed, roundIndex);
                     assert.ok(snapshot.playlist.scores.every((score) => score.points === roundIndex));
                     assert.ok(snapshot.round.scores.every((score) => score.score === 0 && score.sequence === 0));
-                    const input = room.path + '/rounds/' + snapshot.round.id + '/inputs/';
-                    await delay(Math.max(0, snapshot.round.starts_at - snapshot.server_now_ms) + 100);
-                    await Promise.all(
-                        room.guests.map(async (guest, playerIndex) => {
-                            for (let sequence = 1; sequence <= taps; sequence++) {
-                                const sent = performance.now();
-                                const ack = await request(
-                                    (roomIndex + playerIndex + sequence) % 2 ? primary : peer,
-                                    input + sequence + '/0',
-                                    'POST',
-                                    guest.auth,
-                                );
-                                latencies.push(performance.now() - sent);
-                                assert.equal(ack.score, sequence);
-                                assert.equal(ack.sequence, sequence);
-                                if (sequence < taps) await delay(75);
-                            }
-                        }),
-                    );
-                    const scored = await request(peer, room.path, 'GET', room.host.auth);
-                    assert.ok(scored.round.scores.every((score) => score.score === taps && score.sequence === taps));
-                    await request(primary, input + taps + '/0', 'POST', room.guests[0].auth, 409);
+                    const states = await openPlayers(room.host, snapshot.round, room.guests);
+                    let scored;
+                    try {
+                        await delay(Math.max(0, snapshot.round.starts_at - Date.now()) + 100);
+                        await Promise.all(
+                            states.map(async (state) => {
+                                for (let sequence = 1; sequence <= taps; sequence++) {
+                                    const sent = performance.now();
+                                    await sendInput(state, sequence, 0);
+                                    latencies.push(performance.now() - sent);
+                                    assert.equal((await acceptedScore(state, sequence)).score, sequence);
+                                    if (sequence < taps) await delay(75);
+                                }
+                            }),
+                        );
+                        await sendInput(states[0], taps, 0, false);
+                        const finals = await Promise.all(states.map((state) => terminalFrame(state, snapshot.round)));
+                        scored = await request(peer, room.path, 'GET', room.host.auth);
+                        assert.ok(
+                            scored.round.scores.every((score) => score.score === taps && score.sequence === taps),
+                        );
+                        for (const final of finals) assert.deepEqual(final.round.scores, scored.round.scores);
+                    } finally {
+                        await Promise.allSettled(states.map(closeRound));
+                    }
 
                     if (roundIndex + 1 < rounds) {
                         await delay(Math.max(0, scored.playlist.next_round_at - scored.server_now_ms) + 100);
                         room.snapshot = await request(primary, room.path, 'GET', room.host.auth);
                         assert.notEqual(room.snapshot.round.id, snapshot.round.id);
-                        await request(peer, input + (taps + 1) + '/0', 'POST', room.guests[0].auth, 409);
+                        await expectDenied(peer, room.host.code, snapshot.round, room.guests[0].auth, 'player');
                     } else {
                         await delay(Math.max(0, scored.round.ends_at - scored.server_now_ms) + 100);
                         room.snapshot = await request(primary, room.path, 'GET', room.host.auth);
@@ -427,7 +600,7 @@ async function multiRoomPlaylists() {
                             assert.equal(room.snapshot.playlist.finished, true);
                             assert.equal(room.snapshot.playlist.cancelled, false);
                             assert.equal(room.snapshot.playlist.next_round_at, null);
-                            await request(peer, input + (taps + 1) + '/0', 'POST', room.guests[0].auth, 409);
+                            await expectDenied(peer, room.host.code, snapshot.round, room.guests[0].auth, 'player');
                             const final = await request(peer, room.path, 'GET', room.host.auth);
                             assert.deepEqual(final.playlist, room.snapshot.playlist);
                         } else {
@@ -458,7 +631,7 @@ async function multiRoomPlaylists() {
             exactPlaylistPointsPerPlayer: rounds,
             gameplayElapsedMs: Math.round(performance.now() - gameplayAt),
             totalElapsedMs: Math.round(performance.now() - startedAt),
-            requestLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
+            acknowledgementLatencyMs: { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) },
             crossRoomIsolation: true,
             staleInputsRejected: true,
         };
@@ -474,252 +647,273 @@ async function multiRoomPlaylists() {
     }
 }
 
-async function observeFrames(base, code, round, observer, signal) {
-    const began = performance.now();
-    const response = await openFrames(base, '/' + code + '/rounds/' + round.id + '/frames', observer.auth, signal);
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream(?:;|$)/);
-    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
-    assert.equal(response.headers.get('x-accel-buffering'), 'no');
-    const reader = response.body.getReader();
-    const utf8 = new TextDecoder('utf-8', { fatal: true });
-    let last = null;
-    let frames = 0;
-    let firstFrameMs = null;
-    const activeTicks = new Set();
-    let firstActiveAt = null;
-    let lastActiveAt = null;
-    const intervals = [];
-    let receivedAt = null;
-    const decoder = createFrameDecoder(
-        (snapshot) => {
-            const now = performance.now();
-            assert.equal(snapshot.code, code);
-            assert.equal(snapshot.channel, observer.auth.channel);
-            assert.equal(snapshot.role, observer.role);
-            assert.equal(snapshot.round.id, round.id);
-            assert.equal(snapshot.round.game, 'pulse-dash');
-            assert.ok(Number.isSafeInteger(snapshot.revision));
-            assert.ok(Number.isSafeInteger(snapshot.server_now_ms));
-            const tick = snapshot.round.data.tick;
-            assert.ok(Number.isSafeInteger(tick) && tick >= 0 && tick <= snapshot.round.data.ticks);
-            if (observer.role !== 'host') {
-                assert.deepEqual(snapshot.pending, []);
-                assert.deepEqual(snapshot.displays, []);
-            }
-            if (observer.role === 'display') assert.equal(snapshot.own_id, null);
-            if (last) {
-                assert.ok(snapshot.revision >= last.revision);
-                assert.ok(snapshot.server_now_ms >= last.server_now_ms);
-                assert.ok(tick >= last.round.data.tick);
-                intervals.push(now - receivedAt);
-            } else {
-                firstFrameMs = Math.round(now - began);
-            }
-            if (snapshot.server_now_ms >= round.starts_at) {
-                activeTicks.add(tick);
-                firstActiveAt ??= now;
-                lastActiveAt = now;
-            }
-            receivedAt = now;
-            last = snapshot;
-            assert.ok(++frames <= 400, 'Bounded frame stream must not exceed its lifetime/cadence');
-        },
-        () => {},
+function frameMetrics(states, round, role, base, began) {
+    const frames = states.flatMap((state) => state.frames).sort((a, b) => a.at - b.at);
+    const active = frames.filter(({ snapshot }) => snapshot.server_now_ms >= round.starts_at);
+    const ticks = active.map(({ snapshot }) => snapshot.round.data.tick);
+    assert.ok(ticks.every((tick) => Number.isSafeInteger(tick) && tick >= 0 && tick <= round.data.ticks));
+    assert.ok(
+        ticks.every((tick, index) => index === 0 || tick >= ticks[index - 1]),
+        'Active ticks must not regress',
     );
-    try {
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) {
-                decoder.push(utf8.decode());
-                decoder.finish();
-                break;
-            }
-            decoder.push(utf8.decode(value, { stream: true }));
+    const distinctActiveTicks = new Set(ticks).size;
+    assert.ok(distinctActiveTicks >= 100, 'Live frame delivery must exceed the former 4 Hz cadence');
+    return {
+        role,
+        server: base === primary ? 'primary' : 'peer',
+        firstFrameMs: Math.round(frames[0].at - began),
+        frames: frames.length,
+        distinctActiveTicks,
+        firstActiveAtMs: Math.round(active[0].at),
+        lastActiveAtMs: Math.round(active.at(-1).at),
+        frameIntervalMs: latencySummary(frames.slice(1).map((frame, index) => frame.at - frames[index].at)),
+    };
+}
+
+async function denyRoleInput(state) {
+    const before = state.messages.length;
+    state.ws.send(JSON.stringify({ t: 'input', seq: 1, value: 1 }));
+    const deadline = performance.now() + 5000;
+    for (;;) {
+        const ack = state.messages.slice(before).find((message) => message.t === 'ack' && message.seq === 1);
+        if (ack) {
+            assert.equal(ack.accepted, false, 'Read-only role cannot submit input');
+            return;
         }
-        assert.ok(last && last.server_now_ms >= round.ends_at, 'Stream must deliver the final authoritative frame');
-        assert.equal(last.round.data.tick, last.round.data.ticks);
-        assert.ok(activeTicks.size >= 100, 'Concurrent delivery must exceed the four-Hz fallback cadence');
-        return {
-            finalScores: last.round.scores,
-            metrics: {
-                role: observer.role,
-                server: base === primary ? 'primary' : 'peer',
-                firstFrameMs,
-                frames,
-                distinctActiveTicks: activeTicks.size,
-                firstActiveAtMs: Math.round(firstActiveAt),
-                lastActiveAtMs: Math.round(lastActiveAt),
-                frameIntervalMs: latencySummary(intervals),
-            },
-        };
-    } finally {
-        await reader.cancel().catch(() => {});
+        if (state.closed !== null) {
+            assert.notEqual(state.closed, 1000, 'Unauthorized input must be denied');
+            return;
+        }
+        assert.ok(performance.now() < deadline, 'Read-only input denial must settle');
+        await delay(5);
     }
+}
+
+async function offeredProfile(observer, round, start, reconnect) {
+    const samples = [];
+    const pending = [];
+    let failure;
+    const ticks = 120;
+    let seq = 0;
+    let skipped = 0;
+    for (let tick = 0; tick < ticks; tick++) {
+        if (reconnect && tick === 60) {
+            await Promise.all(pending.splice(0));
+            if (failure) throw failure;
+            const lastSeq = observer.current.snapshot.round.scores.find(
+                (score) => score.id === observer.guest.room.own_id,
+            ).sequence;
+            await closeRound(observer.current);
+            await delay(50);
+            observer.current = await connectRound(
+                observer.base === primary ? peer : primary,
+                observer.code,
+                round,
+                observer.guest.auth,
+                'player',
+                lastSeq,
+            );
+            observer.states.push(observer.current);
+            seq = Math.max(seq, lastSeq);
+        }
+        const scheduled = start + tick * 50;
+        await delay(Math.max(0, scheduled - performance.now()));
+        if (performance.now() >= scheduled + 50) {
+            skipped++;
+            continue;
+        }
+        const state = observer.current;
+        const value = (round.data.offset + Math.floor((tick * 50 + 150) / 1000)) % 3;
+        const sequence = ++seq;
+        const sent = performance.now();
+        pending.push(
+            (async () => {
+                const oneWay = observer.rtt / 2;
+                if (oneWay) await delay(oneWay);
+                await sendInput(state, sequence, value);
+                if (oneWay) await delay(oneWay);
+                samples.push({ sequence, latency: performance.now() - sent });
+            })().catch((error) => {
+                failure ??= error;
+            }),
+        );
+    }
+    await Promise.all(pending);
+    if (failure) throw failure;
+    const own = await acceptedScore(observer.current, seq);
+    assert.equal(samples.length + skipped, ticks);
+    assert.ok(samples.length > 0);
+    return {
+        injectedRoundTripMs: observer.rtt,
+        scheduled: ticks,
+        attempted: samples.length,
+        skipped,
+        accepted: samples.length,
+        observedRoundTripMs: latencySummary(samples.map((sample) => sample.latency)),
+        lastSentSequence: seq,
+        lastObservedScore: own.score,
+        reconnected: observer.states.length > 1,
+    };
 }
 
 async function continuousNetworkQualification(displayCount = 0) {
     const host = await request(primary, '', 'POST');
     const path = '/' + host.code;
     const profiles = [0, 40, 80, 150];
-    const controller = new AbortController();
-    let streams;
+    const observers = [];
+    const fullRoom = displayCount > 0;
+    const began = performance.now();
     try {
         const guests = [];
-        for (const [index, delayMs] of profiles.entries()) {
+        for (const [index, rtt] of profiles.entries()) {
             const base = index % 2 ? peer : primary;
             const guest = await request(base, path + '/members', 'POST');
             await request(base, path + '/members/' + guest.room.own_id + '/approval', 'POST', host.auth);
-            guests.push({ ...guest, delayMs });
+            guests.push({ guest, rtt, base });
         }
         const displays = [];
         for (let index = 0; index < displayCount; index++) {
             const base = index % 2 ? peer : primary;
             const display = await request(base, path + '/displays', 'POST');
             await request(base, path + '/members/' + display.room.own_id + '/approval', 'POST', host.auth);
-            displays.push(display);
+            displays.push({ guest: display, base });
         }
         const started = await request(peer, path + '/rounds/pulse-dash', 'POST', host.auth);
         assert.equal(started.players.length, profiles.length);
         assert.equal(started.displays.length, displayCount);
-        for (const display of displays) {
-            const snapshot = await request(primary, path, 'GET', display.auth);
-            assert.equal(snapshot.role, 'display');
-            assert.equal(snapshot.own_id, null);
-            assert.deepEqual(snapshot.pending, []);
-            assert.deepEqual(snapshot.displays, []);
+        const round = started.round;
+        assert.equal(round.data.tick_ms, 50);
+        assert.equal(round.data.lease_ticks, 8);
+        for (const entry of [
+            { guest: host, base: primary, role: 'host' },
+            ...guests.map((guest) => ({ ...guest, role: 'player' })),
+            ...displays.map((display) => ({ ...display, role: 'display' })),
+        ]) {
+            const current = await connectRound(entry.base, host.code, round, entry.guest.auth, entry.role);
+            observers.push({ ...entry, code: host.code, current, states: [current] });
         }
-        assert.equal(started.round.data.tick_ms, 50);
-        assert.equal(started.round.data.lease_ticks, 8);
-        const leaseTicks = started.round.data.lease_ticks;
-        const offset = started.round.data.offset;
-        const start = performance.now() + Math.max(0, started.round.starts_at - started.server_now_ms) + 150;
-        const ticks = 120;
-        const observers = [
-            { auth: host.auth, role: 'host' },
-            ...guests.map((guest) => ({ auth: guest.auth, role: 'player' })),
-            ...displays.map((display) => ({ auth: display.auth, role: 'display' })),
-        ];
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
-        streams = Promise.allSettled(
-            observers.map((observer, index) =>
-                observeFrames(index % 2 ? peer : primary, host.code, started.round, observer, signal),
-            ),
+        const hostState = observers[0].current;
+        const pingAt = Date.now();
+        hostState.ws.send(JSON.stringify({ t: 'ping', at: pingAt }));
+        const pong = await until(
+            hostState,
+            () => hostState.messages.find((message) => message.t === 'pong' && message.at === pingAt),
+            'Clock synchronization',
         );
-        if (displays.length) {
-            await delay(Math.max(0, start - performance.now()));
-            const active = await request(primary, path, 'GET', host.auth);
-            assert.ok(active.server_now_ms >= active.round.starts_at && active.server_now_ms < active.round.ends_at);
-            for (const display of displays) {
-                await request(peer, path + '/rounds/' + started.round.id + '/inputs/1/1', 'POST', display.auth, 409);
+        assert.ok(Number.isSafeInteger(pong.server_now_ms));
+        const players = observers.filter((observer) => observer.role === 'player');
+        const start = performance.now() + Math.max(0, round.starts_at - Date.now()) + 150;
+        await delay(Math.max(0, start - performance.now()));
+        const denial = observers
+            .filter((observer) => observer.role !== 'player')
+            .map((observer) => denyRoleInput(observer.current));
+        await Promise.all(denial);
+        for (const observer of observers.filter((entry) => entry.role !== 'player')) {
+            if (observer.current.closed !== null) {
+                observer.current = await connectRound(
+                    observer.base,
+                    host.code,
+                    round,
+                    observer.guest.auth,
+                    observer.role,
+                );
+                observer.states.push(observer.current);
             }
         }
-        const reports = await Promise.all(
-            guests.map((guest, index) =>
-                paceInputs({
-                    start,
-                    hz: 20,
-                    ticks,
-                    send: async (sequence) => {
-                        const elapsed = Math.max(0, performance.now() - start + 150);
-                        const lane = (offset + Math.floor(elapsed / 1000)) % 3;
-                        if (guest.delayMs) await delay(guest.delayMs);
-                        const base = (index + sequence) % 2 ? primary : peer;
-                        const response = await fetch(
-                            base +
-                                '/api/rooms' +
-                                path +
-                                '/rounds/' +
-                                started.round.id +
-                                '/inputs/' +
-                                sequence +
-                                '/' +
-                                lane,
-                            {
-                                method: 'POST',
-                                headers: {
-                                    Accept: 'application/json',
-                                    'X-Party-Admission': guest.auth.channel,
-                                    Cookie: guest.auth.cookie,
-                                },
-                                signal: AbortSignal.timeout(10000),
-                            },
-                        );
-                        assert.match(response.headers.get('cache-control') ?? '', /no-store/);
-                        let result;
-                        if ([429, 503].includes(response.status)) {
-                            await response.arrayBuffer();
-                            result = { status: response.status };
-                        } else {
-                            assert.equal(response.status, 200);
-                            const ack = await response.json();
-                            assert.equal(ack.round, undefined);
-                            assert.equal(ack.sequence, sequence);
-                            assert.ok(ack.score >= 0);
-                            result = { status: 200, score: { sequence: ack.sequence, score: ack.score } };
-                        }
-                        if (guest.delayMs) await delay(guest.delayMs);
-                        return result;
-                    },
-                }),
-            ),
-        );
-        const live = await request(primary, path, 'GET', host.auth);
-        await delay(Math.max(0, live.round.ends_at - live.server_now_ms) + 100);
-        const final = await request(peer, path, 'GET', host.auth);
-        assert.ok(final.server_now_ms >= final.round.ends_at);
-        assert.equal(final.round.data.tick, final.round.data.ticks);
-        const delivery = await streams;
-        const frameMeasurements = delivery.map((result) => {
-            if (result.status === 'rejected') throw result.reason;
-            assert.deepEqual(result.value.finalScores, final.round.scores);
-            return result.value.metrics;
-        });
-        const measurements = [];
-        for (const [index, report] of reports.entries()) {
-            const guest = guests[index];
-            assert.equal(report.attempted + report.skipped, ticks);
-            assert.ok(report.latest, 'Every profile must commit input');
-            const score = final.round.scores.find((entry) => entry.id === guest.room.own_id);
-            assert.equal(score.sequence, report.latest.sequence);
-            assert.ok(score.score >= report.latest.score && score.score <= final.round.data.ticks);
-            assert.ok(score.score - report.latest.score <= leaseTicks, 'Expired steering lease cannot keep scoring');
-            const personal = await request(primary, path, 'GET', guest.auth);
-            assert.deepEqual(personal.round.scores, final.round.scores);
-            await request(
-                peer,
-                path + '/rounds/' + started.round.id + '/inputs/' + (score.sequence + 1) + '/1',
-                'POST',
-                guest.auth,
-                409,
+        // Ack isolation: one player's rejected input must never surface as an ack on any other
+        // socket (host, display, or another player), across both app processes.
+        {
+            const sender = players[0];
+            const others = observers.filter((observer) => observer !== sender);
+            const offsets = new Map(
+                others.map((observer) => [
+                    observer,
+                    { messages: observer.current.messages.length, frames: observer.current.frames.length },
+                ]),
             );
-            measurements.push({
-                injectedOneWayDelayMs: guest.delayMs,
-                scheduled: ticks,
-                attempted: report.attempted,
-                skipped: report.skipped,
-                accepted: report.samples.filter((sample) => sample.status === 200).length,
-                throttled: report.samples.filter((sample) => sample.status === 429).length,
-                unavailable: report.samples.filter((sample) => sample.status === 503).length,
-                observedRoundTripMs: latencySummary(report.samples.map((sample) => sample.latency)),
-                finalScore: score.score,
-                finalSequence: score.sequence,
-            });
+            await sendInput(sender.current, 999, 99, false);
+            await Promise.all(
+                others.map((observer) => {
+                    const state = observer.current;
+                    const offset = offsets.get(observer);
+                    return until(state, () => state.frames.length > offset.frames, 'Ack isolation observer frame');
+                }),
+            );
+            await delay(150);
+            for (const observer of others) {
+                const state = observer.current;
+                const offset = offsets.get(observer);
+                const leaked = state.messages
+                    .slice(offset.messages)
+                    .some((message) => message.t === 'ack' && message.seq === 999);
+                assert.ok(!leaked, `Ack isolation violated for role ${observer.role}: received another player's ack`);
+            }
+        }
+        const gameplayStart = performance.now() + 100;
+        const measurements = await Promise.all(
+            players.map((player, index) => offeredProfile(player, round, gameplayStart, !fullRoom && index === 1)),
+        );
+
+        let revoked = null;
+        if (!fullRoom) {
+            revoked = players[3];
+            assert.ok(Date.now() < round.ends_at, 'Revocation must occur during the active round');
+            await request(peer, path + '/members/' + revoked.guest.room.own_id, 'DELETE', host.auth);
+            await expectRevoked(revoked.current);
+            await expectDenied(peer, host.code, round, revoked.guest.auth, 'player');
+        }
+
+        const surviving = observers.filter((observer) => observer !== revoked);
+        const finals = await Promise.all(surviving.map((observer) => terminalFrame(observer.current, round)));
+        const final = await request(peer, path, 'GET', host.auth);
+        assert.ok(final.server_now_ms >= round.ends_at);
+        assert.equal(final.round.data.tick, final.round.data.ticks);
+        for (const terminal of finals) {
+            assert.deepEqual(terminal.round.scores, final.round.scores);
+            assert.deepEqual(terminal.completed_round, final.completed_round);
+        }
+        assert.ok(final.completed_round, 'Terminal result must be committed');
+        const results = await request(primary, path + '/results', 'GET', host.auth);
+        assert.deepEqual(results.at(-1), final.completed_round);
+        const frameMeasurements = surviving.map((observer) =>
+            frameMetrics(observer.states, round, observer.role, observer.base, began),
+        );
+        if (revoked) {
+            assert.equal(revoked.current.closed, 4403);
+            assert.ok(measurements[1].reconnected);
+            await request(primary, path, 'GET', revoked.guest.auth, 404);
+        }
+        for (const [index, player] of players.entries()) {
+            const score = final.round.scores.find((entry) => entry.id === player.guest.room.own_id);
+            assert.ok(score);
+            assert.equal(score.sequence, measurements[index].lastSentSequence);
+            assert.ok(score.score >= measurements[index].lastObservedScore && score.score <= final.round.data.ticks);
+            assert.ok(
+                score.score - measurements[index].lastObservedScore <= round.data.lease_ticks,
+                'Expired steering lease cannot keep scoring',
+            );
+            if (player !== revoked) {
+                const personal = await request(primary, path, 'GET', player.guest.auth);
+                assert.deepEqual(personal.round.scores, final.round.scores);
+            }
+            measurements[index].finalScore = score.score;
+            measurements[index].finalSequence = score.sequence;
         }
         return {
-            workload: 'Four simultaneous Pulse Dash players following the same lane schedule, two hosted app processes',
+            workload: 'Four simultaneous Pulse Dash players over round WebSockets, two app processes',
             displays: displayCount,
             offeredHz: 20,
-            syntheticDelay: true,
-            leaseMs: leaseTicks * started.round.data.tick_ms,
-            leaseExpiryVerified: true,
+            syntheticDelay:
+                'Application-level delay on send and acknowledgement observation, half the listed RTT each way',
+            leaseMs: round.data.lease_ticks * round.data.tick_ms,
             finalConvergenceVerified: true,
+            revokedGuestCloseCode: revoked?.current.closed ?? null,
+            reconnectVerified: measurements.some((measurement) => measurement.reconnected),
             profiles: measurements,
-            concurrentFrameStreams: frameMeasurements,
+            concurrentSockets: frameMeasurements,
         };
     } finally {
-        controller.abort();
-        await streams;
+        await Promise.allSettled(observers.flatMap((observer) => observer.states).map(closeRound));
         await request(primary, path, 'DELETE', host.auth);
     }
 }
@@ -742,16 +936,16 @@ async function networkQualification() {
             if (result.status === 'rejected') throw result.reason;
             return result.value;
         });
-        const observers = reports.flatMap((report) => report.concurrentFrameStreams);
+        const observers = reports.flatMap((report) => report.concurrentSockets);
         assert.equal(observers.length, 18);
         assert.equal(observers.filter((observer) => observer.role === 'display').length, 8);
         const overlapMs =
             Math.min(...observers.map((observer) => observer.lastActiveAtMs)) -
             Math.max(...observers.map((observer) => observer.firstActiveAtMs));
-        assert.ok(overlapMs >= 8000, 'All 18 streams must overlap during active gameplay');
+        assert.ok(overlapMs >= 8000, 'All 18 sockets must overlap during active gameplay');
         const report = {
             profile: 'sustained',
-            activeStreamOverlapMs: overlapMs,
+            activeSocketOverlapMs: overlapMs,
             rooms: reports,
             observers: observers.length,
             elapsedMs: Math.round(performance.now() - began),
@@ -766,7 +960,10 @@ async function networkQualification() {
 
 const suite = process.argv[2] ?? 'all';
 assert.ok(['all', 'contracts', 'network', 'playlists'].includes(suite), 'Unknown shared room test suite: ' + suite);
-if (suite === 'all' || suite === 'contracts') await roomContracts();
+if (suite === 'all' || suite === 'contracts') {
+    await roomContracts();
+    await activePlaylistCancellation();
+}
 if (suite === 'all' || suite === 'network') await networkQualification();
 if (suite === 'all' && process.env.ROOM_LOAD_PROFILE === 'sustained') await delay(61000);
 if (suite === 'all' || suite === 'playlists') await multiRoomPlaylists();
