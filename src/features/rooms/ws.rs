@@ -406,6 +406,10 @@ async fn run(session: Session) {
     } else {
         projection(&current, role, at, ends_at)
     };
+    // Immutable admission identity from the authenticated welcome. Ack signals broadcast to
+    // every socket in the process; prefiltering on this ID avoids a full role reauthorization
+    // and projection on every unrelated recipient (host, displays, other players).
+    let own_admission = welcome.own_id.clone();
     let mut last_revision = welcome.revision;
     if !current_round(&welcome, &id) && !finished {
         close(&mut socket, 4403, "round superseded").await;
@@ -495,7 +499,7 @@ async fn run(session: Session) {
                         sequence,
                         accepted,
                         retry_after_ms,
-                    }) => {
+                    }) if own_admission.as_deref() == Some(admission.as_str()) => {
                         let at = now_ms();
                         let Some(role) = credential.role(&current, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
@@ -505,6 +509,7 @@ async fn run(session: Session) {
                             ack(&mut socket, sequence, accepted, retry_after_ms).await;
                         }
                     }
+                    Ok(Signal::Ack { .. }) => continue,
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break 'connection,
                 }
