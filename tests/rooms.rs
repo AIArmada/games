@@ -305,48 +305,52 @@ async fn realtime_invalidations_are_private_and_revoked_admissions_stop_receivin
 }
 
 #[laravel::test(app = app::testing::create_without_database)]
-async fn realtime_inputs_return_an_ack_without_a_room_changed_broadcast(app: Application) {
+async fn realtime_inputs_are_rejected_over_http_without_a_room_changed_broadcast(app: Application) {
     app.freeze_time();
     let broadcasts = laravel::broadcast::fake();
-    let created = app.post("/api/rooms").await;
-    created.assert_ok();
-    let host = AdmissionAuth::from(&created);
-    let code = created.json()["code"].as_str().unwrap().to_owned();
-    let path = format!("/api/rooms/{code}");
-    let joined = app.post(format!("{path}/members")).await;
-    joined.assert_ok();
-    let guest = AdmissionAuth::from(&joined);
-    let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
-    app.post(format!("{path}/members/{id}/approval"))
-        .party(&host)
-        .await
-        .assert_ok();
-    let started = app.post(format!("{path}/rounds/fast-tap")).party(&host).await;
-    started.assert_ok();
-    let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
-    app.travel(4.seconds());
+    for game in ["fast-tap", "pulse-dash"] {
+        let created = app.post("/api/rooms").await;
+        created.assert_ok();
+        let host = AdmissionAuth::from(&created);
+        let code = created.json()["code"].as_str().unwrap().to_owned();
+        let path = format!("/api/rooms/{code}");
+        let mut players = Vec::new();
+        for _ in 0..2 {
+            let joined = app.post(format!("{path}/members")).await;
+            joined.assert_ok();
+            let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+            app.post(format!("{path}/members/{id}/approval"))
+                .party(&host)
+                .await
+                .assert_ok();
+            players.push(AdmissionAuth::from(&joined));
+        }
+        let started = app.post(format!("{path}/rounds/{game}")).party(&host).await;
+        started.assert_ok();
+        let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
+        app.travel(4.seconds());
 
-    let before = broadcasts.broadcast_named("RoomChanged").len();
-    let accepted = app
-        .post(format!("{path}/rounds/{round}/inputs/1/0"))
-        .party(&guest)
-        .await;
-    accepted
-        .assert_ok()
-        .assert_json_path("sequence", 1)
-        .assert_json_path("score", 1)
-        .assert_json_missing_path("round");
-    assert!(
-        accepted.json()["revision"]
-            .as_u64()
-            .is_some_and(|revision| revision > 0)
-    );
-    assert_eq!(broadcasts.broadcast_named("RoomChanged").len(), before);
-    app.delete(&path).party(&host).await.assert_ok();
+        let before = broadcasts.broadcast_named("RoomChanged").len();
+        app.post(format!("{path}/rounds/{round}/inputs/1/0"))
+            .party(&players[0])
+            .await
+            .assert_status(409);
+        let view = app.get(&path).party(&host).await;
+        view.assert_ok();
+        assert!(
+            view.json()["round"]["scores"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|score| score["sequence"].as_u64() == Some(0))
+        );
+        assert_eq!(broadcasts.broadcast_named("RoomChanged").len(), before);
+        app.delete(&path).party(&host).await.assert_ok();
+    }
 }
 
 #[laravel::test(app = app::testing::create_without_database)]
-async fn concurrent_authenticated_inputs_commit_distinct_revisions_and_converge(app: Application) {
+async fn concurrent_timed_round_inputs_commit_distinct_revisions_and_converge(app: Application) {
     app.freeze_time();
     let created = app.post("/api/rooms").await;
     created.assert_ok();
@@ -363,7 +367,7 @@ async fn concurrent_authenticated_inputs_commit_distinct_revisions_and_converge(
             .assert_ok();
         players.push(AdmissionAuth::from(&joined));
     }
-    let started = app.post(format!("{path}/rounds/fast-tap")).party(&host).await;
+    let started = app.post(format!("{path}/rounds/brain-battle")).party(&host).await;
     started.assert_ok();
     let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
     app.travel(4.seconds());
@@ -378,25 +382,31 @@ async fn concurrent_authenticated_inputs_commit_distinct_revisions_and_converge(
     for response in [a, b, c, d] {
         response
             .assert_ok()
-            .assert_json_path("sequence", 1)
-            .assert_json_path("score", 1)
-            .assert_json_missing_path("round");
+            .assert_json_path("round.data.selected", 0)
+            .assert_json_count_at("round.scores", 0)
+            .assert_json_missing_path("round.data.correct");
         revisions.push(response.json()["revision"].as_u64().unwrap());
     }
     revisions.sort_unstable();
     revisions.dedup();
     assert_eq!(revisions.len(), 4);
     let final_room = app.get(&path).party(&host).await;
-    final_room.assert_ok().assert_json_count_at("round.scores", 4);
+    final_room.assert_ok().assert_json_count_at("round.scores", 0);
     let final_body = final_room.json();
     assert_eq!(final_body["revision"].as_u64(), revisions.last().copied());
-    assert!(
-        final_body["round"]["scores"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|score| { score["sequence"].as_u64() == Some(1) && score["score"].as_u64() == Some(1) })
-    );
+    for player in &players {
+        app.get(&path)
+            .party(player)
+            .await
+            .assert_ok()
+            .assert_json_path("round.data.selected", 0);
+    }
+    app.travel(30.seconds());
+    app.get(&path)
+        .party(&host)
+        .await
+        .assert_ok()
+        .assert_json_count_at("round.scores", 4);
     app.delete(&path).party(&host).await.assert_ok();
 }
 
@@ -984,7 +994,7 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
     let other = AdmissionAuth::from(&pending);
     let other_id = pending.json()["room"]["own_id"].as_str().unwrap().to_owned();
     let playlist = format!("{path}/playlist");
-    let start = format!("{playlist}/1/5/fast-tap,brain-battle");
+    let start = format!("{playlist}/1/5/brain-battle,fast-tap");
     app.post(&start).party(&guest).await.assert_not_found();
     for invalid in ["4/5/fast-tap", "1/0/fast-tap", "1/5/sudoku", "1/5/fast-tap,fast-tap"] {
         app.post(format!("{playlist}/{invalid}"))
@@ -1000,7 +1010,7 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
     let body = response.json();
     assert_eq!(
         body["playlist"]["games"],
-        serde_json::json!(["fast-tap", "brain-battle"])
+        serde_json::json!(["brain-battle", "fast-tap"])
     );
     let first = body["round"]["id"].as_str().unwrap().to_owned();
     let first_end = body["round"]["ends_at"].as_i64().unwrap();
