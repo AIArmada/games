@@ -70,6 +70,7 @@ export function verifyPageHeaders(headers, origin, local = false) {
         assert.ok(!socket.username && !socket.password && socket.pathname === '/' && !socket.search && !socket.hash);
         assert.notEqual(socket.port, '0', 'WebSocket port must be nonzero');
     }
+    return [...connections].sort();
 }
 
 export function verifyRealtimeEndpoint(headers, endpoint, origin) {
@@ -213,9 +214,15 @@ export async function verifyRelease(origin, local, integration = false, withoutR
         return response;
     }
     let version;
+    let connectionSources;
+    function verifyConnections(headers) {
+        const sources = verifyPageHeaders(headers, origin, local);
+        connectionSources ??= sources;
+        assert.deepEqual(sources, connectionSources, 'Inconsistent CSP connection sources across release pages');
+    }
     async function verifyPage(path, component, props) {
         const html = await get(path);
-        verifyPageHeaders(html.headers, origin, local);
+        verifyConnections(html.headers);
         assert.equal(html.headers.get('cache-control'), 'private, no-store');
         verifyInertiaHeaders(html.headers, false);
         const initial = initialInertiaPage(await html.text());
@@ -235,7 +242,7 @@ export async function verifyRelease(origin, local, integration = false, withoutR
         });
         assert.equal(response.status, 200, path);
         verifyInertiaHeaders(response.headers, true);
-        verifyPageHeaders(response.headers, origin, local);
+        verifyConnections(response.headers);
         assert.equal(response.headers.get('cache-control'), 'private, no-store');
         const page = await response.json();
         verifyInertiaPage(page, path, component, props);
