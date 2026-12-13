@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { cartridges } from './cartridges.mjs';
+import { hasBrowser } from './mode-contract.mjs';
 
 const { chromium } = await import(
     process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright'
 );
 const origin = process.env.APP_URL ?? 'http://127.0.0.1:8000';
+const selected = cartridges(process.argv[2]).filter(({ manifest }) => hasBrowser(manifest));
+assert.ok(selected.length, 'No offline browser cartridge selected');
+const output = 'browser-artifacts';
+await mkdir(output, { recursive: true });
 const browser = await chromium.launch();
 const context = await browser.newContext({ locale: 'en-US' });
 const page = await context.newPage();
@@ -36,37 +43,22 @@ try {
     await context.setOffline(true);
     await page.reload();
     await page.getByText('Ready offline', { exact: true }).waitFor();
-    await page.getByTestId('offline-game-fast-tap').click();
-    await page.getByRole('button', { name: 'Two players on this device' }).click();
-    await page.getByRole('button', { name: 'Start duel', exact: true }).click();
-    await page.keyboard.press('KeyA');
-    await page.keyboard.press('KeyL');
-    await page.waitForTimeout(50);
-    await page.getByRole('button', { name: 'Player 1', exact: true }).click();
-    assert.equal(await page.getByTestId('local-score-0').textContent(), '2');
-    assert.equal(await page.getByTestId('local-score-1').textContent(), '1');
-    await page.getByRole('status').filter({ hasText: 'Player 1 wins!' }).waitFor({ timeout: 15_000 });
-    await mkdir('browser-artifacts', { recursive: true });
-    await page.screenshot({ path: resolve('browser-artifacts/offline-duel.png') });
-    await page.getByRole('button', { name: /All games/ }).click();
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await page.getByTestId('appbar-game-menu').count(), 0);
-    await page.getByTestId('offline-game-sudoku').click();
-    const menu = page.getByTestId('appbar-game-menu');
-    await menu.waitFor();
-    await menu.click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Settings', exact: true }).click();
-    const level = page.getByRole('dialog').getByRole('combobox', { name: /Puzzle level/ });
-    await level.waitFor();
-    assert.equal(await level.inputValue(), '0');
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: /All games/ }).click();
-    await menu.waitFor({ state: 'detached' });
+    for (const { directory, manifest } of selected) {
+        const game = page.getByTestId('offline-game-' + manifest.id);
+        await game.waitFor();
+        const journey = resolve(directory, 'offline.test.mjs');
+        if (!existsSync(journey)) continue;
+        await page.setViewportSize({ width: 390, height: 844 });
+        assert.equal(await page.getByTestId('appbar-game-menu').count(), 0);
+        await game.click();
+        const { default: verify } = await import(pathToFileURL(journey).href);
+        await verify({ page, output });
+        await page.getByRole('button', { name: /All games/ }).click();
+        await page.getByTestId('appbar-game-menu').waitFor({ state: 'detached' });
+        console.log('Offline cartridge journey passed: ' + manifest.id);
+    }
     assert.deepEqual(errors, []);
-    console.log(
-        'Offline library cold reload, local gameplay and mobile game-menu cleanup passed with networking disabled',
-    );
+    console.log('Offline library cold reload and selected cartridge checks passed with networking disabled');
 } finally {
     await browser.close();
 }

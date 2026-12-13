@@ -171,8 +171,14 @@ export function releaseAssetFiles(manifest) {
     return files;
 }
 
-export async function verifyRelease(origin, local, integration = false) {
+export function expectedRoomDenial(local, integration, withoutRooms) {
     assert.ok(!integration || local, 'Fixture verification is restricted to local CI');
+    assert.ok(!withoutRooms || (local && !integration), 'Service-free verification requires a clean local build');
+    return withoutRooms ? 503 : 404;
+}
+
+export async function verifyRelease(origin, local, integration = false, withoutRooms = false) {
+    const roomDenial = expectedRoomDenial(local, integration, withoutRooms);
     origin = releaseOrigin(origin, local);
     const games = cartridges().map(({ manifest }) => manifest);
     const directory = 'public/build';
@@ -184,7 +190,7 @@ export async function verifyRelease(origin, local, integration = false) {
         (source) => readFileSync(source),
         (file) => readFileSync(join(directory, file)),
     );
-    const report = { origin, local, integration, routes: [], inertia: [], assets: [] };
+    const report = { origin, local, integration, withoutRooms, routes: [], inertia: [], assets: [] };
     async function get(path, status = 200, accept = 'text/html') {
         const response = await fetch(origin + path, {
             headers: { Accept: accept },
@@ -266,7 +272,7 @@ export async function verifyRelease(origin, local, integration = false) {
             await response.arrayBuffer();
         }
     }
-    const denied = await get('/api/rooms/ZZZZ', 404, 'application/json');
+    const denied = await get('/api/rooms/ZZZZ', roomDenial, 'application/json');
     assert.match(denied.headers.get('cache-control') ?? '', /(?:^|,\s*)no-store(?:,|$)/);
     await denied.arrayBuffer();
 
@@ -292,11 +298,14 @@ export async function verifyRelease(origin, local, integration = false) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const local = process.argv[3] === '--local';
     const integration = local && process.argv[4] === '--integration-fixture';
-    if (!process.argv[2] || process.argv.length !== (integration ? 5 : local ? 4 : 3)) {
-        throw new Error('Usage: node tools/release-preflight.mjs <https-origin> [--local [--integration-fixture]]');
+    const withoutRooms = local && process.argv[4] === '--without-rooms';
+    if (!process.argv[2] || process.argv.length !== (integration || withoutRooms ? 5 : local ? 4 : 3)) {
+        throw new Error(
+            'Usage: node tools/release-preflight.mjs <https-origin> [--local [--integration-fixture|--without-rooms]]',
+        );
     }
     const origin = releaseOrigin(process.argv[2], local);
-    const report = await verifyRelease(origin, local, integration);
+    const report = await verifyRelease(origin, local, integration, withoutRooms);
     mkdirSync('browser-artifacts', { recursive: true });
     const output = integration ? 'integration-preflight.json' : 'release-preflight.json';
     writeFileSync(join('browser-artifacts', output), JSON.stringify(report, null, 2) + '\n');

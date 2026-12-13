@@ -65,6 +65,13 @@ await test('only approved platform adapters may discover public cartridge entryp
     );
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/Local.tsx');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/*.json');").length, 1);
+    assert.deepEqual(
+        violations(
+            'resources/js/features/games/local-cartridges.ts',
+            "import.meta.glob('../../../../games/*/wasm.ts');",
+        ),
+        [],
+    );
     assert.equal(violations(adapter, "import.meta.glob('../../../../**/*.json');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../game?/*/*.json');").length, 1);
     assert.deepEqual(violations('resources/js/app.tsx', "import.meta.glob('./pages/**/*.tsx');"), []);
