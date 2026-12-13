@@ -277,7 +277,6 @@ pub(super) async fn open(
                 id,
                 room,
                 credential,
-                welcome,
                 ends_at,
                 socket,
                 reservation,
@@ -296,7 +295,6 @@ struct Session {
     id: String,
     room: Room,
     credential: Credential,
-    welcome: Snapshot,
     ends_at: i64,
     socket: WebSocket,
     reservation: Reservation,
@@ -309,7 +307,6 @@ async fn run(session: Session) {
         id,
         room,
         credential,
-        welcome,
         ends_at,
         mut socket,
         reservation,
@@ -319,13 +316,39 @@ async fn run(session: Session) {
     let mut signals = subscription.signals.subscribe();
     let initial = latest.borrow().as_ref().map(std::sync::Arc::clone);
     let mut current = initial.unwrap_or_else(|| std::sync::Arc::new(room));
-    let mut last_revision = welcome.revision;
     let mut last_frame = Instant::now();
     let mut renewal = tokio::time::interval(RENEW_PERIOD);
     renewal.tick().await;
     let mut watchdog = tokio::time::interval(WATCHDOG);
     watchdog.tick().await;
 
+    // Recheck the newest authoritative room after the upgrade. A revocation or round end that
+    // raced the handshake must close before any welcome snapshot is sent.
+    let at = now_ms();
+    let Some(role) = credential.role(&current, at) else {
+        close(&mut socket, 4403, "admission revoked").await;
+        reservation.release().await;
+        return;
+    };
+    let welcome = current.snapshot(role, at);
+    let mut last_revision = welcome.revision;
+    if !current_round(&welcome, &id) {
+        close(&mut socket, 4403, "round superseded").await;
+        reservation.release().await;
+        return;
+    }
+    if welcome.round.as_ref().is_some_and(|round| at >= round.ends_at) {
+        if welcome.completed_round.is_some() {
+            let _ = socket
+                .send(json(serde_json::json!({ "t": "end", "snapshot": welcome })))
+                .await;
+            close(&mut socket, 1000, "round complete").await;
+        } else {
+            close(&mut socket, 1012, "terminal frame unavailable").await;
+        }
+        reservation.release().await;
+        return;
+    }
     if socket
         .send(json(serde_json::json!({ "t": "welcome", "snapshot": welcome })))
         .await
