@@ -428,6 +428,67 @@ async function roomContracts() {
     }
 }
 
+async function activePlaylistCancellation() {
+    const host = await request(primary, '', 'POST');
+    const path = '/' + host.code;
+    const states = [];
+    try {
+        const guest = await request(peer, path + '/members', 'POST');
+        await request(primary, path + '/members/' + guest.room.own_id + '/approval', 'POST', host.auth);
+        const display = await request(primary, path + '/displays', 'POST');
+        await request(peer, path + '/members/' + display.room.own_id + '/approval', 'POST', host.auth);
+        const started = await request(primary, path + '/playlist/1/5/fast-tap', 'POST', host.auth);
+        const round = started.round;
+        const observers = [
+            { base: primary, admission: host, role: 'host' },
+            { base: peer, admission: guest, role: 'player' },
+            { base: primary, admission: display, role: 'display' },
+        ];
+        for (const { base, admission, role } of observers) {
+            states.push(await connectRound(base, host.code, round, admission.auth, role));
+        }
+        await delay(Math.max(0, round.starts_at - Date.now()) + 100);
+        await sendInput(states[1], 1, 0);
+        await Promise.all(
+            states.map((state) =>
+                until(
+                    state,
+                    () =>
+                        state.snapshot?.round.scores.some((score) => score.id === guest.room.own_id && score.sequence === 1),
+                    'Input visible before cancellation',
+                ),
+            ),
+        );
+        assert.ok(Date.now() < round.ends_at, 'Cancellation must occur during gameplay');
+        const stopped = await request(peer, path + '/playlist', 'DELETE', host.auth);
+        assert.equal(stopped.playlist.cancelled, true);
+        assert.equal(stopped.round, null);
+        assert.equal(stopped.completed_round, null);
+        await Promise.all(
+            states.map(async (state) => {
+                await until(state, () => state.closed !== null, 'Cancelled round close');
+                assert.equal(state.closed, 4409, 'Round cancellation must not revoke the admission');
+                assert.ok(!state.frames.some((frame) => frame.t === 'end'), 'Cancelled round has no terminal result');
+                assert.ok(stopped.revision > state.snapshot.revision, 'Canonical cancellation outranks live frames');
+            }),
+        );
+        for (const { base, admission, role } of observers) {
+            const snapshot = await request(base, path, 'GET', admission.auth);
+            assert.equal(snapshot.channel, admission.auth.channel);
+            assert.equal(snapshot.role, role);
+            assert.equal(snapshot.playlist.cancelled, true);
+            assert.equal(snapshot.round, null);
+            assert.equal(snapshot.completed_round, null);
+            assert.equal(snapshot.revision, stopped.revision);
+            await expectDenied(base, host.code, round, admission.auth, role);
+        }
+        console.log('Active playlist cancellation passed: both processes, all admissions retained, close 4409');
+    } finally {
+        await Promise.allSettled(states.map(closeRound));
+        await request(primary, path, 'DELETE', host.auth);
+    }
+}
+
 async function multiRoomPlaylists() {
     const rooms = [];
     const latencies = [];
@@ -897,7 +958,10 @@ async function networkQualification() {
 
 const suite = process.argv[2] ?? 'all';
 assert.ok(['all', 'contracts', 'network', 'playlists'].includes(suite), 'Unknown shared room test suite: ' + suite);
-if (suite === 'all' || suite === 'contracts') await roomContracts();
+if (suite === 'all' || suite === 'contracts') {
+    await roomContracts();
+    await activePlaylistCancellation();
+}
 if (suite === 'all' || suite === 'network') await networkQualification();
 if (suite === 'all' && process.env.ROOM_LOAD_PROFILE === 'sustained') await delay(61000);
 if (suite === 'all' || suite === 'playlists') await multiRoomPlaylists();

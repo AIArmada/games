@@ -154,10 +154,10 @@ pub async fn create(key: &str, room: &Room) -> laravel::Result<bool> {
     }
 }
 
-async fn replace(key: &str, stored: &Version, watermark: Option<(&str, u64)>) -> laravel::Result<bool> {
+async fn replace(key: &str, stored: &Version, watermark: Option<&str>) -> laravel::Result<bool> {
     let payload = serde_json::to_string(&stored.room)?;
     let changed: i64 = match watermark {
-        Some((published, candidate)) => {
+        Some(published) => {
             redis::default_connection()?
                 .eval(REPLACE_WM)
                 .key(key)
@@ -165,7 +165,7 @@ async fn replace(key: &str, stored: &Version, watermark: Option<(&str, u64)>) ->
                 .arg(stored.rev)
                 .arg(&stored.generation)
                 .arg(payload)
-                .arg(candidate)
+                .arg(stored.room.revision())
                 .await?
         }
         None => {
@@ -287,16 +287,11 @@ pub(super) async fn change_from<T>(
             return Err(laravel::abort(404));
         }
         let watermark = match (&result, &watermark_round) {
-            (Change::Save(_), Some(round)) => published_key(stored.room.code(), round)
-                .ok()
-                .map(|key| (key, stored.room.revision())),
+            (Change::Save(_), Some(round)) => Some(published_key(stored.room.code(), round)?),
             _ => None,
         };
         let (committed, result) = match result {
-            Change::Save(result) => (
-                replace(key, &stored, watermark.as_ref().map(|(k, c)| (k.as_str(), *c))).await?,
-                result,
-            ),
+            Change::Save(result) => (replace(key, &stored, watermark.as_deref()).await?, result),
             Change::Delete(result) => (delete(key, &stored).await?, result),
         };
         drop(lease);
@@ -858,20 +853,28 @@ mod tests {
         let mut stale = version(&key).await?.unwrap();
         stale.room.set_locked(true);
         let low = published_key("TEST", "round-test")?;
-        assert!(!replace(&key, &stale, Some((&low, stale.room.revision()))).await?);
+        assert!(!replace(&key, &stale, Some(&low)).await?);
         stale.room.raise_revision(501);
-        assert!(replace(&key, &stale, Some((&low, stale.room.revision()))).await?);
+        assert!(replace(&key, &stale, Some(&low)).await?);
         assert!(read(&key).await?.unwrap().revision() > 500);
 
-        // A plain lifecycle change_from (no manual raise by the caller) must itself raise the
-        // snapshot above the published floor and persist exactly that raised revision.
+        let refreshed = version(&key).await?.unwrap();
+        assert!(refreshed.room.revision() < 600);
+        assert!(matches!(
+            publish_fenced("TEST", "round-test", &token, refreshed.rev, &frame, Some(600)).await?,
+            Publish::Sent
+        ));
+        assert_eq!(published_revision("TEST", "round-test").await?, 600);
+
+        // The new published floor exceeds the persisted revision. The lifecycle mutation
+        // itself must advance the returned and persisted snapshot, without a caller-side raise.
         let snapshot = change_from(&key, None, |room, _at| {
             room.set_locked(false);
             Ok(Change::Save(room.snapshot(Role::Host, _at)))
         })
         .await?;
         assert!(
-            snapshot.revision > 500,
+            snapshot.revision > 600,
             "lifecycle snapshot must outrank published frames"
         );
         assert_eq!(read(&key).await?.unwrap().revision(), snapshot.revision);
@@ -879,7 +882,7 @@ mod tests {
         // The actor's next publication under its stale expected revision must Refresh, never
         // emit a frame at or below the watermark the lifecycle snapshot established.
         assert!(matches!(
-            publish_fenced("TEST", "round-test", &token, stored.rev, &frame, Some(500)).await?,
+            publish_fenced("TEST", "round-test", &token, refreshed.rev, &frame, Some(600)).await?,
             Publish::Refresh
         ));
         Ok(())
