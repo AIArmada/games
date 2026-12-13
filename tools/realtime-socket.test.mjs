@@ -342,6 +342,7 @@ await test('ping/pong keeps the best bounded clock offset and ignores stale pong
     const h = harness();
     h.current.open();
     assert.deepEqual(h.current.sent.at(-1), { t: 'ping', at: 0 });
+    assert.ok(Number.isSafeInteger(h.current.sent.at(-1).at));
     h.advance(20);
     h.current.receive({ t: 'pong', at: 0, server_now_ms: 5000 });
     assert.equal(Math.round(h.socket.controls.serverNow()), 5010);
@@ -350,6 +351,23 @@ await test('ping/pong keeps the best bounded clock offset and ignores stale pong
     h.advance(2010);
     h.current.receive({ t: 'pong', at: 2000, server_now_ms: 7000 });
     assert.equal(Math.round(h.socket.controls.serverNow()), 7005);
+    h.socket.destroy();
+});
+
+await test('fractional monotonic clocks still send integer ping timestamps the server accepts', () => {
+    const h = harness({ now: () => 512.7 });
+    h.current.open();
+    const pings = () => h.current.sent.filter((message) => message.t === 'ping');
+    assert.deepEqual(pings(), [{ t: 'ping', at: 513 }]);
+    assert.ok(Number.isSafeInteger(pings()[0].at));
+    h.advance(2000);
+    assert.equal(
+        pings().length,
+        1,
+        'a second ping in the same millisecond is skipped, not resent under a duplicate key',
+    );
+    h.current.receive({ t: 'pong', at: 513, server_now_ms: 10_000 });
+    assert.equal(Math.round(h.socket.controls.serverNow()), 10_000);
     h.socket.destroy();
 });
 
