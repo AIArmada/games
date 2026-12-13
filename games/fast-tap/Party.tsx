@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useState } from 'react';
 import type { Locale } from '../../resources/js/features/games/contracts';
 import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
 
@@ -23,27 +23,27 @@ const translations = {
     },
 } satisfies Record<Locale, Record<string, string>>;
 
-export default function Party({ room, locale, now, onInput }: PartyProps) {
+export default function Party({ room, locale, now, realtime }: PartyProps) {
     const copy = translations[locale];
-    const pending = useRef(false);
-    const sequence = useRef(0);
+    const [ready, setReady] = useState(() => realtime?.ready() ?? false);
+    useEffect(() => {
+        if (!realtime) {
+            setReady(false);
+            return;
+        }
+        setReady(realtime.ready());
+        return realtime.subscribeReady(setReady);
+    }, [realtime]);
     const round = room.round;
-    const ownSequence = round?.scores.find((score) => score.id === room.own_id)?.sequence ?? 0;
 
     const countdown = round && now < round.starts_at;
     const playing = round && now >= round.starts_at && now < round.ends_at;
     const finished = round && now >= round.ends_at;
     const own = round?.scores.find((score) => score.id === room.own_id);
 
-    async function tap() {
-        if (!round || !playing || !own || pending.current) return;
-        pending.current = true;
-        sequence.current = Math.max(sequence.current, ownSequence) + 1;
-        try {
-            await onInput(round.id, sequence.current, 0);
-        } finally {
-            pending.current = false;
-        }
+    function tap() {
+        if (!round || !playing || !own) return;
+        realtime?.tap(0);
     }
 
     return (
@@ -62,7 +62,8 @@ export default function Party({ room, locale, now, onInput }: PartyProps) {
                     {playing && own && (
                         <button
                             type="button"
-                            onClick={() => void tap()}
+                            disabled={!ready}
+                            onClick={tap}
                             onKeyDown={(event) => {
                                 if (event.repeat && (event.key === ' ' || event.key === 'Enter'))
                                     event.preventDefault();

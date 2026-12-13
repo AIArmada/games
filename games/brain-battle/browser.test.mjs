@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByTestId('quiz-option-0');
+
 export default async function verify({ page, output }) {
     await page.getByTestId('quiz-option-0').waitFor();
     for (let index = 0; index < 10; index++) {

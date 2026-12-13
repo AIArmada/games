@@ -26,6 +26,16 @@ impl Credential {
             return None;
         }
 
+        Self::from_channel(request, channel)
+    }
+
+    /// Select the exact admission cookie named by a public admission channel. WebSocket upgrades
+    /// cannot set `X-Party-Admission`, so the handshake supplies the channel as its validated
+    /// subprotocol while the secret stays in the HttpOnly cookie.
+    pub fn from_channel(request: &Request, channel: &str) -> Option<Self> {
+        if !valid_channel(channel) {
+            return None;
+        }
         let name = cookie_name(channel, request.is_secure());
         let mut found = false;
         for header in request.headers().get_all("cookie").iter() {
@@ -49,6 +59,12 @@ impl Credential {
             channel: channel.to_owned(),
             token,
         })
+    }
+
+    /// Build a credential for tests from a known channel and token.
+    #[cfg(test)]
+    pub(super) fn for_test(channel: String, token: String) -> Self {
+        Self { channel, token }
     }
 
     pub fn role(&self, room: &Room, now: i64) -> Option<Role> {
@@ -157,7 +173,7 @@ fn valid_uuid(value: &str) -> bool {
         })
 }
 
-fn valid_channel(channel: &str) -> bool {
+pub(super) fn valid_channel(channel: &str) -> bool {
     let mut parts = channel.split('.');
     match (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some("rooms"), Some(code), Some(instance), Some(admission), None) => {

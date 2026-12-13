@@ -28,6 +28,22 @@ struct Participant {
 }
 
 impl PartyRound {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn starts_at(&self) -> i64 {
+        self.starts_at
+    }
+
+    pub fn ends_at(&self) -> i64 {
+        self.ends_at
+    }
+
+    /// Fast Tap is event-driven: taps are applied exactly once at their server receipt time, so a
+    /// fixed step has no additional state to advance.
+    pub fn tick(&mut self, _now: i64) {}
+
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, _seed: u32) -> Self {
         let starts_at = now + COUNTDOWN_MS;
 
@@ -69,13 +85,6 @@ impl PartyRound {
         true
     }
 
-    pub fn score(&self, player: &str) -> Option<u32> {
-        self.players
-            .iter()
-            .find(|entry| entry.id == player)
-            .map(|entry| entry.round.score())
-    }
-
     pub fn view(&self, game: &'static str, now: i64, _viewer: Option<&str>) -> RoundView {
         let mut scores: Vec<_> = self
             .players
@@ -104,6 +113,19 @@ impl PartyRound {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_ticks_are_no_ops_for_discrete_taps_and_state_round_trips() {
+        let mut round = PartyRound::new("round".into(), 1_000, vec![("a".into(), 1)], 0);
+        assert!(round.input("round", "a", 1, 0, 4_000));
+        let before = serde_json::to_value(&round).unwrap();
+        round.tick(5_000);
+        round.tick(6_000);
+        assert_eq!(serde_json::to_value(&round).unwrap(), before);
+        let restored: PartyRound = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), before);
+        assert_eq!(round.view("fast-tap", 6_000, None).scores[0].score, 1);
+    }
 
     #[test]
     fn stored_round_rejects_obsolete_and_missing_nested_fields() {

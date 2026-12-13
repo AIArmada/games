@@ -340,6 +340,8 @@ async function verifyRushAndVision(page) {
     assert.equal(await cell(page, next).getAttribute('data-value'), String(solution[next]));
 }
 
+export const playable = (page) => page.locator('[data-testid^="sudoku-cell-"][data-given="false"]').first();
+
 export default async function verify({ page, browser, base, output, errors }) {
     await playPuzzle(page, output, 'sudoku');
     const before = await boardValues(page);

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const shared = new Set([
+    'resources/js/features/games/adaptive-resolution',
     'resources/js/features/games/contracts',
     'resources/js/features/games/loadWasm',
     'resources/js/features/games/held-input',
@@ -11,7 +12,7 @@ const shared = new Set([
     'resources/js/features/games/local-input',
     'resources/js/features/games/SplitScreen',
     'resources/js/features/rooms/cartridges',
-    'resources/js/features/rooms/continuous-input',
+    'resources/js/features/rooms/realtime-socket',
 ]);
 
 const discovery = new Map([

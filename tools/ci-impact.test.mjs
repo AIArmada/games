@@ -156,6 +156,16 @@ await test('Git comparison selects both sides of renames, handles missing histor
         assert.equal(run({ event: 'schedule' }).full, true);
         assert.equal(run({ base: head }).docsOnly, true);
         assert.throws(() => run({ head: base }), /not the checkout/);
+        const file = join(cwd, 'games/first/game.json');
+        const valid = git('show', 'HEAD:games/first/game.json');
+        writeFileSync(file, valid.replace('"dom"', '"unsupported"'));
+        git('commit', '-am', 'different contract');
+        const different = git('rev-parse', 'HEAD');
+        writeFileSync(file, valid);
+        git('commit', '-am', 'current contract');
+        const plan = run({ base: different, head: git('rev-parse', 'HEAD') });
+        assert.equal(plan.full, true);
+        assert.equal(plan.baseValid, true);
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }
@@ -199,4 +209,16 @@ await test('application-owned frontend pages and native handlers select their fe
     assert.ok(!party.runtimeSuites.includes('browser-solo-local'));
     assert.deepEqual(party.nativeApps, ['rooms']);
     assert.ok(impact(['resources/js/features/games/PortalLayout.tsx']).full);
+});
+
+await test('TypeScript games keep browser and unit coverage without native or WASM targets', () => {
+    const catalog = [{ ...sudoku, modes: { solo: { ...solo, runtime: 'typescript' } } }];
+    const plan = impact(['games/sudoku/rules.ts'], catalog, catalog);
+    assert.deepEqual(plan.games, ['sudoku']);
+    assert.deepEqual(
+        plan.scopedBrowser.map((job) => job.game),
+        ['sudoku'],
+    );
+    assert.deepEqual(plan.nativeGames, []);
+    assert.deepEqual(plan.wasm, []);
 });

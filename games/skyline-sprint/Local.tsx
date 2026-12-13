@@ -173,7 +173,7 @@ export default function Local({ locale }: LocalGameProps) {
                     Number(active.has('boost')),
                     dt,
                 );
-                scene.draw(now);
+                scene.draw(now, dt * 1000);
             }
             const done = current.every(({ rules }) => rules.finished());
             if (done || now - lastStats >= 100) {

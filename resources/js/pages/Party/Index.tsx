@@ -13,17 +13,17 @@ import {
     roomRequest,
     snapshotRetryDelay,
 } from '../../features/rooms/client';
-import type { Admission, Credentials, InputAck, InputResult, Snapshot } from '../../features/rooms/client';
+import type { Admission, Credentials, InputResult, Snapshot } from '../../features/rooms/client';
 import { partyCopy } from '../../features/rooms/copy';
 import InviteQr from '../../features/rooms/InviteQr';
+import { RealtimeSocket } from '../../features/rooms/realtime-socket';
+import type { RealtimeControls, RealtimeStatus } from '../../features/rooms/realtime-socket';
 import { subscribe } from '../../features/rooms/realtime';
-import { readRoomFrames } from '../../features/rooms/room-frames';
-import { hasLiveFrameStream, snapshotRefreshDelay, snapshotWaitMs } from '../../features/rooms/snapshot-refresh';
-import type { FrameHealth } from '../../features/rooms/snapshot-refresh';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
 const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
+const refreshDelay = 500;
 
 export default function Index({
     games,
@@ -47,14 +47,9 @@ export default function Index({
     const [copied, setCopied] = useState(false);
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
-    const refreshDelay = useRef(500);
-    const frameHealth = useRef<FrameHealth | null>(null);
-    const activeRound = useRef<string | null>(null);
-    const frameGeneration = useRef(0);
-    useEffect(() => {
-        refreshDelay.current = snapshotRefreshDelay(room, games);
-    }, [room, games]);
     const [connected, setConnected] = useState(false);
+    const [realtimeConnected, setRealtimeConnected] = useState(false);
+    const [realtimeControls, setRealtimeControls] = useState<RealtimeControls | null>(null);
     const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
     const [connectionAttempt, setConnectionAttempt] = useState(0);
     const [presentationChannel, setPresentationChannel] = useState<string | null>(null);
@@ -112,7 +107,6 @@ export default function Index({
         let timer: number | undefined;
         let failures = 0;
         let blockedUntil = 0;
-        let lastStartedAt = -Infinity;
 
         function active() {
             return !controller.signal.aborted && current === generation.current;
@@ -133,7 +127,7 @@ export default function Index({
             if (!active()) return;
             pending = true;
             if (running || timer !== undefined) return;
-            schedule(snapshotWaitMs(refreshDelay.current, lastStartedAt, performance.now(), blockedUntil));
+            schedule(Math.max(0, refreshDelay, blockedUntil - performance.now()));
         }
 
         async function refresh() {
@@ -147,7 +141,6 @@ export default function Index({
                 failures = 0;
             }
             running = true;
-            lastStartedAt = performance.now();
             pending = false;
             try {
                 const next = await roomRequest<Snapshot>(
@@ -196,26 +189,9 @@ export default function Index({
         document.addEventListener('visibilitychange', visible);
         window.addEventListener('online', invalidate);
         invalidateRef.current = invalidate;
-        const unsubscribe = subscribe(
-            credentials,
-            realtime,
-            () => {
-                if (
-                    !hasLiveFrameStream(
-                        frameHealth.current,
-                        current,
-                        credentials.channel,
-                        activeRound.current,
-                        performance.now(),
-                    )
-                ) {
-                    invalidate();
-                }
-            },
-            (value) => {
-                if (active()) setConnected(value);
-            },
-        );
+        const unsubscribe = subscribe(credentials, realtime, invalidate, (value) => {
+            if (active()) setConnected(value);
+        });
         void refresh();
         return () => {
             controller.abort();
@@ -228,7 +204,7 @@ export default function Index({
         };
     }, [credentials, connectionAttempt, realtime]);
 
-    const frameRound =
+    const socketRound =
         room?.role !== 'pending' &&
         room?.round &&
         room.server_now_ms < room.round.ends_at &&
@@ -237,56 +213,66 @@ export default function Index({
             : null;
 
     useEffect(() => {
-        activeRound.current = frameRound;
-        if (!credentials || !frameRound) return;
+        if (!credentials || !socketRound) {
+            setRealtimeControls(null);
+            setRealtimeConnected(false);
+            return;
+        }
         const current = generation.current;
-        const stream = ++frameGeneration.current;
-        const controller = new AbortController();
-        const active = () =>
-            current === generation.current && stream === frameGeneration.current && !controller.signal.aborted;
-        function stop() {
-            controller.abort();
-        }
-        function visibility() {
-            if (document.hidden) stop();
-        }
-        if (document.hidden || !navigator.onLine) return;
-        document.addEventListener('visibilitychange', visibility);
-        window.addEventListener('offline', stop);
-        const health: FrameHealth = {
-            generation: current,
-            channel: credentials.channel,
-            round: frameRound,
-            receivedFrame: false,
-            activityAt: -Infinity,
-        };
-        frameHealth.current = health;
-        void readRoomFrames(
+        const active = () => current === generation.current;
+        const socket = new RealtimeSocket({
             credentials,
-            frameRound,
-            controller.signal,
-            (next) => {
+            round: socketRound,
+            onSnapshot: (snapshot, reset) => {
                 if (!active()) return;
-                health.receivedFrame = true;
-                setRoom((previous) => newestSnapshot(previous, next));
+                if (reset) setRoom(snapshot);
+                else setRoom((previous) => newestSnapshot(previous, snapshot));
                 setSnapshotUnavailable(false);
             },
-            () => {
-                if (active()) health.activityAt = performance.now();
+            onEnd: (snapshot) => {
+                if (!active()) return;
+                if (snapshot) setRoom((previous) => newestSnapshot(previous, snapshot));
+                invalidateRef.current?.();
             },
-        ).finally(() => {
-            if (current !== generation.current || stream !== frameGeneration.current) return;
-            frameHealth.current = null;
-            invalidateRef.current?.();
+            onRevoked: () => {
+                if (!active()) return;
+                forget();
+                setError(404);
+            },
+            onStatus: (status: RealtimeStatus) => {
+                if (!active()) return;
+                setRealtimeConnected(status === 'open');
+            },
         });
+        setRealtimeControls(socket.controls);
+        function visibility() {
+            if (document.hidden) socket.suspend();
+            else socket.resume();
+        }
+        function offline() {
+            socket.suspend();
+        }
+        function online() {
+            if (!document.hidden) socket.resume();
+        }
+        function blur() {
+            socket.releaseInput();
+        }
+        if (document.hidden || !navigator.onLine) socket.suspend();
+        document.addEventListener('visibilitychange', visibility);
+        window.addEventListener('offline', offline);
+        window.addEventListener('online', online);
+        window.addEventListener('blur', blur);
         return () => {
-            frameGeneration.current++;
-            stop();
-            frameHealth.current = null;
             document.removeEventListener('visibilitychange', visibility);
-            window.removeEventListener('offline', stop);
+            window.removeEventListener('offline', offline);
+            window.removeEventListener('online', online);
+            window.removeEventListener('blur', blur);
+            socket.destroy();
+            setRealtimeControls(null);
+            setRealtimeConnected(false);
         };
-    }, [credentials, frameRound]);
+    }, [credentials, socketRound, connectionAttempt]);
 
     useEffect(() => {
         if (!room) return;
@@ -368,15 +354,8 @@ export default function Index({
         const current = generation.current;
         const path = '/' + credentials.code + '/rounds/' + id + '/inputs/' + sequence + '/' + value;
         const realtime = games.some((game) => game.id === room.round?.game && game.modes.party?.timing === 'realtime');
+        if (realtime) return { accepted: false, retryAfterMs: 1000 };
         try {
-            if (realtime) {
-                await roomRequest<InputAck>(path, 'POST', credentials.channel);
-                if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
-                if (!hasLiveFrameStream(frameHealth.current, current, credentials.channel, id, performance.now())) {
-                    invalidateRef.current?.();
-                }
-                return { accepted: true };
-            }
             const next = await roomRequest<Snapshot>(path, 'POST', credentials.channel);
             if (current !== generation.current) return { accepted: false, retryAfterMs: 1000 };
             setRoom((previous) => newestSnapshot(previous, next));
@@ -396,6 +375,7 @@ export default function Index({
     }
 
     const inviteUrl = room && typeof window !== 'undefined' ? window.location.origin + '/party?code=' + room.code : '';
+    const live = socketRound ? realtimeConnected : connected;
     const errorMessage =
         error === 404
             ? copy.lost
@@ -423,11 +403,7 @@ export default function Index({
                 {credentials && (
                     <div className="mt-4 flex flex-wrap items-center gap-3">
                         <p data-testid="room-realtime" role="status">
-                            {snapshotUnavailable
-                                ? copy.snapshotUnavailable
-                                : connected
-                                  ? copy.connected
-                                  : copy.disconnected}
+                            {snapshotUnavailable ? copy.snapshotUnavailable : live ? copy.connected : copy.disconnected}
                         </p>
                         <button
                             type="button"
@@ -507,7 +483,7 @@ export default function Index({
                                 <p role="status">
                                     {snapshotUnavailable
                                         ? copy.snapshotUnavailable
-                                        : connected
+                                        : live
                                           ? copy.connected
                                           : copy.disconnected}
                                 </p>
@@ -641,6 +617,7 @@ export default function Index({
                                 }
                                 onStop={() => void manage('/playlist', 'DELETE')}
                                 onInput={input}
+                                realtime={realtimeControls}
                             />
                             {!presenting && (
                                 <>

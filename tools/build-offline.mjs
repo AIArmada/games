@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { cartridges } from './cartridges.mjs';
 import { thirdPartyNotices } from './third-party-notices.mjs';
+import { assetClosure } from './asset-budget.mjs';
 import { offlineWorker } from './offline-worker.mjs';
 
 const root = process.cwd();
@@ -28,6 +29,7 @@ const result = await build({
     resolve: { alias: { '@': resolve(root, 'resources/js') } },
     build: {
         outDir: directory,
+        manifest: 'bundle.json',
         emptyOutDir: true,
         target: 'es2022',
         assetsInlineLimit: 0,
@@ -77,7 +79,31 @@ await writeFile(
     ),
 );
 
+const bundle = resolve(directory, 'bundle.json');
+const manifest = JSON.parse(await readFile(bundle, 'utf8'));
+await unlink(bundle);
+const shell = assetClosure(manifest, ['index.html']);
+const owners = new Map();
+for (const game of games) {
+    const prefix = '../../games/' + game.id + '/';
+    const roots = [
+        ...new Set(Object.keys(game.modes).map((mode) => prefix + (mode === 'solo' ? 'Game.tsx' : 'Local.tsx'))),
+    ];
+    for (const key of roots) {
+        if (shell.has(manifest[key]?.file)) throw new Error('Eager offline cartridge: ' + key);
+    }
+    for (const file of assetClosure(manifest, roots, shell)) {
+        if (shell.has(file)) continue;
+        if (!owners.has(file)) owners.set(file, []);
+        owners.get(file).push(game.id);
+    }
+}
+for (const key of manifest['index.html'].dynamicImports ?? []) {
+    if (!key.startsWith('../../node_modules/')) continue;
+    for (const file of assetClosure(manifest, [key], shell)) shell.add(file);
+}
 const entries = [];
+const missing = new Set([...owners.keys(), ...shell]);
 let total = 0;
 for (const file of (await readdir(directory, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
@@ -87,10 +113,20 @@ for (const file of (await readdir(directory, { recursive: true, withFileTypes: t
         throw new Error('Invalid offline asset path: ' + file);
     }
     const bytes = await readFile(resolve(directory, file));
+    missing.delete(file);
     total += bytes.length;
-    entries.push(['/offline/' + file, createHash('sha256').update(bytes).digest('hex')]);
+    if (file.startsWith('assets/') && !shell.has(file) && !owners.has(file))
+        throw new Error('Unassigned offline asset: ' + file);
+    entries.push([
+        '/offline/' + file,
+        {
+            digest: createHash('sha256').update(bytes).digest('hex'),
+            bytes: bytes.length,
+            games: shell.has(file) ? [] : (owners.get(file) ?? []),
+        },
+    ]);
 }
-if (total > 32 * 1024 * 1024) throw new Error('Offline library exceeds 32 MiB asset budget');
+if (missing.size) throw new Error('Missing offline assets: ' + [...missing].join(', '));
 const revision = createHash('sha256').update(offlineWorker(entries, 'revision')).digest('hex');
 await writeFile(resolve(directory, 'sw.js'), offlineWorker(entries, revision));
 console.log('Offline library: ' + games.length + ' cartridges; ' + total + ' verified bytes; revision ' + revision);

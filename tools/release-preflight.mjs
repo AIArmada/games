@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
-import { hasBrowser } from './mode-contract.mjs';
+import { hasBrowser, usesWasm } from './mode-contract.mjs';
 
 export function releaseOrigin(raw, local = false) {
     const url = new URL(raw);
@@ -19,7 +19,14 @@ export function releaseOrigin(raw, local = false) {
     return url.origin;
 }
 
-export function verifyPageHeaders(headers, local = false) {
+function gameplaySocketSource(origin) {
+    const url = new URL(origin);
+    assert.ok(['http:', 'https:'].includes(url.protocol));
+    const secure = url.protocol === 'https:';
+    return (secure ? 'wss://' : 'ws://') + url.hostname + ':' + (url.port || (secure ? '443' : '80'));
+}
+
+export function verifyPageHeaders(headers, origin, local = false) {
     assert.equal(headers.get('x-frame-options'), 'DENY');
     assert.equal(headers.get('referrer-policy'), 'no-referrer');
     const policy = new Map();
@@ -52,17 +59,24 @@ export function verifyPageHeaders(headers, local = false) {
         );
     }
     const connections = policy.get('connect-src') ?? [];
-    assert.equal(connections.length, 2, 'Expected exactly one public Reverb origin and self');
+    assert.ok(
+        connections.length >= 2 && connections.length <= 3,
+        'Expected gameplay and optional distinct Reverb origin',
+    );
+    assert.equal(new Set(connections).size, connections.length, 'Duplicate CSP connection source');
     assert.ok(connections.includes("'self'"));
-    const source = connections.find((value) => value !== "'self'");
-    assert.match(source, /^(?:wss|ws):\/\/(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\]):[0-9]+$/);
-    const socket = new URL(source);
-    assert.ok(socket.protocol === 'wss:' || (local && socket.protocol === 'ws:'));
-    assert.ok(!socket.username && !socket.password && socket.pathname === '/' && !socket.search && !socket.hash);
-    assert.notEqual(socket.port, '0', 'Reverb port must be nonzero');
+    assert.ok(connections.includes(gameplaySocketSource(origin)), 'Missing exact same-origin gameplay socket source');
+    for (const source of connections.filter((value) => value !== "'self'")) {
+        assert.match(source, /^(?:wss|ws):\/\/(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\]):[0-9]+$/);
+        const socket = new URL(source);
+        assert.ok(socket.protocol === 'wss:' || (local && socket.protocol === 'ws:'));
+        assert.ok(!socket.username && !socket.password && socket.pathname === '/' && !socket.search && !socket.hash);
+        assert.notEqual(socket.port, '0', 'WebSocket port must be nonzero');
+    }
+    return [...connections].sort((a, b) => a.localeCompare(b));
 }
 
-export function verifyRealtimeEndpoint(headers, endpoint) {
+export function verifyRealtimeEndpoint(headers, endpoint, origin) {
     assert.ok(endpoint && typeof endpoint === 'object', 'Missing runtime Reverb endpoint');
     assert.deepEqual(Object.keys(endpoint).sort(), ['host', 'key', 'port', 'scheme']);
     assert.match(endpoint.key, /^[A-Za-z0-9_-]{1,128}$/);
@@ -74,7 +88,11 @@ export function verifyRealtimeEndpoint(headers, endpoint) {
         .split(';')
         .map((part) => part.trim().split(/\s+/))
         .find(([name]) => name === 'connect-src');
-    assert.deepEqual(new Set(connect?.slice(1)), new Set(["'self'", source]), 'Runtime endpoint differs from CSP');
+    assert.deepEqual(
+        new Set(connect?.slice(1)),
+        new Set(["'self'", gameplaySocketSource(origin), source]),
+        'Runtime endpoint differs from CSP',
+    );
 }
 
 export function verifyInertiaHeaders(headers, inertia) {
@@ -127,9 +145,13 @@ export function verifyAsset(file, contentType, expected, received) {
 }
 
 export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
-    for (const game of games.filter(hasBrowser)) {
+    for (const game of games) {
         const source = 'games/' + game.id + '/rules.wasm';
         const entries = Object.entries(manifest).filter(([key, entry]) => key === source || entry.src === source);
+        if (!usesWasm(game)) {
+            assert.equal(entries.length, 0, 'Unexpected emitted WASM entry: ' + source);
+            continue;
+        }
         assert.equal(entries.length, 1, 'Expected one emitted WASM entry: ' + source);
         const file = entries[0][1].file;
         assert.match(file, /^assets\/[A-Za-z0-9_./-]+\.wasm$/);
@@ -139,19 +161,20 @@ export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
 }
 
 export function verifyFixtureIsolation(games, manifest, integration = false) {
-    const fixture = 'verification-party-fixture';
-    const game = games.find((entry) => entry.id === fixture);
-    const entries = Object.keys(manifest).filter((key) => key.startsWith('games/' + fixture + '/'));
-    if (integration) {
-        assert.deepEqual(
-            Object.keys(game?.modes ?? {}),
-            ['party'],
-            'Integration build must contain the party-only fixture',
-        );
-        assert.ok(entries.includes('games/' + fixture + '/Party.tsx'));
-    } else {
-        assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
-        assert.equal(entries.length, 0, 'Temporary verification game assets cannot enter a release');
+    for (const [id, mode, file] of [
+        ['verification-party-fixture', 'party', 'Party.tsx'],
+        ['verification-typescript-fixture', 'solo', 'Game.tsx'],
+    ]) {
+        const game = games.find((entry) => entry.id === id);
+        const prefix = 'games/' + id + '/';
+        const entries = Object.keys(manifest).filter((key) => key.startsWith(prefix));
+        if (integration) {
+            assert.deepEqual(Object.keys(game?.modes ?? {}), [mode], 'Missing integration fixture: ' + id);
+            assert.ok(entries.includes(prefix + file));
+        } else {
+            assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
+            assert.equal(entries.length, 0, 'Temporary verification game assets cannot enter a release');
+        }
     }
 }
 
@@ -164,10 +187,6 @@ export function releaseAssetFiles(manifest) {
             files.add(file);
         }
     }
-    assert.ok(
-        [...files].some((file) => file.endsWith('.wasm')),
-        'No emitted WASM assets',
-    );
     return files;
 }
 
@@ -202,14 +221,20 @@ export async function verifyRelease(origin, local, integration = false, withoutR
         return response;
     }
     let version;
+    let connectionSources;
+    function verifyConnections(headers) {
+        const sources = verifyPageHeaders(headers, origin, local);
+        connectionSources ??= sources;
+        assert.deepEqual(sources, connectionSources, 'Inconsistent CSP connection sources across release pages');
+    }
     async function verifyPage(path, component, props) {
         const html = await get(path);
-        verifyPageHeaders(html.headers, local);
+        verifyConnections(html.headers);
         assert.equal(html.headers.get('cache-control'), 'private, no-store');
         verifyInertiaHeaders(html.headers, false);
         const initial = initialInertiaPage(await html.text());
         verifyInertiaPage(initial, path, component, props);
-        if (component === 'Party/Index') verifyRealtimeEndpoint(html.headers, initial.props.realtime);
+        if (component === 'Party/Index') verifyRealtimeEndpoint(html.headers, initial.props.realtime, origin);
         version ??= initial.version;
         assert.equal(initial.version, version, 'Inconsistent initial asset version: ' + path);
         const response = await fetch(origin + path, {
@@ -224,12 +249,12 @@ export async function verifyRelease(origin, local, integration = false, withoutR
         });
         assert.equal(response.status, 200, path);
         verifyInertiaHeaders(response.headers, true);
-        verifyPageHeaders(response.headers, local);
+        verifyConnections(response.headers);
         assert.equal(response.headers.get('cache-control'), 'private, no-store');
         const page = await response.json();
         verifyInertiaPage(page, path, component, props);
         if (component === 'Party/Index') {
-            verifyRealtimeEndpoint(response.headers, page.props.realtime);
+            verifyRealtimeEndpoint(response.headers, page.props.realtime, origin);
             assert.deepEqual(page.props.realtime, initial.props.realtime);
         }
         assert.equal(page.version, version, 'Inconsistent navigation asset version: ' + path);

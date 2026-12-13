@@ -49,7 +49,7 @@ fn main() {
             .unwrap_or_else(|error| panic!("invalid game manifest {id}: {error}"));
         game.verify_files(&path)
             .unwrap_or_else(|error| panic!("invalid game files {id}: {error}"));
-        if game.supports_browser() {
+        if game.uses_wasm() {
             let module = format!("game_{}", id.replace('-', "_"));
             let rules = path.join("rules.rs").canonicalize().expect("native rule source");
             writeln!(native, "#[path = {:?}] mod {module};", rules.to_str().unwrap()).unwrap();
@@ -114,6 +114,32 @@ fn party_source(party: &[PartyCartridge]) -> String {
     }
     source.push_str("}}\n");
 
+    for (method, field) in [("id", "id"), ("starts_at", "starts_at"), ("ends_at", "ends_at")] {
+        writeln!(
+            source,
+            "pub fn {method}(&self) -> {} {{ match self {{",
+            match field {
+                "id" => "&str",
+                _ => "i64",
+            }
+        )
+        .unwrap();
+        for index in 0..party.len() {
+            writeln!(source, "Self::Game{index}(round) => round.{method}(),").unwrap();
+        }
+        source.push_str("}}\n");
+    }
+
+    source.push_str("pub fn tick(&mut self, now: i64) { match self {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.timing == Timing::Realtime {
+            writeln!(source, "Self::Game{index}(round) => round.tick(now),").unwrap();
+        } else {
+            writeln!(source, "Self::Game{index}(_) => {{}}").unwrap();
+        }
+    }
+    source.push_str("}}\n");
+
     source.push_str("fn completed_outcome(&self, scores: Vec<Score>) -> CompletedOutcome { match self {\n");
     for (index, cartridge) in party.iter().enumerate() {
         if cartridge.relationship == Relationship::Competitive {
@@ -164,15 +190,6 @@ fn party_source(party: &[PartyCartridge]) -> String {
             "Self::Game{index}(round) => round.input(id, player, sequence, value, now),"
         )
         .unwrap();
-    }
-    source.push_str("}}\n");
-    source.push_str("pub fn realtime_score(&self, player: &str) -> Option<u32> { match self {\n");
-    for (index, cartridge) in party.iter().enumerate() {
-        if cartridge.timing == Timing::Realtime {
-            writeln!(source, "Self::Game{index}(round) => round.score(player),").unwrap();
-        } else {
-            writeln!(source, "Self::Game{index}(_) => None,").unwrap();
-        }
     }
     source.push_str("}}\n");
     source.push_str("pub fn view(&self, now: i64, viewer: Option<&str>) -> RoundView { match self {\n");

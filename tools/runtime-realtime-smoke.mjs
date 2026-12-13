@@ -9,11 +9,11 @@ assert.equal(peer, 'http://127.0.0.1:8001');
 async function pageAt(origin, host) {
     const response = await fetch(origin + '/party', { redirect: 'error', signal: AbortSignal.timeout(10000) });
     assert.equal(response.status, 200);
-    verifyPageHeaders(response.headers, true);
+    verifyPageHeaders(response.headers, origin, true);
     const page = initialInertiaPage(await response.text());
     assert.equal(page.component, 'Party/Index');
     const endpoint = page.props.realtime;
-    verifyRealtimeEndpoint(response.headers, endpoint);
+    verifyRealtimeEndpoint(response.headers, endpoint, origin);
     assert.deepEqual(endpoint, {
         key: process.env.BROWSER_REVERB_APP_KEY,
         host,

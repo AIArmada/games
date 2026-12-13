@@ -13,6 +13,7 @@ export function verifyNativeCoverage(output, games) {
     for (const game of games) {
         const module = 'game_' + game.id.replaceAll('-', '_') + '::';
         for (const mode of Object.keys(game.modes)) {
+            if (game.modes[mode].runtime === 'typescript') continue;
             const prefix =
                 mode === 'party'
                     ? 'features::rooms::rounds::' + module
@@ -33,5 +34,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         readFileSync(log, 'utf8'),
         cartridges().map(({ manifest }) => manifest),
     );
-    console.log('Every declared game mode has passing native tests');
+    console.log('All native game modes have passing tests');
 }

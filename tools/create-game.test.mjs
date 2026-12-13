@@ -27,7 +27,8 @@ function fixture(t) {
     cpSync(original, source, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(source, 'game.json'), 'utf8'));
     delete manifest.id;
-    for (const name of ['game.json', 'wasm.ts', 'rules.wasm']) rmSync(join(source, name), { force: true });
+    for (const name of ['game.json', 'wasm.ts', 'rules.wasm', '.wasm-cache.json'])
+        rmSync(join(source, name), { force: true });
     const spec = {
         manifest,
         wasmExports: ['reset', 'count', 'number_at', 'select', 'next_number', 'mistakes', 'finished'],
@@ -238,4 +239,41 @@ await test('team capability requires exactly four server players and turn-based 
         invalid.modes.party[field] = value;
         assert.throws(() => validateModes(invalid), /Invalid per-mode gameplay capability/);
     }
+});
+
+await test('device-only TypeScript cartridges require tested rules and reject mixed runtimes and WASM leftovers', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'typescript-factory-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(join(root, 'games'));
+    const source = join(root, 'source');
+    const originalSource = 'tools/fixtures/typescript';
+    cpSync(originalSource, source, { recursive: true });
+    const spec = JSON.parse(readFileSync(join(source, 'cartridge.json'), 'utf8'));
+    const options = { root, source, id: 'verification-typescript-fixture' };
+    const publish = () => {
+        writeFileSync(join(source, 'cartridge.json'), JSON.stringify(spec));
+        return createCartridge(options);
+    };
+    spec.wasmExports = ['reset'];
+    assert.throws(publish, /WASM exports/);
+    delete spec.wasmExports;
+    for (const name of ['rules.ts', 'rules.test.mjs']) {
+        rmSync(join(source, name));
+        assert.throws(publish, /TypeScript rules entrypoint/);
+        cpSync(join(originalSource, name), join(source, name));
+    }
+    writeFileSync(join(source, 'wasm.rs'), '');
+    assert.throws(publish, /wasm.rs/);
+    rmSync(join(source, 'wasm.rs'));
+    const fast = JSON.parse(readFileSync('games/fast-tap/game.json', 'utf8'));
+    spec.manifest.modes.party = fast.modes.party;
+    assert.throws(publish, /capability/);
+    delete spec.manifest.modes.party;
+    spec.manifest.modes['local-duel'] = fast.modes['local-duel'];
+    assert.throws(publish, /capability/);
+    delete spec.manifest.modes['local-duel'];
+    const created = publish();
+    assert.deepEqual(created.generated, ['game.json']);
+    writeFileSync(join(created.directory, 'rules.wasm'), 'stale');
+    assert.throws(() => inspectCartridge(created.directory, options.id), /rules.wasm/);
 });

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
-import { hasBrowser } from './mode-contract.mjs';
+import { usesWasm } from './mode-contract.mjs';
 import { verifyNativeCoverage } from './check-native-coverage.mjs';
 
 function cargo(args) {
@@ -94,7 +94,7 @@ function cartridge(id, browserOnly) {
     const [{ manifest }] = cartridges(id);
     const module = 'game_' + id.replaceAll('-', '_') + '::';
     let log = '';
-    if (hasBrowser(manifest)) log += runNative(['--test', 'cartridge_rules'], module);
+    if (usesWasm(manifest)) log += runNative(['--test', 'cartridge_rules'], module);
     if (manifest.modes.party && !browserOnly) {
         log += runNative(['--lib'], 'features::rooms::rounds::' + module);
     }
