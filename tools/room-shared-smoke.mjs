@@ -167,6 +167,13 @@ async function terminalFrame(state, round) {
     return frame.snapshot;
 }
 
+async function expectPolicyClosed(state, reason) {
+    const deadline = performance.now() + 3000;
+    while (state.closed === null && performance.now() < deadline) await delay(5);
+    assert.notEqual(state.closed, null, reason + ': socket must close');
+    assert.notEqual(state.closed, 1000, reason + ': must not report normal completion');
+}
+
 async function expectRevoked(state) {
     const deadline = performance.now() + 5000;
     while (state.closed === null && performance.now() < deadline) await delay(5);
@@ -322,6 +329,26 @@ async function roomContracts() {
             await expectDenied(peer, host.code, rapid.round, guests[0].auth, 'player');
             await expectDenied(primary, host.code, rapid.round, host.auth, 'host', 'https://unrelated.example');
             await request(primary, path + '/rounds/' + rapid.round.id + '/inputs/1/0', 'POST', guests[0].auth, 409);
+
+            const oversizedSocket = await connectRound(primary, host.code, rapid.round, host.auth, 'host');
+            try {
+                oversizedSocket.ws.send(JSON.stringify({ t: 'ping', at: Date.now(), padding: 'x'.repeat(256) }));
+                await expectPolicyClosed(oversizedSocket, 'Oversized WebSocket message');
+            } finally {
+                await closeRound(oversizedSocket);
+            }
+            await delay(100);
+            const rateSocket = await connectRound(peer, host.code, rapid.round, host.auth, 'host');
+            try {
+                const before = rateSocket.messages.length;
+                for (let index = 0; index < 61; index++) {
+                    rateSocket.ws.send(JSON.stringify({ t: 'ping', at: Date.now() + index }));
+                }
+                await expectPolicyClosed(rateSocket, 'WebSocket message rate limit');
+                assert.ok(rateSocket.messages.slice(before).filter((message) => message.t === 'pong').length <= 60);
+            } finally {
+                await closeRound(rateSocket);
+            }
 
             const hz = 20;
             const ticks = 60;
