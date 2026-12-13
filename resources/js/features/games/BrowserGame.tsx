@@ -1,11 +1,11 @@
 import { Suspense, useState } from 'react';
 import CartridgeBoundary, { CartridgeFailure } from './CartridgeBoundary';
-import { findCartridge } from './cartridges';
-import { findLocalCartridge } from './local-cartridges';
+import { findCartridge, prefetchCartridge } from './cartridges';
+import { findLocalCartridge, prefetchLocalCartridge } from './local-cartridges';
 import { browserModes } from './contracts';
 import type { GameManifest, LocalMode, Locale } from './contracts';
 import { messages, modeLabel } from './localization';
-import DeviceCapabilityGate from './DeviceCapabilityGate';
+import DeviceCapabilityGate, { supportsGameMode } from './DeviceCapabilityGate';
 
 export default function BrowserGame({ game, locale }: { game: GameManifest; locale: Locale }) {
     const copy = messages[locale];
@@ -19,6 +19,11 @@ export default function BrowserGame({ game, locale }: { game: GameManifest; loca
     const Solo = findCartridge(game.id);
     const Local = findLocalCartridge(game.id);
 
+    const prefetchMode = (option: 'solo' | LocalMode) => {
+        if (!supportsGameMode(game, option)) return;
+        void (option === 'solo' ? prefetchCartridge(game.id) : prefetchLocalCartridge(game.id));
+    };
+
     return (
         <>
             {modes.length > 1 && (
@@ -30,6 +35,8 @@ export default function BrowserGame({ game, locale }: { game: GameManifest; loca
                             type="button"
                             aria-pressed={mode === option}
                             onClick={() => setSelection({ id: game.id, mode: option })}
+                            onMouseEnter={() => prefetchMode(option)}
+                            onFocus={() => prefetchMode(option)}
                             className="rounded-xl border border-[#196f62] px-4 py-3 font-bold aria-pressed:bg-[#196f62] aria-pressed:text-white"
                         >
                             {modeLabel(option, locale)}

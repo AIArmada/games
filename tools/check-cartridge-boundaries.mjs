@@ -16,7 +16,7 @@ const shared = new Set([
 
 const discovery = new Map([
     ['resources/js/features/games/cartridges.ts', new Set(['games/*/Game.tsx', 'games/*/wasm.ts'])],
-    ['resources/js/features/games/local-cartridges.ts', new Set(['games/*/Local.tsx'])],
+    ['resources/js/features/games/local-cartridges.ts', new Set(['games/*/Local.tsx', 'games/*/wasm.ts'])],
     ['resources/js/features/games/thumbnails.ts', new Set(['games/*/thumbnail.svg'])],
     ['resources/js/features/rooms/cartridges.ts', new Set(['games/*/Party.tsx'])],
 ]);

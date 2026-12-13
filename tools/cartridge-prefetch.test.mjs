@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createElement, Suspense } from 'react';
+import { renderToString } from 'react-dom/server';
 import { createCartridgeRegistry } from '../resources/js/features/games/cartridge-registry.ts';
 import { loadWasm, warmWasmModule } from '../resources/js/features/games/loadWasm.ts';
 
@@ -37,6 +39,78 @@ await test('prefetch deduplicates concurrent and repeated calls and warms the wa
     assert.equal(loads, 1);
     assert.equal(wasmLoads, 1);
     assert.deepEqual(warmed, ['http://example.test/prefetch-a.wasm']);
+});
+
+await test('prefetch starts the WASM loader and warm before the cartridge resolves', async () => {
+    let wasmLoads = 0;
+    let warms = 0;
+    let resolveGame;
+    const game = new Promise((resolve) => {
+        resolveGame = resolve;
+    });
+    const registry = createCartridgeRegistry(
+        { '../games/fast-tap/Game.tsx': () => game },
+        {
+            wasmModules: {
+                '../games/fast-tap/wasm.ts': async () => {
+                    wasmLoads++;
+                    return { wasmUrl: 'http://example.test/parallel.wasm' };
+                },
+            },
+            warmWasm: async () => {
+                warms++;
+            },
+        },
+    );
+    const pending = registry.prefetch('fast-tap');
+    assert.equal(wasmLoads, 1);
+    await Promise.resolve();
+    assert.equal(warms, 1);
+    resolveGame({ default: () => null });
+    await pending;
+});
+
+await test('lazy cartridge loading starts WASM in parallel and tolerates warm failure', async () => {
+    let loads = 0;
+    let wasmLoads = 0;
+    let warms = 0;
+    let resolveGame;
+    const game = new Promise((resolve) => {
+        resolveGame = resolve;
+    });
+    const registry = createCartridgeRegistry(
+        {
+            '../games/fast-tap/Game.tsx': () => {
+                loads++;
+                return game;
+            },
+        },
+        {
+            wasmModules: {
+                '../games/fast-tap/wasm.ts': async () => {
+                    wasmLoads++;
+                    return { wasmUrl: 'http://example.test/lazy.wasm' };
+                },
+            },
+            warmWasm: async () => {
+                warms++;
+                throw new Error('warm failed');
+            },
+        },
+    );
+    const Cartridge = registry.find('fast-tap');
+    assert.ok(Cartridge);
+    assert.equal(loads, 0);
+    assert.equal(wasmLoads, 0);
+    const element = createElement(Suspense, { fallback: 'loading' }, createElement(Cartridge));
+    assert.match(renderToString(element), /loading/);
+    assert.equal(loads, 1);
+    assert.equal(wasmLoads, 1);
+    await Promise.resolve();
+    assert.equal(warms, 1);
+    resolveGame({ default: () => 'ready' });
+    await game;
+    assert.match(renderToString(element), /ready/);
 });
 
 await test('prefetch swallows loader errors and retries on the next call', async () => {
