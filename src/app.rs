@@ -25,7 +25,7 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(
                     laravel::time::ExactDuration::from(std::time::Duration::from_secs(1)),
-                    crate::features::rooms::actor::sweep,
+                    crate::features::rooms::http::realtime_sweep,
                 )
                 .name("realtime-rounds")
                 .when(|host| host.is_server());

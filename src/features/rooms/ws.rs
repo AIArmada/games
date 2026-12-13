@@ -201,7 +201,7 @@ fn own(state: &Snapshot) -> Option<(&str, u32)> {
     Some((id, score.sequence))
 }
 
-pub async fn open(
+pub(super) async fn open(
     Params((code, id)): Params<(String, String)>,
     upgrade: WebSocketUpgrade,
     request: Request,
@@ -272,7 +272,7 @@ pub async fn open(
             }
         })
         .on_upgrade(move |socket| async move {
-            let run = run(
+            let run = run(Session {
                 code,
                 id,
                 room,
@@ -282,7 +282,7 @@ pub async fn open(
                 socket,
                 reservation,
                 subscription,
-            );
+            });
             match context {
                 Some(context) => context.scope(run).await,
                 None => run.await,
@@ -291,21 +291,34 @@ pub async fn open(
     Ok(Response::from_http(socket))
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run(
+struct Session {
     code: String,
     id: String,
     room: Room,
     credential: Credential,
     welcome: Snapshot,
     ends_at: i64,
-    mut socket: WebSocket,
+    socket: WebSocket,
     reservation: Reservation,
     subscription: Subscription,
-) {
-    let Subscription { mut latest, signals } = subscription;
-    let mut signals = signals.subscribe();
-    let mut current = std::sync::Arc::new(room);
+}
+
+async fn run(session: Session) {
+    let Session {
+        code,
+        id,
+        room,
+        credential,
+        welcome,
+        ends_at,
+        mut socket,
+        reservation,
+        subscription,
+    } = session;
+    let mut latest = subscription.latest.clone();
+    let mut signals = subscription.signals.subscribe();
+    let initial = latest.borrow().as_ref().map(std::sync::Arc::clone);
+    let mut current = initial.unwrap_or_else(|| std::sync::Arc::new(room));
     let mut last_revision = welcome.revision;
     let mut last_frame = Instant::now();
     let mut renewal = tokio::time::interval(RENEW_PERIOD);
@@ -327,6 +340,50 @@ async fn run(
 
     'connection: loop {
         tokio::select! {
+            biased;
+            signal = signals.recv() => {
+                match signal {
+                    Ok(Signal::End) => {
+                        let terminal = latest
+                            .borrow()
+                            .as_ref()
+                            .map(std::sync::Arc::clone)
+                            .unwrap_or_else(|| current.clone());
+                        let at = now_ms().max(ends_at);
+                        let Some(role) = credential.role(&terminal, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break 'connection;
+                        };
+                        let snapshot = terminal.snapshot(role, at);
+                        let _ = socket
+                            .send(json(serde_json::json!({ "t": "end", "snapshot": snapshot })))
+                            .await;
+                        close(&mut socket, 1000, "round complete").await;
+                        break 'connection;
+                    }
+                    Ok(Signal::Close(reason)) => {
+                        close(&mut socket, reason.code(), reason.message()).await;
+                        break 'connection;
+                    }
+                    Ok(Signal::Ack {
+                        admission,
+                        sequence,
+                        accepted,
+                        retry_after_ms,
+                    }) => {
+                        let at = now_ms();
+                        let Some(role) = credential.role(&current, at) else {
+                            close(&mut socket, 4403, "admission revoked").await;
+                            break 'connection;
+                        };
+                        if own(&current.snapshot(role, at)).is_some_and(|(id, _)| id == admission) {
+                            ack(&mut socket, sequence, accepted, retry_after_ms).await;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break 'connection,
+                }
+            }
             message = socket.recv() => {
                 let Some(message) = message else { break };
                 let Ok(message) = message else { break };
@@ -405,12 +462,15 @@ async fn run(
                         };
                         let snapshot = current.snapshot(role, at);
                         let accepted = own(&snapshot).is_some_and(|(_, sequence)| sequence >= last_seq);
-                        if socket
-                            .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
-                            .await
-                            .is_err()
-                        {
-                            break;
+                        if snapshot.revision >= last_revision {
+                            last_revision = snapshot.revision;
+                            if socket
+                                .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
                         ack(&mut socket, last_seq, accepted, None).await;
                     }
@@ -445,49 +505,6 @@ async fn run(
                     .is_err()
                 {
                     break 'connection;
-                }
-            }
-            signal = signals.recv() => {
-                match signal {
-                    Ok(Signal::End) => {
-                        let terminal = latest
-                            .borrow()
-                            .as_ref()
-                            .map(std::sync::Arc::clone)
-                            .unwrap_or_else(|| current.clone());
-                        let at = now_ms().max(ends_at);
-                        let Some(role) = credential.role(&terminal, at) else {
-                            close(&mut socket, 4403, "admission revoked").await;
-                            break 'connection;
-                        };
-                        let snapshot = terminal.snapshot(role, at);
-                        let _ = socket
-                            .send(json(serde_json::json!({ "t": "end", "snapshot": snapshot })))
-                            .await;
-                        close(&mut socket, 1000, "round complete").await;
-                        break 'connection;
-                    }
-                    Ok(Signal::Close(reason)) => {
-                        close(&mut socket, reason.code(), reason.message()).await;
-                        break 'connection;
-                    }
-                    Ok(Signal::Ack {
-                        admission,
-                        sequence,
-                        accepted,
-                        retry_after_ms,
-                    }) => {
-                        let at = now_ms();
-                        let Some(role) = credential.role(&current, at) else {
-                            close(&mut socket, 4403, "admission revoked").await;
-                            break 'connection;
-                        };
-                        if own(&current.snapshot(role, at)).is_some_and(|(id, _)| id == admission) {
-                            ack(&mut socket, sequence, accepted, retry_after_ms).await;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => break 'connection,
                 }
             }
             _ = renewal.tick() => {

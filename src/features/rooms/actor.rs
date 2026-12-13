@@ -112,6 +112,9 @@ pub(super) enum Signal {
 pub(super) struct Subscription {
     pub latest: tokio::sync::watch::Receiver<Option<Arc<Room>>>,
     pub signals: broadcast::Sender<Signal>,
+    /// Keeps this hub's watch and signal senders alive for the socket's lifetime so a terminal
+    /// End signal is never dropped while a socket is between select iterations.
+    _hub: Arc<Hub>,
 }
 
 enum Command {
@@ -292,6 +295,7 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
         return Ok(Some(Subscription {
             latest: hub.latest.subscribe(),
             signals: hub.signals.clone(),
+            _hub: hub.clone(),
         }));
     }
 
@@ -301,6 +305,7 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
         return Ok(Some(Subscription {
             latest: hub.latest.subscribe(),
             signals: hub.signals.clone(),
+            _hub: hub.clone(),
         }));
     }
     storage::remove_index(&member).await?;
@@ -312,18 +317,21 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
     seed.raise_revision(storage::published_revision(code, round).await?.saturating_add(1));
     task::spawn(run_owner(
         hub.clone(),
-        key,
-        code.to_owned(),
-        round.to_owned(),
-        generation.clone(),
-        token,
-        seed,
-        view.ends_at,
+        OwnerSeed {
+            key,
+            code: code.to_owned(),
+            round: round.to_owned(),
+            generation,
+            token,
+            room: seed,
+            ends_at: view.ends_at,
+        },
     ));
     hub.wait_ready().await;
     Ok(Some(Subscription {
         latest: hub.latest.subscribe(),
         signals: hub.signals.clone(),
+        _hub: hub,
     }))
 }
 
@@ -452,24 +460,17 @@ impl Owner {
         .await
     }
 
-    async fn publish_end(&self) -> laravel::Result<storage::Publish> {
-        self.publish(
-            &RelayOut::End {
-                epoch: self.token.clone(),
-                room: self.room.clone()?,
-            },
-            Some(self.room.revision()),
-        )
-        .await
-    }
-
     async fn publish_close(&self, reason: CloseReason) {
         let message = RelayOut::Close {
             epoch: self.token.clone(),
             reason,
         };
-        if let Err(error) = self.publish(&message, None).await {
-            laravel::report(error);
+        let Ok(payload) = serde_json::to_string(&message) else {
+            return;
+        };
+        match storage::publish_close_fenced(&self.code, &self.round, &self.token, &payload).await {
+            Ok(true) | Ok(false) => {}
+            Err(error) => laravel::report(error),
         }
     }
 
@@ -528,17 +529,23 @@ impl Owner {
                 return Ok(Checkpoint::Closed(CloseReason::RoundSuperseded));
             }
             let committed = if terminal {
-                storage::fenced_finalize(
-                    &self.key,
-                    &lease,
-                    stored.rev,
-                    &self.generation,
-                    &self.token,
-                    &merged,
-                    &self.code,
-                    &self.round,
-                    &self.member(),
-                )
+                let end = serde_json::to_string(&RelayOut::End {
+                    epoch: self.token.clone(),
+                    room: merged.clone()?,
+                })?;
+                let member = self.member();
+                storage::fenced_finalize(storage::Finalize {
+                    key: &self.key,
+                    lease: &lease,
+                    expected_rev: stored.rev,
+                    generation: &self.generation,
+                    token: &self.token,
+                    room: &merged,
+                    code: &self.code,
+                    round: &self.round,
+                    member: &member,
+                    terminal: &end,
+                })
                 .await?
             } else {
                 storage::fenced_replace(&self.key, &lease, stored.rev, &self.generation, &self.token, &merged).await?
@@ -567,9 +574,7 @@ enum Flow {
     Lost,
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_owner(
-    hub: Arc<Hub>,
+struct OwnerSeed {
     key: String,
     code: String,
     round: String,
@@ -577,16 +582,18 @@ async fn run_owner(
     token: String,
     room: Room,
     ends_at: i64,
-) {
+}
+
+async fn run_owner(hub: Arc<Hub>, seed: OwnerSeed) {
     let mut owner = Owner {
         hub: hub.clone(),
-        key,
-        code: code.clone(),
-        round: round.clone(),
-        generation,
-        token,
-        ends_at,
-        room,
+        key: seed.key,
+        code: seed.code,
+        round: seed.round,
+        generation: seed.generation,
+        token: seed.token,
+        ends_at: seed.ends_at,
+        room: seed.room,
         expected_rev: 0,
         rate: HashMap::new(),
     };
@@ -750,9 +757,6 @@ async fn finish(owner: &mut Owner) -> laravel::Result<()> {
         }
     }
     realtime::notify(owner.room.active_channels()).await;
-    if !matches!(owner.publish_end().await?, storage::Publish::Sent) {
-        owner.publish_close(CloseReason::LeaseLost).await;
-    }
     Ok(())
 }
 
@@ -873,6 +877,7 @@ mod tests {
     use std::time::Duration;
 
     use laravel::str;
+    use laravel::stream::StreamExt;
     use tokio::sync::{broadcast, watch};
 
     use super::*;
@@ -1087,35 +1092,203 @@ mod tests {
         let current = storage::version(&key).await?.unwrap();
         let terminal = current.rev + 1;
         assert!(
-            storage::fenced_finalize(
-                &key,
-                &lease,
-                current.rev,
-                &current.generation,
-                &first,
-                &current.room,
-                "TEST",
-                "round-test",
-                "TEST:round-test",
-            )
+            storage::fenced_finalize(storage::Finalize {
+                key: &key,
+                lease: &lease,
+                expected_rev: current.rev,
+                generation: &current.generation,
+                token: &first,
+                room: &current.room,
+                code: "TEST",
+                round: "round-test",
+                member: "TEST:round-test",
+                terminal: "{}"
+            })
             .await?
         );
         assert!(storage::finalized("TEST", "round-test").await?);
         assert_eq!(storage::version(&key).await?.unwrap().rev, terminal);
         assert!(
-            !storage::fenced_finalize(
-                &key,
-                &lease,
-                current.rev,
-                &current.generation,
-                &first,
-                &current.room,
-                "TEST",
-                "round-test",
-                "TEST:round-test",
-            )
+            !storage::fenced_finalize(storage::Finalize {
+                key: &key,
+                lease: &lease,
+                expected_rev: current.rev,
+                generation: &current.generation,
+                token: &first,
+                room: &current.room,
+                code: "TEST",
+                round: "round-test",
+                member: "TEST:round-test",
+                terminal: "{}"
+            })
             .await?
         );
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn close_signal_is_lease_fenced_even_after_the_room_is_deleted() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let owner_token = token();
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(storage::output_channel("TEST", "round-test")?)
+            .await?;
+        storage::change_from(&key, None, |_room, _at| Ok(storage::Change::Delete(()))).await?;
+        assert!(storage::read(&key).await?.is_none());
+
+        let payload = serde_json::json!({
+            "t": "close",
+            "epoch": owner_token,
+            "reason": "room-closed",
+        })
+        .to_string();
+        assert!(!storage::publish_close_fenced("TEST", "round-test", &token(), &payload).await?);
+        assert!(storage::publish_close_fenced("TEST", "round-test", &owner_token, &payload).await?);
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("close publication")
+            .expect("redis message");
+        let message: RelayOut = message.json()?;
+        assert!(matches!(message, RelayOut::Close { .. }));
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn terminal_checkpoint_publishes_end_atomically_after_a_concurrent_mutation() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let owner_token = token();
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(storage::output_channel("TEST", "round-test")?)
+            .await?;
+        let stale = storage::version(&key).await?.unwrap();
+        storage::change_from(&key, None, |room, _at| {
+            room.set_locked(true);
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        let current = storage::version(&key).await?.unwrap();
+        let end = serde_json::to_string(&RelayOut::End {
+            epoch: owner_token.clone(),
+            room: current.room.clone()?,
+        })?;
+        assert!(
+            !storage::fenced_finalize(storage::Finalize {
+                key: &key,
+                lease: &lease,
+                expected_rev: stale.rev,
+                generation: &stale.generation,
+                token: &owner_token,
+                room: &stale.room,
+                code: "TEST",
+                round: "round-test",
+                member: "TEST:round-test",
+                terminal: &end
+            })
+            .await?
+        );
+        assert!(!storage::finalized("TEST", "round-test").await?);
+        assert!(
+            storage::fenced_finalize(storage::Finalize {
+                key: &key,
+                lease: &lease,
+                expected_rev: current.rev,
+                generation: &current.generation,
+                token: &owner_token,
+                room: &current.room,
+                code: "TEST",
+                round: "round-test",
+                member: "TEST:round-test",
+                terminal: &end
+            })
+            .await?
+        );
+        let message = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("terminal publication")
+            .expect("redis message");
+        assert!(matches!(message.json::<RelayOut>()?, RelayOut::End { .. }));
+        assert!(storage::finalized("TEST", "round-test").await?);
+        assert!(storage::published_revision("TEST", "round-test").await? >= current.room.revision());
+        assert!(
+            !storage::fenced_finalize(storage::Finalize {
+                key: &key,
+                lease: &lease,
+                expected_rev: current.rev,
+                generation: &current.generation,
+                token: &owner_token,
+                room: &current.room,
+                code: "TEST",
+                round: "round-test",
+                member: "TEST:round-test",
+                terminal: &end
+            })
+            .await?,
+            "a terminal checkpoint is published at most once"
+        );
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn playlist_round_actor_starts_ready_and_accepts_inputs() -> laravel::Result<()> {
+        let now = now_ms();
+        let mut room = Room::new("TEST".into(), str::uuid7().to_string(), &token(), now / 1_000 + 120);
+        for index in 0..2 {
+            room.join(
+                format!("player-{index}"),
+                format!("PAIR{index:02}"),
+                &token(),
+                crate::features::rooms::state::AdmissionKind::Player,
+                now,
+            )
+            .unwrap();
+            room.approve(&format!("player-{index}"), now).unwrap();
+        }
+        room.start_playlist(
+            &crate::features::rooms::director::PlaylistOptions {
+                minutes: 1,
+                break_seconds: 5,
+                games: "fast-tap".into(),
+            },
+            "playlist".into(),
+            now,
+            7,
+        )
+        .unwrap();
+        let round = room.realtime_round_at(now).unwrap();
+        assert!(round.id.ends_with("-0"));
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let mut canonical: Room = serde_json::from_value(serde_json::to_value(&room)?)?;
+        assert!(canonical.adopt_round(&room, &round.id), "playlist round adopt");
+        let generation = room.instance().to_owned();
+        let subscription = ensure("TEST", &round.id).await?.expect("playlist actor hub");
+        let mut signals = subscription.signals.subscribe();
+        let wait = (round.starts_at - now_ms()).max(0) as u64 + 150;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        publish_input("TEST", &round.id, &generation, "player-0", 1, 0).await?;
+        let accepted = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 1,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(accepted);
+        let _: i64 = redis::default_connection()?
+            .command("DEL")
+            .arg(storage::lease_key("TEST", &round.id)?)
+            .await?;
         Ok(())
     }
 

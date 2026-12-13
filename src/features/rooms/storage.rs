@@ -290,6 +290,14 @@ if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
 redis.call('HSET', KEYS[1], 'rev', tonumber(ARGV[1]) + 1, 'payload', ARGV[4])
 redis.call('SET', KEYS[3], '1', 'EX', ARGV[5])
 if redis.call('ZSCORE', KEYS[4], ARGV[6]) then redis.call('ZREM', KEYS[4], ARGV[6]) end
+redis.call('PUBLISH', KEYS[5], ARGV[7])
+local published = tonumber(redis.call('GET', KEYS[6]) or '0')
+if tonumber(ARGV[8]) > published then redis.call('SET', KEYS[6], ARGV[8], 'EX', ARGV[5]) end
+return 1
+"#;
+const FENCED_CLOSE: &str = r#"
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('PUBLISH', KEYS[2], ARGV[2])
 return 1
 "#;
 const FENCED_PUBLISH: &str = r#"
@@ -447,34 +455,67 @@ pub(super) async fn live_room_keys(limit: u32) -> laravel::Result<Vec<String>> {
         .await
 }
 
-/// Atomically commit the terminal round state, record the completion marker and remove the
-/// recovery index entry while the owner lease still matches.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn fenced_finalize(
-    key: &str,
-    lease: &str,
-    expected_rev: u64,
-    generation: &str,
-    token: &str,
-    room: &Room,
-    code: &str,
-    round: &str,
-    member: &str,
-) -> laravel::Result<bool> {
+pub(super) struct Finalize<'a> {
+    pub key: &'a str,
+    pub lease: &'a str,
+    pub expected_rev: u64,
+    pub generation: &'a str,
+    pub token: &'a str,
+    pub room: &'a Room,
+    pub code: &'a str,
+    pub round: &'a str,
+    pub member: &'a str,
+    /// The already-serialized role-independent `end` publication. The terminal checkpoint and
+    /// its publication must be one atomic transaction.
+    pub terminal: &'a str,
+}
+
+/// Atomically commit the terminal round state, record the completion marker, remove the recovery
+/// index entry and publish the terminal frame while the owner lease and revision still match.
+pub(super) async fn fenced_finalize(finalize: Finalize<'_>) -> laravel::Result<bool> {
+    let Finalize {
+        key,
+        lease,
+        expected_rev,
+        generation,
+        token,
+        room,
+        code,
+        round,
+        member,
+        terminal,
+    } = finalize;
     let changed: i64 = redis::default_connection()?
         .eval(FENCED_FINALIZE)
         .key(key)
         .key(lease)
         .key(final_key(code, round)?)
         .key(index_key())
+        .key(output_channel(code, round)?)
+        .key(published_key(code, round)?)
         .arg(expected_rev)
         .arg(generation)
         .arg(token)
         .arg(serde_json::to_string(room)?)
         .arg(MAX_ROOM_AGE)
         .arg(member)
+        .arg(terminal)
+        .arg(room.revision())
         .await?;
     Ok(changed == 1)
+}
+
+/// Publish a close signal while the owner lease still matches, even after the canonical room was
+/// deleted or replaced. A close carries no room state, so it does not need the revision fence.
+pub(super) async fn publish_close_fenced(code: &str, round: &str, token: &str, payload: &str) -> laravel::Result<bool> {
+    let published: i64 = redis::default_connection()?
+        .eval(FENCED_CLOSE)
+        .key(lease_key(code, round)?)
+        .key(output_channel(code, round)?)
+        .arg(token)
+        .arg(payload)
+        .await?;
+    Ok(published == 1)
 }
 
 pub(super) async fn finalized(code: &str, round: &str) -> laravel::Result<bool> {

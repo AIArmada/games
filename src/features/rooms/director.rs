@@ -185,7 +185,7 @@ impl Session {
                 let Some(into) = destination.rounds.iter_mut().find(|round| round.round.id() == round_id) else {
                     return false;
                 };
-                if into.starts_at != from.starts_at() || into.ends_at != from.ends_at() {
+                if into.round.starts_at() != from.starts_at() || into.round.ends_at() != from.ends_at() {
                     return false;
                 }
                 into.round = from;

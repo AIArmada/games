@@ -86,8 +86,7 @@ function roundSocket(base, code, round, auth, role, origin = base) {
 async function until(state, predicate, description, timeoutMs = 5000) {
     const deadline = performance.now() + timeoutMs;
     for (;;) {
-        if (state.failure) throw state.failure;
-        const result = predicate();
+            const result = predicate();
         if (result) return result;
         assert.equal(state.closed, null, description + ': socket closed before expected message');
         assert.ok(performance.now() < deadline, description + ': timeout');

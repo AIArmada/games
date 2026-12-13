@@ -1,4 +1,4 @@
-pub(crate) mod actor;
+mod actor;
 mod credential;
 mod director;
 pub mod http;
@@ -7,7 +7,7 @@ mod realtime;
 mod rounds;
 mod state;
 mod storage;
-pub mod ws;
+mod ws;
 
 use credential::Credential;
 use laravel::str;

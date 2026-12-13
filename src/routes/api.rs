@@ -2,7 +2,6 @@ use laravel::http::MiddlewareGroup;
 use laravel::http::middleware::{LimitBody, LimitUploads, Throttle};
 use laravel::prelude::*;
 
-use crate::features::rooms::ws;
 use crate::features::{catalog, rooms::http as rooms};
 
 pub fn routes(route: &mut Router) {
@@ -35,7 +34,7 @@ pub fn routes(route: &mut Router) {
             .get("/rooms/{code}/results", rooms::results)
             .middleware(Throttle::per_minute(30).bucket("room-results"));
         route
-            .get("/rooms/{code}/rounds/{id}/ws", ws::open)
+            .get("/rooms/{code}/rounds/{id}/ws", rooms::ws)
             .middleware(Throttle::per_minute(108).bucket("room-stream"));
         route
             .post("/rooms/{code}/members/{id}/approval", rooms::approve)
