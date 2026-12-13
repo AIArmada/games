@@ -26,7 +26,9 @@ fn gameplay_socket_origin(origin: &str, allow_insecure: bool) -> Option<String> 
             None => (authority, default_port),
         };
         if host.is_empty()
-            || !host.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+            || !host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
         {
             return None;
         }

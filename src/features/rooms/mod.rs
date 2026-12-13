@@ -106,9 +106,7 @@ async fn projected_at(code: &str, room: &Room, at: i64) -> laravel::Result<i64> 
     if storage::finalized(code, &id).await? {
         return Ok(at);
     }
-    Ok(room
-        .round_view_by_id(&id, at)
-        .map_or(at, |round| round.ends_at - 1))
+    Ok(room.round_view_by_id(&id, at).map_or(at, |round| round.ends_at - 1))
 }
 
 async fn snapshot(code: &str, credential: &Credential) -> laravel::Result<state::Snapshot> {

@@ -115,10 +115,14 @@ fn party_source(party: &[PartyCartridge]) -> String {
     source.push_str("}}\n");
 
     for (method, field) in [("id", "id"), ("starts_at", "starts_at"), ("ends_at", "ends_at")] {
-        writeln!(source, "pub fn {method}(&self) -> {} {{ match self {{", match field {
-            "id" => "&str",
-            _ => "i64",
-        })
+        writeln!(
+            source,
+            "pub fn {method}(&self) -> {} {{ match self {{",
+            match field {
+                "id" => "&str",
+                _ => "i64",
+            }
+        )
         .unwrap();
         for index in 0..party.len() {
             writeln!(source, "Self::Game{index}(round) => round.{method}(),").unwrap();

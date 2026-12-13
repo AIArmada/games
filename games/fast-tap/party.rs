@@ -115,6 +115,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fixed_ticks_are_no_ops_for_discrete_taps_and_state_round_trips() {
+        let mut round = PartyRound::new("round".into(), 1_000, vec![("a".into(), 1)], 0);
+        assert!(round.input("round", "a", 1, 0, 4_000));
+        let before = serde_json::to_value(&round).unwrap();
+        round.tick(5_000);
+        round.tick(6_000);
+        assert_eq!(serde_json::to_value(&round).unwrap(), before);
+        let restored: PartyRound = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), before);
+        assert_eq!(round.view("fast-tap", 6_000, None).scores[0].score, 1);
+    }
+
+    #[test]
     fn stored_round_rejects_obsolete_and_missing_nested_fields() {
         let round = PartyRound::new("round".into(), 1_000, vec![("a".into(), 1)], 0);
         let canonical = serde_json::to_value(&round).unwrap();

@@ -7,7 +7,7 @@ use laravel::prelude::*;
 use laravel::{redis, task};
 use tokio::sync::broadcast;
 
-use super::actor::{self, OutEvent};
+use super::actor::{self, Signal, Subscription};
 use super::credential::{self, Credential};
 use super::limits::Action;
 use super::rounds::realtime_party;
@@ -141,8 +141,13 @@ fn current_round(snapshot: &Snapshot, id: &str) -> bool {
 #[derive(serde::Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase", deny_unknown_fields)]
 enum ClientMessage {
-    Input { seq: u32, value: u32 },
-    Ping { at: i64 },
+    Input {
+        seq: u32,
+        value: u32,
+    },
+    Ping {
+        at: i64,
+    },
     Resume {
         #[serde(rename = "lastSeq")]
         last_seq: u32,
@@ -219,9 +224,7 @@ pub async fn open(
             }
         })
         .on_upgrade(move |socket| async move {
-            let run = run(
-                code, id, room, credential, state, ends_at, socket, reservation, hub,
-            );
+            let run = run(code, id, room, credential, state, ends_at, socket, reservation, hub);
             match context {
                 Some(context) => context.scope(run).await,
                 None => run.await,
@@ -240,9 +243,11 @@ async fn run(
     ends_at: i64,
     mut socket: WebSocket,
     reservation: Reservation,
-    mut hub: broadcast::Receiver<OutEvent>,
+    subscription: Subscription,
 ) {
-    let mut latest = std::sync::Arc::new(room);
+    let Subscription { mut latest, signals } = subscription;
+    let mut signals = signals.subscribe();
+    let mut current = std::sync::Arc::new(room);
     let mut last_revision = welcome.revision;
     let mut last_frame = Instant::now();
     let mut renewal = tokio::time::interval(RENEW_PERIOD);
@@ -306,11 +311,11 @@ async fn run(
                     }
                     ClientMessage::Input { seq, value } => {
                         let at = now_ms();
-                        let Some(current) = credential.role(&latest, at) else {
+                        let Some(role) = credential.role(&current, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
                             break;
                         };
-                        let projection = latest.snapshot(current, at);
+                        let projection = current.snapshot(role, at);
                         let Some((admission, _)) = own(&projection) else {
                             ack(&mut socket, seq, false, None).await;
                             continue;
@@ -322,7 +327,7 @@ async fn run(
                         if let Err(error) = actor::publish_input(
                             &code,
                             &id,
-                            latest.instance(),
+                            current.instance(),
                             admission,
                             seq,
                             value,
@@ -336,11 +341,11 @@ async fn run(
                     }
                     ClientMessage::Resume { last_seq } => {
                         let at = now_ms();
-                        let Some(current) = credential.role(&latest, at) else {
+                        let Some(role) = credential.role(&current, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
                             break;
                         };
-                        let snapshot = latest.snapshot(current, at);
+                        let snapshot = current.snapshot(role, at);
                         let accepted = own(&snapshot).is_some_and(|(_, sequence)| sequence >= last_seq);
                         if socket
                             .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
@@ -353,62 +358,73 @@ async fn run(
                     }
                 }
             }
-            event = hub.recv() => {
-                match event {
-                    Ok(OutEvent::Frame(room)) => {
-                        if room.revision() < last_revision {
-                            continue;
-                        }
-                        let at = now_ms();
-                        let Some(current) = credential.role(&room, at) else {
-                            close(&mut socket, 4403, "admission revoked").await;
-                            break 'connection;
-                        };
-                        let snapshot = room.snapshot(current, at);
-                        if !current_round(&snapshot, &id) {
-                            close(&mut socket, 4403, "round superseded").await;
-                            break 'connection;
-                        }
-                        last_revision = snapshot.revision;
-                        latest = room;
-                        last_frame = Instant::now();
-                        if socket
-                            .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
-                            .await
-                            .is_err()
-                        {
-                            break 'connection;
-                        }
-                    }
-                    Ok(OutEvent::End(room)) => {
+            changed = latest.changed() => {
+                if changed.is_err() {
+                    break 'connection;
+                }
+                let Some(room) = latest.borrow_and_update().as_ref().map(std::sync::Arc::clone) else {
+                    continue;
+                };
+                if room.revision() < last_revision {
+                    continue;
+                }
+                let at = now_ms();
+                let Some(role) = credential.role(&room, at) else {
+                    close(&mut socket, 4403, "admission revoked").await;
+                    break 'connection;
+                };
+                let snapshot = room.snapshot(role, at);
+                if !current_round(&snapshot, &id) {
+                    close(&mut socket, 4403, "round superseded").await;
+                    break 'connection;
+                }
+                last_revision = snapshot.revision;
+                current = room;
+                last_frame = Instant::now();
+                if socket
+                    .send(json(serde_json::json!({ "t": "frame", "snapshot": snapshot })))
+                    .await
+                    .is_err()
+                {
+                    break 'connection;
+                }
+            }
+            signal = signals.recv() => {
+                match signal {
+                    Ok(Signal::End) => {
+                        let terminal = latest
+                            .borrow()
+                            .as_ref()
+                            .map(std::sync::Arc::clone)
+                            .unwrap_or_else(|| current.clone());
                         let at = now_ms().max(ends_at);
-                        let Some(current) = credential.role(&room, at) else {
+                        let Some(role) = credential.role(&terminal, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
                             break 'connection;
                         };
-                        let snapshot = room.snapshot(current, at);
+                        let snapshot = terminal.snapshot(role, at);
                         let _ = socket
                             .send(json(serde_json::json!({ "t": "end", "snapshot": snapshot })))
                             .await;
                         close(&mut socket, 1000, "round complete").await;
                         break 'connection;
                     }
-                    Ok(OutEvent::Close(reason)) => {
+                    Ok(Signal::Close(reason)) => {
                         close(&mut socket, reason.code(), reason.message()).await;
                         break 'connection;
                     }
-                    Ok(OutEvent::Ack {
+                    Ok(Signal::Ack {
                         admission,
                         sequence,
                         accepted,
                         retry_after_ms,
                     }) => {
                         let at = now_ms();
-                        let Some(current) = credential.role(&latest, at) else {
+                        let Some(role) = credential.role(&current, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
                             break 'connection;
                         };
-                        if own(&latest.snapshot(current, at)).is_some_and(|(id, _)| id == admission) {
+                        if own(&current.snapshot(role, at)).is_some_and(|(id, _)| id == admission) {
                             ack(&mut socket, sequence, accepted, retry_after_ms).await;
                         }
                     }
@@ -440,10 +456,11 @@ async fn run(
                     close(&mut socket, 1012, "frame stream stalled").await;
                     break 'connection;
                 }
-                if at < ends_at && last_frame.elapsed() >= STALL_RECOVERY {
-                    if let Err(error) = actor::ensure(&code, &id).await {
-                        laravel::report(error);
-                    }
+                if at < ends_at
+                    && last_frame.elapsed() >= STALL_RECOVERY
+                    && let Err(error) = actor::ensure(&code, &id).await
+                {
+                    laravel::report(error);
                 }
             }
         }

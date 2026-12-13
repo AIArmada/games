@@ -307,10 +307,7 @@ return 1
 
 /// Whether an identifier is safe to embed in a Redis key or Pub/Sub channel.
 pub(super) fn valid_round(id: &str) -> bool {
-    (1..=80).contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    (1..=80).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
 fn realtime_prefix(code: &str, round: &str) -> laravel::Result<String> {
@@ -448,7 +445,6 @@ pub(super) async fn live_room_keys(limit: u32) -> laravel::Result<Vec<String>> {
         .arg(0)
         .arg(limit.saturating_sub(1))
         .await
-        .map_err(Into::into)
 }
 
 /// Atomically commit the terminal round state, record the completion marker and remove the

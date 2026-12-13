@@ -182,11 +182,7 @@ impl Session {
                 else {
                     return false;
                 };
-                let Some(into) = destination
-                    .rounds
-                    .iter_mut()
-                    .find(|round| round.round.id() == round_id)
-                else {
+                let Some(into) = destination.rounds.iter_mut().find(|round| round.round.id() == round_id) else {
                     return false;
                 };
                 if into.starts_at != from.starts_at() || into.ends_at != from.ends_at() {
@@ -204,16 +200,16 @@ impl Session {
     pub fn pending_finalizations(&self, now: i64) -> Vec<String> {
         match self {
             Self::Single(round) => {
-                (super::rounds::realtime_party(round.game()) && round.ends_at() <= now)
-                    .then(|| vec![round.id().to_owned()])
-                    .unwrap_or_default()
+                if super::rounds::realtime_party(round.game()) && round.ends_at() <= now {
+                    vec![round.id().to_owned()]
+                } else {
+                    Vec::new()
+                }
             }
             Self::Playlist(playlist) => playlist
                 .rounds
                 .iter()
-                .filter(|round| {
-                    super::rounds::realtime_party(round.round.game()) && round.round.ends_at() <= now
-                })
+                .filter(|round| super::rounds::realtime_party(round.round.game()) && round.round.ends_at() <= now)
                 .map(|round| round.round.id().to_owned())
                 .collect(),
         }
@@ -223,15 +219,17 @@ impl Session {
     /// rounds for the cross-process actor sweep.
     pub fn realtime_schedule(&self, now: i64) -> Vec<(String, i64)> {
         match self {
-            Self::Single(round) => (super::rounds::realtime_party(round.game()) && round.ends_at() > now)
-                .then(|| vec![(round.id().to_owned(), round.starts_at())])
-                .unwrap_or_default(),
+            Self::Single(round) => {
+                if super::rounds::realtime_party(round.game()) && round.ends_at() > now {
+                    vec![(round.id().to_owned(), round.starts_at())]
+                } else {
+                    Vec::new()
+                }
+            }
             Self::Playlist(playlist) => playlist
                 .rounds
                 .iter()
-                .filter(|round| {
-                    super::rounds::realtime_party(round.round.game()) && round.round.ends_at() > now
-                })
+                .filter(|round| super::rounds::realtime_party(round.round.game()) && round.round.ends_at() > now)
                 .map(|round| (round.round.id().to_owned(), round.starts_at))
                 .collect(),
         }

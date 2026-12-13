@@ -109,21 +109,21 @@ pub struct Snapshot {
     pub(super) expires_at: i64,
     pub(super) role: &'static str,
     pub(super) channel: String,
-    locked: bool,
-    players: Vec<PlayerView>,
+    pub(super) locked: bool,
+    pub(super) players: Vec<PlayerView>,
     pending: Vec<PendingView>,
     displays: Vec<DisplayView>,
     pub(super) own_id: Option<String>,
     pair: Option<String>,
     pub(super) round: Option<RoundView>,
-    completed_round: Option<CompletedRound>,
+    pub(super) completed_round: Option<CompletedRound>,
     playlist: Option<PlaylistView>,
     pub(super) server_now_ms: i64,
     next_admission_expiry_at: Option<i64>,
 }
 
 #[derive(Serialize)]
-struct PlayerView {
+pub(super) struct PlayerView {
     id: String,
     number: u32,
 }
@@ -611,8 +611,7 @@ impl Room {
                     .as_ref()
                     .and_then(|session| session.completed_view(now))
                     .filter(|completed| {
-                        !super::rounds::realtime_party(completed.game)
-                            || allow_completed == Some(completed.id.as_str())
+                        !super::rounds::realtime_party(completed.game) || allow_completed == Some(completed.id.as_str())
                     })
             },
             playlist: if name == "pending" {

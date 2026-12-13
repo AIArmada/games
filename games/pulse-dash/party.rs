@@ -58,14 +58,10 @@ impl Player {
             && self.target <= NEUTRAL
             && self.score <= self.tick
             && self.sequence <= MAX_SEQUENCE
-            && self.lease_until
-                == if self.target == NEUTRAL {
-                    0
-                } else {
-                    (self.tick + LEASE_TICKS).min(TICKS)
-                }
+            && self.lease_until <= (self.tick + LEASE_TICKS).min(TICKS)
+            && (self.target == NEUTRAL) == (self.lease_until == 0)
             && (self.sequence != 0
-                || (self.tick == 0 && self.position == 100 && self.target == NEUTRAL && self.score == 0))
+                || (self.position == 100 && self.target == NEUTRAL && self.score == 0 && self.lease_until == 0))
     }
 }
 
@@ -265,6 +261,37 @@ mod tests {
             serde_json::to_value(restored.view("pulse-dash", i64::MAX, None)).unwrap(),
             serde_json::to_value(round.view("pulse-dash", 16_000, None)).unwrap()
         );
+    }
+
+    #[test]
+    fn explicit_fixed_ticks_round_trip_and_match_projection_without_input() {
+        let mut round = round();
+        round.tick(4_000);
+        let encoded = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(encoded.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), encoded);
+        assert_eq!(round.view("pulse-dash", 4_000, None).scores[0].score, 0);
+        let before = serde_json::to_value(&round).unwrap();
+        round.tick(4_000);
+        assert_eq!(serde_json::to_value(&round).unwrap(), before, "ticks are idempotent");
+
+        assert!(round.input("round", "a", 1, 1, 4_000));
+        round.tick(4_200);
+        let held = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(held.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), held);
+        let projected = restored.view("pulse-dash", 4_200, None);
+        let ticked = round.view("pulse-dash", 4_200, None);
+        assert_eq!(
+            serde_json::to_value(&projected).unwrap(),
+            serde_json::to_value(&ticked).unwrap()
+        );
+
+        round.tick(4_500);
+        let expired = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(expired.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), expired);
+        assert_eq!(restored.view("pulse-dash", 16_000, None).scores[0].score, 8);
     }
 
     #[test]

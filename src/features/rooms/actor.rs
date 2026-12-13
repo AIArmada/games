@@ -7,7 +7,7 @@ use laravel::str;
 use laravel::stream::StreamExt;
 use laravel::{redis, task};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, mpsc, Notify};
+use tokio::sync::{Notify, broadcast, mpsc};
 
 use super::state::Room;
 use super::storage;
@@ -95,18 +95,23 @@ enum RelayOut {
     },
 }
 
-/// What a socket task receives after its process accepted the current owner epoch.
+/// Low-frequency control signals a socket task handles outside the latest-snapshot watch.
 #[derive(Clone)]
-pub(super) enum OutEvent {
-    Frame(Arc<Room>),
+pub(super) enum Signal {
     Ack {
         admission: String,
         sequence: u32,
         accepted: bool,
         retry_after_ms: Option<u32>,
     },
-    End(Arc<Room>),
+    End,
     Close(CloseReason),
+}
+
+/// A socket's live view: the newest authoritative room and the ordered control signals.
+pub(super) struct Subscription {
+    pub latest: tokio::sync::watch::Receiver<Option<Arc<Room>>>,
+    pub signals: broadcast::Sender<Signal>,
 }
 
 enum Command {
@@ -119,7 +124,8 @@ enum Command {
 }
 
 struct Hub {
-    tx: broadcast::Sender<OutEvent>,
+    latest: tokio::sync::watch::Sender<Option<Arc<Room>>>,
+    signals: broadcast::Sender<Signal>,
     owner: AtomicBool,
     closed: AtomicBool,
     ready: AtomicBool,
@@ -155,23 +161,29 @@ impl Hub {
     }
 }
 
-type HubKey = (String, String);
+type HubKey = (String, String, String);
 
 fn hubs() -> &'static Mutex<HashMap<HubKey, Arc<Hub>>> {
     static HUBS: OnceLock<Mutex<HashMap<HubKey, Arc<Hub>>>> = OnceLock::new();
     HUBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn hub_for(code: &str, round: &str, generation: &str) -> (Arc<Hub>, bool) {
-    let key = (code.to_owned(), round.to_owned());
+fn hub_key(storage: &str, round: &str, generation: &str) -> HubKey {
+    (storage.to_owned(), round.to_owned(), generation.to_owned())
+}
+
+fn hub_for(storage: &str, code: &str, round: &str, generation: &str) -> (Arc<Hub>, bool) {
+    let key = hub_key(storage, round, generation);
     let mut hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
     if let Some(hub) = hubs.get(&key) {
         hub.touch();
         return (hub.clone(), false);
     }
-    let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+    let (latest, _) = tokio::sync::watch::channel(None);
+    let (signals, _) = broadcast::channel(BROADCAST_CAPACITY);
     let hub = Arc::new(Hub {
-        tx,
+        latest,
+        signals,
         owner: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         ready: AtomicBool::new(false),
@@ -184,25 +196,18 @@ fn hub_for(code: &str, round: &str, generation: &str) -> (Arc<Hub>, bool) {
     let code = code.to_owned();
     let round = round.to_owned();
     let generation = generation.to_owned();
-    task::spawn(run_relay(hub.clone(), code, round, generation));
+    let storage = storage.to_owned();
+    task::spawn(run_relay(hub.clone(), storage, code, round, generation));
     (hub, true)
 }
 
-fn unregister(code: &str, round: &str, hub: &Arc<Hub>) {
+fn unregister(storage: &str, round: &str, generation: &str, hub: &Arc<Hub>) {
     hub.closed.store(true, Ordering::SeqCst);
     let mut hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
-    let key = (code.to_owned(), round.to_owned());
+    let key = hub_key(storage, round, generation);
     if hubs.get(&key).is_some_and(|current| Arc::ptr_eq(current, hub)) {
         hubs.remove(&key);
     }
-}
-
-pub(super) fn subscribe(code: &str, round: &str) -> Option<broadcast::Receiver<OutEvent>> {
-    let hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
-    hubs.get(&(code.to_owned(), round.to_owned())).map(|hub| {
-        hub.touch();
-        hub.tx.subscribe()
-    })
 }
 
 /// Index every not-yet-ended realtime round in the room so the process sweep can start and
@@ -228,10 +233,10 @@ pub(super) async fn changed(code: &str, generation: &str, round: Option<&str>) {
     let message = RelayIn::Control {
         generation: generation.to_owned(),
     };
-    if let Ok(connection) = redis::default_connection() {
-        if let Err(error) = connection.publish(&channel, message).await {
-            laravel::report(error);
-        }
+    if let Ok(connection) = redis::default_connection()
+        && let Err(error) = connection.publish(&channel, message).await
+    {
+        laravel::report(error);
     }
 }
 
@@ -257,7 +262,7 @@ pub(super) async fn publish_input(
 
 /// Ensure an owner (or at least a subscriber) exists for the current realtime round. Returns the
 /// hub receiver once the local owner has subscribed to its input channel.
-pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<broadcast::Receiver<OutEvent>>> {
+pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Subscription>> {
     let key = storage::key(code)?;
     if !storage::valid_round(round) {
         return Err(laravel::abort(404));
@@ -281,16 +286,22 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<br
         return Ok(None);
     }
     let generation = room.instance().to_owned();
-    let (hub, _) = hub_for(code, round, &generation);
+    let (hub, _) = hub_for(&key, code, round, &generation);
     if hub.owner.load(Ordering::SeqCst) {
         hub.wait_ready().await;
-        return Ok(subscribe(code, round));
+        return Ok(Some(Subscription {
+            latest: hub.latest.subscribe(),
+            signals: hub.signals.clone(),
+        }));
     }
 
     let lease = storage::lease_key(code, round)?;
     let token = str::random(48);
     if !storage::acquire_lease(&lease, &token, LEASE_TTL_MS).await? {
-        return Ok(subscribe(code, round));
+        return Ok(Some(Subscription {
+            latest: hub.latest.subscribe(),
+            signals: hub.signals.clone(),
+        }));
     }
     storage::remove_index(&member).await?;
     hub.owner.store(true, Ordering::SeqCst);
@@ -304,20 +315,23 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<br
         key,
         code.to_owned(),
         round.to_owned(),
-        generation,
+        generation.clone(),
         token,
         seed,
         view.ends_at,
     ));
     hub.wait_ready().await;
-    Ok(subscribe(code, round))
+    Ok(Some(Subscription {
+        latest: hub.latest.subscribe(),
+        signals: hub.signals.clone(),
+    }))
 }
 
-async fn run_relay(hub: Arc<Hub>, code: String, round: String, generation: String) {
+async fn run_relay(hub: Arc<Hub>, storage: String, code: String, round: String, generation: String) {
     if let Err(error) = relay_loop(hub.clone(), &code, &round, &generation).await {
         laravel::report(error);
     }
-    unregister(&code, &round, &hub);
+    unregister(&storage, &round, &generation, &hub);
 }
 
 async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) -> laravel::Result<()> {
@@ -330,7 +344,7 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
             message = messages.next() => message,
             _ = task::sleep(Duration::from_secs(1)) => {
                 if hub.closed.load(Ordering::SeqCst)
-                    || (!hub.owner.load(Ordering::SeqCst) && hub.tx.receiver_count() == 0 && hub.idle())
+                    || (!hub.owner.load(Ordering::SeqCst) && hub.latest.receiver_count() == 0 && hub.idle())
                 {
                     return Ok(());
                 }
@@ -343,13 +357,14 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
         let Ok(message) = message.json::<RelayOut>() else {
             continue;
         };
-        let (event, terminal) = match message {
+        hub.touch();
+        match message {
             RelayOut::Frame { room, .. } => {
                 if room.revision() < last_revision {
                     continue;
                 }
                 last_revision = room.revision();
-                (OutEvent::Frame(Arc::new(room)), false)
+                hub.latest.send_replace(Some(Arc::new(room)));
             }
             RelayOut::Ack {
                 admission,
@@ -357,28 +372,26 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
                 accepted,
                 retry_after_ms,
                 ..
-            } => (
-                OutEvent::Ack {
+            } => {
+                let _ = hub.signals.send(Signal::Ack {
                     admission,
                     sequence,
                     accepted,
                     retry_after_ms,
-                },
-                false,
-            ),
+                });
+            }
             RelayOut::End { room, .. } => {
                 if room.revision() < last_revision {
                     continue;
                 }
-                last_revision = room.revision();
-                (OutEvent::End(Arc::new(room)), true)
+                hub.latest.send_replace(Some(Arc::new(room)));
+                let _ = hub.signals.send(Signal::End);
+                return Ok(());
             }
-            RelayOut::Close { reason, .. } => (OutEvent::Close(reason), true),
-        };
-        hub.touch();
-        let _ = hub.tx.send(event);
-        if terminal {
-            return Ok(());
+            RelayOut::Close { reason, .. } => {
+                let _ = hub.signals.send(Signal::Close(reason));
+                return Ok(());
+            }
         }
     }
 }
@@ -514,15 +527,7 @@ impl Owner {
                 )
                 .await?
             } else {
-                storage::fenced_replace(
-                    &self.key,
-                    &lease,
-                    stored.rev,
-                    &self.generation,
-                    &self.token,
-                    &merged,
-                )
-                .await?
+                storage::fenced_replace(&self.key, &lease, stored.rev, &self.generation, &self.token, &merged).await?
             };
             if committed {
                 self.room = merged;
@@ -548,6 +553,7 @@ enum Flow {
     Lost,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_owner(
     hub: Arc<Hub>,
     key: String,
@@ -579,7 +585,7 @@ async fn run_owner(
     if let Ok(lease) = storage::lease_key(&owner.code, &owner.round) {
         let _ = storage::release_lease(&lease, &owner.token).await;
     }
-    unregister(&owner.code, &owner.round, &hub);
+    unregister(&owner.key, &owner.round, &owner.generation, &hub);
 }
 
 impl Owner {
@@ -736,13 +742,7 @@ async fn finish(owner: &mut Owner) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn inbox(
-    hub: Arc<Hub>,
-    code: String,
-    round: String,
-    generation: String,
-    token: String,
-) {
+async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, token: String) {
     let channel = match storage::input_channel(&code, &round) {
         Ok(channel) => channel,
         Err(error) => {
@@ -786,31 +786,25 @@ async fn inbox(
             RelayIn::Control { generation: incoming } if incoming == generation => Command::Control,
             _ => continue,
         };
-        let sender = hub
-            .inputs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let sender = hub.inputs.lock().unwrap_or_else(|error| error.into_inner()).clone();
         let Some(sender) = sender else {
             return;
         };
-        if let Err(error) = sender.try_send(command) {
-            if let mpsc::error::TrySendError::Full(Command::Input {
-                admission, sequence, ..
-            }) = error
-            {
-                let message = serde_json::json!({
-                    "t": "ack",
-                    "epoch": token,
-                    "admission": admission,
-                    "sequence": sequence,
-                    "accepted": false,
-                    "retry_after_ms": 100,
-                })
-                .to_string();
-                let expected = hub.expected_rev.load(Ordering::SeqCst);
-                let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
-            }
+        if let Err(mpsc::error::TrySendError::Full(Command::Input {
+            admission, sequence, ..
+        })) = sender.try_send(command)
+        {
+            let message = serde_json::json!({
+                "t": "ack",
+                "epoch": token,
+                "admission": admission,
+                "sequence": sequence,
+                "accepted": false,
+                "retry_after_ms": 100,
+            })
+            .to_string();
+            let expected = hub.expected_rev.load(Ordering::SeqCst);
+            let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
         }
     }
 }
@@ -844,7 +838,9 @@ async fn reconcile() -> laravel::Result<()> {
         let at = now_ms();
         index_room(code, &room, at).await?;
         for (round, starts_at) in room.realtime_schedule(at) {
-            if starts_at <= at && let Err(error) = ensure(code, &round).await {
+            if starts_at <= at
+                && let Err(error) = ensure(code, &round).await
+            {
                 laravel::report(error);
             }
         }
@@ -855,5 +851,351 @@ async fn reconcile() -> laravel::Result<()> {
 impl Room {
     fn clone(&self) -> laravel::Result<Self> {
         Ok(serde_json::from_value(serde_json::to_value(self)?)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use laravel::str;
+    use tokio::sync::{broadcast, watch};
+
+    use super::*;
+    use crate::features::rooms::state::Role;
+    use crate::features::rooms::storage;
+
+    fn token() -> String {
+        str::random(48)
+    }
+
+    fn room_with_round(game: &str, players: usize, started_ago: i64, extra_seconds: i64) -> (Room, Vec<String>) {
+        let now = now_ms();
+        let mut room = Room::new(
+            "TEST".into(),
+            str::uuid7().to_string(),
+            &token(),
+            now / 1_000 + extra_seconds,
+        );
+        let mut tokens = Vec::new();
+        for index in 0..players {
+            let guest = token();
+            room.join(
+                format!("player-{index}"),
+                format!("PAIR{index:02}"),
+                &guest,
+                crate::features::rooms::state::AdmissionKind::Player,
+                now - started_ago,
+            )
+            .unwrap();
+            room.approve(&format!("player-{index}"), now - started_ago).unwrap();
+            tokens.push(guest);
+        }
+        room.start_round(game, "round-test".into(), now - started_ago, 1)
+            .unwrap();
+        (room, tokens)
+    }
+
+    async fn wait_signal<T>(
+        receiver: &mut broadcast::Receiver<Signal>,
+        mut accept: impl FnMut(&Signal) -> Option<T>,
+    ) -> T {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match receiver.recv().await {
+                    Ok(signal) => {
+                        if let Some(value) = accept(&signal) {
+                            return value;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => panic!("actor hub closed"),
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for actor signal")
+    }
+
+    async fn wait_frame<T>(
+        latest: &mut watch::Receiver<Option<Arc<Room>>>,
+        mut accept: impl FnMut(&Room) -> Option<T>,
+    ) -> T {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(room) = latest.borrow_and_update().as_ref().map(Arc::clone)
+                    && let Some(value) = accept(&room)
+                {
+                    return value;
+                }
+                latest.changed().await.expect("actor latest snapshot closed");
+            }
+        })
+        .await
+        .expect("timed out waiting for actor frame")
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn actor_accepts_ordered_inputs_and_rejects_stale_duplicate_and_illegal_values() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
+        let mut signals = subscription.signals.subscribe();
+        let mut latest = subscription.latest;
+
+        publish_input("TEST", "round-test", &generation, "player-0", 1, 1).await?;
+        let ack = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 1,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(ack);
+
+        for (sequence, value) in [(1u32, 1u32), (0, 1), (2, 9)] {
+            publish_input("TEST", "round-test", &generation, "player-0", sequence, value).await?;
+            let rejected = wait_signal(&mut signals, |signal| match signal {
+                Signal::Ack {
+                    admission,
+                    sequence: received,
+                    accepted,
+                    ..
+                } if admission == "player-0" && *received == sequence => Some(!accepted),
+                _ => None,
+            })
+            .await;
+            assert!(rejected, "sequence {sequence} value {value} must be rejected");
+        }
+
+        publish_input("TEST", "round-test", &generation, "player-0", 2, 2).await?;
+        let accepted = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 2,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(accepted);
+
+        let live = wait_frame(&mut latest, |room| {
+            room.snapshot(Role::Host, now_ms())
+                .round
+                .as_ref()
+                .and_then(|round| round.scores.iter().find(|score| score.id == "player-0"))
+                .filter(|score| score.sequence == 2)
+                .map(|score| score.sequence)
+        })
+        .await;
+        assert_eq!(live, 2);
+
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        let stored = storage::read(&key).await?.unwrap();
+        let snapshot = stored.snapshot(Role::Host, now_ms());
+        let player = snapshot
+            .round
+            .as_ref()
+            .unwrap()
+            .scores
+            .iter()
+            .find(|score| score.id == "player-0")
+            .unwrap();
+        assert_eq!(
+            player.sequence, 2,
+            "the one-second checkpoint must persist accepted inputs"
+        );
+
+        let _: i64 = redis::default_connection()?
+            .command("DEL")
+            .arg(storage::lease_key("TEST", "round-test")?)
+            .await?;
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn lease_publication_and_terminal_flush_are_fenced_against_stale_owners() -> laravel::Result<()> {
+        let (mut room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let stored = storage::version(&key).await?.unwrap();
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let first = token();
+        assert!(storage::acquire_lease(&lease, &first, LEASE_TTL_MS).await?);
+        assert!(!storage::acquire_lease(&lease, &token(), LEASE_TTL_MS).await?);
+
+        let expected = stored.rev + 1;
+        assert!(storage::fenced_replace(&key, &lease, stored.rev, &stored.generation, &first, &stored.room).await?);
+        assert_eq!(storage::version(&key).await?.unwrap().rev, expected);
+
+        assert!(!storage::fenced_replace(&key, &lease, stored.rev, &stored.generation, &first, &stored.room).await?);
+        assert!(!storage::fenced_replace(&key, &lease, expected, "other-generation", &first, &stored.room).await?);
+        assert!(!storage::fenced_replace(&key, &lease, expected, &stored.generation, &token(), &stored.room).await?);
+
+        let message = serde_json::json!({ "t": "frame", "epoch": first, "room": stored.room }).to_string();
+        assert!(matches!(
+            storage::publish_fenced(
+                "TEST",
+                "round-test",
+                &first,
+                expected,
+                &message,
+                Some(stored.room.revision())
+            )
+            .await?,
+            storage::Publish::Sent
+        ));
+        assert!(matches!(
+            storage::publish_fenced("TEST", "round-test", &token(), expected, &message, None).await?,
+            storage::Publish::Lost
+        ));
+        let published = storage::published_revision("TEST", "round-test").await?;
+        room.raise_revision(published + 1);
+        assert!(room.revision() > published);
+
+        storage::change_from(&key, None, |room, _at| {
+            room.set_locked(true);
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        assert!(matches!(
+            storage::publish_fenced("TEST", "round-test", &first, expected, &message, None).await?,
+            storage::Publish::Refresh
+        ));
+
+        let current = storage::version(&key).await?.unwrap();
+        let terminal = current.rev + 1;
+        assert!(
+            storage::fenced_finalize(
+                &key,
+                &lease,
+                current.rev,
+                &current.generation,
+                &first,
+                &current.room,
+                "TEST",
+                "round-test",
+                "TEST:round-test",
+            )
+            .await?
+        );
+        assert!(storage::finalized("TEST", "round-test").await?);
+        assert_eq!(storage::version(&key).await?.unwrap().rev, terminal);
+        assert!(
+            !storage::fenced_finalize(
+                &key,
+                &lease,
+                current.rev,
+                &current.generation,
+                &first,
+                &current.room,
+                "TEST",
+                "round-test",
+                "TEST:round-test",
+            )
+            .await?
+        );
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn checkpoint_merges_membership_and_refuses_a_replaced_or_closed_round() -> laravel::Result<()> {
+        let (mut actor, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let mut canonical: Room = serde_json::from_value(serde_json::to_value(&actor)?)?;
+        canonical
+            .join(
+                "late".into(),
+                "LATE01".into(),
+                &token(),
+                crate::features::rooms::state::AdmissionKind::Player,
+                0,
+            )
+            .unwrap();
+        canonical.approve("late", 0).unwrap();
+        assert!(canonical.adopt_round(&actor, "round-test"));
+        let members = canonical.snapshot(Role::Host, 0).players.len();
+        assert_eq!(members, 3, "checkpoint must not overwrite concurrent admission");
+
+        actor.set_locked(true);
+        assert!(canonical.adopt_round(&actor, "round-test"));
+        assert!(!canonical.snapshot(Role::Host, 0).locked);
+        assert!(!canonical.adopt_round(&actor, "other-round"));
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn no_input_realtime_round_is_deterministic_and_hidden_until_finalized() -> laravel::Result<()> {
+        let now = now_ms();
+        let mut room = Room::new("TEST".into(), str::uuid7().to_string(), &token(), now / 1_000 + 120);
+        for index in 0..2 {
+            room.join(
+                format!("player-{index}"),
+                format!("PAIR{index:02}"),
+                &token(),
+                crate::features::rooms::state::AdmissionKind::Player,
+                now,
+            )
+            .unwrap();
+            room.approve(&format!("player-{index}"), now).unwrap();
+        }
+        room.start_round("pulse-dash", "round-test".into(), now - 500, 1)
+            .unwrap();
+        let ends_at = room.realtime_round_at(now).unwrap().ends_at;
+        let completed = room.completed_results(Role::Host, ends_at).unwrap();
+        assert_eq!(completed.len(), 1);
+        let json = serde_json::to_value(&completed[0]).unwrap();
+        assert_eq!(json["outcome"]["scores"][0]["score"], 0);
+        assert_eq!(json["outcome"]["scores"][1]["score"], 0);
+        let hidden = room.snapshot_filtered(Role::Host, ends_at, None);
+        assert!(hidden.completed_round.is_none());
+        let allow = room.completion_round(ends_at).unwrap();
+        let visible = room.snapshot_filtered(Role::Host, ends_at, Some(&allow));
+        assert!(visible.completed_round.is_some());
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn terminal_actor_flush_scores_exact_fast_tap_taps_and_records_completion() -> laravel::Result<()> {
+        let (room, _) = room_with_round("fast-tap", 2, 12_550, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
+        let mut signals = subscription.signals.subscribe();
+        let latest = subscription.latest;
+        publish_input("TEST", "round-test", &generation, "player-0", 1, 0).await?;
+        let accepted = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 1,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(accepted);
+        wait_signal(&mut signals, |signal| matches!(signal, Signal::End).then_some(())).await;
+        let end = latest.borrow().as_ref().map(Arc::clone).expect("terminal snapshot");
+        assert!(storage::finalized("TEST", "round-test").await?);
+        let terminal = storage::read(&key).await?.unwrap();
+        let result = terminal.completed_results(Role::Host, now_ms()).unwrap();
+        assert_eq!(result.len(), 1);
+        let json = serde_json::to_value(&result[0]).unwrap();
+        let scores = json["outcome"]["scores"].as_array().unwrap();
+        assert_eq!(scores[0]["score"], 1);
+        assert_eq!(scores[1]["score"], 0);
+        assert_eq!(
+            serde_json::to_value(end.snapshot(Role::Host, now_ms())).unwrap()["completed_round"],
+            json
+        );
+        Ok(())
     }
 }
