@@ -18,6 +18,7 @@ Decisions below are adopted direction unless marked proposed or pending. Revisit
 | A-012 | No child behavioral ads; parent commerce only | Proposed monetization unapproved; legal/safety gate |
 | A-013 | Repository-first handover | Stable roadmap, evidence SHA and actual PRs, no chat dependency |
 | A-014 | Public leaderboards, aggregate first-party analytics | Owner-approved objectives; [policy and activation gates](../product/competition-and-analytics.md); no public child profiles, untrusted scores, individual child profiling or durable guest identities |
+| A-015 | Bidirectional WebSocket transport for `Timing::Realtime` party rounds | Proposed; replaces HTTP input + 20 Hz SSE (`stream.rs`) with single-owner in-memory tick actor (`actor.rs`) + authenticated WS (`ws.rs`) and Redis Pub/Sub cross-process relay; HTTP + Reverb remain canonical for lobby, admission, turn-based and timed rounds |
 
 ## Engine evidence 2026-12-04
 
@@ -51,3 +52,11 @@ Open decisions: final brand/domain, UI framework migration only if measured, exa
 For this workload, Three.js's estimated compressed payload is 93.56% smaller, and startup is 5.66x faster. This does not prove universal superiority; single software-GPU run, no network shaping, mobile battery/memory or identical graphics fidelity. Prefer Three.js plus shared Rust/WASM for the first browser 3D cartridge candidate; use Bevy only where actual ECS/complexity benefits justify cost and device tests pass. Benchmark dependencies remain isolated; no production renderer added. Physical device and human playtest gates remain mandatory. No need to endlessly optimize Bevy solely to force a Rust renderer.
 
 Owner decision (2026-12-07, #75): internet-first; separate-device gameplay uses hosted private rooms irrespective of location. No separate LAN-only infrastructure or consumer server distribution. Browser-only offline play is independent. #88 closed without merge; retain #84 runtime Reverb configuration solely for hosted deployment portability.
+
+## Realtime gameplay transport cutover (A-015, proposed)
+
+Continuous multiplayer rounds (`Timing::Realtime`) replace single-flight HTTP `POST` inputs and 20 Hz SSE (`GET /api/rooms/{code}/rounds/{id}/frames`) with a single authenticated bidirectional WebSocket route (`GET /api/rooms/{code}/rounds/{id}/ws`).
+
+- **Authority & simulation**: One app process holds a short-TTL Redis owner lease per active realtime round, runs a fixed-step in-memory tick loop (20–30 Hz), applies bounded monotonic per-player inputs without per-input Redis CAS contention, and checkpoints state to Redis on start, 1 s intervals and authoritative completion.
+- **Multi-process & privacy**: Non-owner processes relay inbound inputs and outbound snapshots over room-scoped Redis Pub/Sub; every socket projects role-specific `RoundView` payloads (never broadcasting private state over Reverb) and closes immediately on admission revocation or round deadline.
+- **Zero-legacy cutover**: Remove `src/features/rooms/stream.rs`, the SSE route, and single-flight HTTP continuous-input paths for `Timing::Realtime` rounds once the WebSocket transport and Pulse Dash consumer pass full CI. HTTP + content-free Reverb invalidations remain canonical for room lifecycle, admission, turn-based and timed rounds.
