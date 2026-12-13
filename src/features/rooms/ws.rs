@@ -349,6 +349,7 @@ async fn run(session: Session) {
         }
     };
     let at = now_ms();
+    let mut finished = false;
     match storage::read(&key).await {
         Ok(Some(canonical)) if canonical.instance() == current.instance() => {
             // Admission and round identity are canonical. A higher simulation revision in the
@@ -359,7 +360,8 @@ async fn run(session: Session) {
                 return;
             };
             let _ = canonical_role;
-            if canonical.revision() >= current.revision() {
+            finished = storage::finalized(&code, &id).await.unwrap_or(false);
+            if finished || canonical.revision() >= current.revision() {
                 current = std::sync::Arc::new(canonical);
             }
         }
@@ -380,7 +382,6 @@ async fn run(session: Session) {
         reservation.release().await;
         return;
     };
-    let finished = storage::finalized(&code, &id).await.unwrap_or(false);
     let welcome = if finished {
         current.snapshot_filtered(role, at.max(ends_at), Some(&id))
     } else {
@@ -389,6 +390,16 @@ async fn run(session: Session) {
     let mut last_revision = welcome.revision;
     if !current_round(&welcome, &id) && !finished {
         close(&mut socket, 4403, "round superseded").await;
+        reservation.release().await;
+        return;
+    }
+    if finished
+        && welcome
+            .completed_round
+            .as_ref()
+            .is_none_or(|completed| completed.id != id)
+    {
+        close(&mut socket, 1012, "terminal frame unavailable").await;
         reservation.release().await;
         return;
     }
@@ -430,7 +441,7 @@ async fn run(session: Session) {
                             .as_ref()
                             .map(std::sync::Arc::clone)
                             .unwrap_or_else(|| current.clone());
-                        let at = now_ms().max(ends_at);
+                        let at = now_ms();
                         if !storage::finalized(&code, &id).await.unwrap_or(false) {
                             close(&mut socket, 1012, "terminal frame unavailable").await;
                             break 'connection;
@@ -439,7 +450,7 @@ async fn run(session: Session) {
                             close(&mut socket, 4403, "admission revoked").await;
                             break 'connection;
                         };
-                        let snapshot = terminal.snapshot_filtered(role, at, Some(&id));
+                        let snapshot = terminal.snapshot_filtered(role, at.max(ends_at), Some(&id));
                         if snapshot
                             .completed_round
                             .as_ref()
