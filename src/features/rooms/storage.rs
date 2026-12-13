@@ -303,8 +303,13 @@ return 1
 const FENCED_PUBLISH: &str = r#"
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 local rev = redis.call('HGET', KEYS[3], 'rev')
-if not rev or tonumber(rev) ~= tonumber(ARGV[3]) then return -1 end
+if not rev or tonumber(rev) ~= tonumber(ARGV[4]) then return -1 end
 redis.call('PUBLISH', KEYS[2], ARGV[2])
+if ARGV[3] ~= '' then
+    local current = tonumber(redis.call('GET', KEYS[4]) or '0')
+    local upcoming = tonumber(ARGV[3])
+    if upcoming > current then redis.call('SET', KEYS[4], upcoming, 'EX', ARGV[5]) end
+end
 return 1
 "#;
 const FENCED_PUBLISH_MANY: &str = r#"
@@ -312,11 +317,6 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 local rev = redis.call('HGET', KEYS[3], 'rev')
 if not rev or tonumber(rev) ~= tonumber(ARGV[2]) then return -1 end
 for i = 3, #ARGV do redis.call('PUBLISH', KEYS[2], ARGV[i]) end
-return 1
-"#;
-const RECORD_PUBLISHED: &str = r#"
-local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-if tonumber(ARGV[1]) > current then redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) end
 return 1
 "#;
 
@@ -559,15 +559,19 @@ pub(super) async fn publish_fenced(
     token: &str,
     expected_rev: u64,
     payload: &str,
+    revision: Option<u64>,
 ) -> laravel::Result<Publish> {
     let published: i64 = redis::default_connection()?
         .eval(FENCED_PUBLISH)
         .key(lease_key(code, round)?)
         .key(output_channel(code, round)?)
         .key(key(code)?)
+        .key(published_key(code, round)?)
         .arg(token)
         .arg(payload)
+        .arg(revision.map(|revision| revision.to_string()).unwrap_or_default())
         .arg(expected_rev)
+        .arg(MAX_ROOM_AGE)
         .await?;
     Ok(match published {
         1 => Publish::Sent,
@@ -604,18 +608,6 @@ pub(super) async fn publish_acks_fenced(
         -1 => Publish::Refresh,
         _ => Publish::Lost,
     })
-}
-
-/// Record the highest revision this round has durably checkpointed, for the failover floor.
-/// Written on checkpoint only, never on the per-frame path.
-pub(super) async fn record_published(code: &str, round: &str, revision: u64) -> laravel::Result<()> {
-    let _: i64 = redis::default_connection()?
-        .eval(RECORD_PUBLISHED)
-        .key(published_key(code, round)?)
-        .arg(revision)
-        .arg(MAX_ROOM_AGE)
-        .await?;
-    Ok(())
 }
 
 #[cfg(test)]

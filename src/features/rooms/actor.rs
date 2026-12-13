@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -449,7 +449,15 @@ impl Owner {
             epoch: &self.token,
             room: &self.room,
         })?;
-        storage::publish_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payload).await
+        storage::publish_fenced(
+            &self.code,
+            &self.round,
+            &self.token,
+            self.expected_rev,
+            &payload,
+            Some(self.room.revision()),
+        )
+        .await
     }
 
     /// Queue one acknowledgement for the next batched publication. Flushed after each input
@@ -467,15 +475,55 @@ impl Owner {
         }
     }
 
-    async fn flush_acks(&mut self) {
+    /// Publish queued acknowledgements under the lease/revision fence. Any fence failure drops
+    /// the batch without retry: the caller rolls back the unacknowledged mutations and
+    /// reauthorizes against canonical state.
+    async fn flush_acks(&mut self) -> storage::Publish {
         if self.pending_acks.is_empty() {
-            return;
+            return storage::Publish::Sent;
         }
         let payloads = std::mem::take(&mut self.pending_acks);
-        if let Err(error) =
-            storage::publish_acks_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payloads).await
-        {
-            laravel::report(error);
+        match storage::publish_acks_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payloads).await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                laravel::report(error);
+                storage::Publish::Lost
+            }
+        }
+    }
+
+    /// Apply one bounded input batch in place, then publish its acknowledgements under one
+    /// fence. Only an acknowledged batch is retained: a fence failure restores the single
+    /// pre-batch snapshot (prior acknowledged inputs and ticks preserved), reauthorizes
+    /// through a checkpoint, and explicitly rejects the dropped sequences under the renewed
+    /// fence so no pending request hangs. Lease loss closes instead.
+    async fn apply_batch(&mut self, batch: &[(String, u32, u32)]) -> laravel::Result<Flow> {
+        let prior = self.room.session_snapshot()?;
+        for (admission, sequence, value) in batch {
+            self.input(admission, *sequence, *value).await;
+        }
+        match self.flush_acks().await {
+            storage::Publish::Sent => Ok(Flow::Continue),
+            storage::Publish::Refresh => {
+                self.room.restore_session(prior);
+                match self.checkpoint(false).await? {
+                    Checkpoint::Committed => {
+                        for (admission, sequence, _) in batch {
+                            self.record_ack(admission, *sequence, false, Some(250));
+                        }
+                        match self.flush_acks().await {
+                            storage::Publish::Sent => Ok(Flow::Continue),
+                            _ => Ok(Flow::Lost),
+                        }
+                    }
+                    Checkpoint::Closed(reason) => Ok(Flow::Closed(reason)),
+                    Checkpoint::LostLease => Ok(Flow::Lost),
+                }
+            }
+            storage::Publish::Lost => {
+                self.room.restore_session(prior);
+                Ok(Flow::Lost)
+            }
         }
     }
 
@@ -558,9 +606,6 @@ impl Owner {
             };
             if committed {
                 self.room = merged;
-                if let Err(error) = storage::record_published(&self.code, &self.round, self.room.revision()).await {
-                    laravel::report(error);
-                }
                 self.expected_rev = stored.rev + 1;
                 self.hub.expected_rev.store(self.expected_rev, Ordering::SeqCst);
                 return Ok(Checkpoint::Committed);
@@ -692,32 +737,64 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
     renew.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     renew.tick().await;
 
+    // Bounded FIFO for channel commands. A control is never dropped or crossed by later inputs:
+    // batch processing stops at the control, flushes and checkpoints, and only then resumes.
+    const BATCH_CAP: usize = 64;
+    let mut queue: VecDeque<Command> = VecDeque::new();
+    let mut disconnected = false;
+    let mut batches_since_select = 0u32;
+
     loop {
-        tokio::select! {
-            _ = tick.tick() => {
-                let at = now_ms();
-                if at >= owner.ends_at {
-                    return finish(owner).await;
+        if !queue.is_empty() {
+            // Fill up to the batch bound, coalescing briefly so one fenced ack publication
+            // covers a burst. Renewal and tick arms resume right after this bounded batch.
+            if matches!(queue.front(), Some(Command::Input { .. })) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            while queue.len() < BATCH_CAP {
+                match commands.try_recv() {
+                    Ok(command) => queue.push_back(command),
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                    Err(mpsc::error::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
                 }
-                owner.room.tick(&owner.round, at);
-                let flow = owner.refresh_and_publish().await?;
+            }
+            let mut batch: Vec<(String, u32, u32)> = Vec::new();
+            let mut stop_after_control = false;
+            while let Some(command) = queue.front() {
+                match command {
+                    Command::Input { .. } => {
+                        let Some(Command::Input {
+                            admission,
+                            sequence,
+                            value,
+                        }) = queue.pop_front()
+                        else {
+                            unreachable!("front checked as input");
+                        };
+                        batch.push((admission, sequence, value));
+                    }
+                    Command::Control => {
+                        stop_after_control = true;
+                        break;
+                    }
+                }
+            }
+            if !batch.is_empty() {
+                let flow = owner.apply_batch(&batch).await?;
                 if owner.stop(flow).await {
                     return Ok(());
                 }
-            }
-            Some(command) = commands.recv() => match command {
-                Command::Input { admission, sequence, value } => {
-                    owner.input(&admission, sequence, value).await;
-                    // Coalesce acknowledgements briefly: inputs keep arriving over Pub/Sub, and
-                    // one fenced publication per burst costs far less than one per input while
-                    // staying far below the input deadline a player can observe.
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                    while let Ok(Command::Input { admission, sequence, value }) = commands.try_recv() {
-                        owner.input(&admission, sequence, value).await;
-                    }
-                    owner.flush_acks().await;
+                batches_since_select += 1;
+                if batches_since_select >= 8 {
+                    tokio::time::sleep(Duration::ZERO).await;
                 }
-                Command::Control => match owner.checkpoint(false).await? {
+            }
+            if stop_after_control {
+                queue.pop_front();
+                match owner.checkpoint(false).await? {
                     Checkpoint::Committed => {
                         let flow = owner.refresh_and_publish().await?;
                         if owner.stop(flow).await {
@@ -732,8 +809,32 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
                         owner.publish_close(CloseReason::LeaseLost).await;
                         return Ok(());
                     }
-                },
-            },
+                }
+                // Inputs queued behind the control are processed after this checkpoint,
+                // preserving exact arrival order. Fall through to the select so tick,
+                // checkpoint and renewal arms are never starved by a busy input queue.
+            }
+            if disconnected && queue.is_empty() {
+                // Inbox gone: tick/checkpoint/renew arms below keep the round authoritative.
+                disconnected = false;
+            }
+        }
+        batches_since_select = 0;
+        tokio::select! {
+            _ = tick.tick() => {
+                let at = now_ms();
+                if at >= owner.ends_at {
+                    return finish(owner).await;
+                }
+                owner.room.tick(&owner.round, at);
+                let flow = owner.refresh_and_publish().await?;
+                if owner.stop(flow).await {
+                    return Ok(());
+                }
+            }
+            Some(command) = commands.recv(), if queue.is_empty() => {
+                queue.push_back(command);
+            }
             _ = checkpoints.tick() => {
                 match owner.checkpoint(false).await? {
                     Checkpoint::Committed => {
@@ -842,7 +943,7 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
             })
             .to_string();
             let expected = hub.expected_rev.load(Ordering::SeqCst);
-            let _ = storage::publish_fenced(&code, &round, &token, expected, &message).await;
+            let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
         }
     }
 }
@@ -1080,16 +1181,44 @@ mod tests {
 
         let message = serde_json::json!({ "t": "frame", "epoch": first, "room": stored.room }).to_string();
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &first, expected, &message).await?,
+            storage::publish_fenced(
+                "TEST",
+                "round-test",
+                &first,
+                expected,
+                &message,
+                Some(stored.room.revision())
+            )
+            .await?,
             storage::Publish::Sent
         ));
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &token(), expected, &message).await?,
+            storage::publish_fenced("TEST", "round-test", &token(), expected, &message, None).await?,
             storage::Publish::Lost
         ));
-        let published = storage::published_revision("TEST", "round-test").await?;
-        room.raise_revision(published + 1);
-        assert!(room.revision() > published);
+        // The emitted revision itself must be the durable floor, not merely a reachable value:
+        // publishing revision R records >= R atomically, a later publish of a lower revision
+        // never lowers it, and a replacement owner raises its room above every emitted value.
+        let emitted = stored.room.revision();
+        let floor = storage::published_revision("TEST", "round-test").await?;
+        assert!(
+            floor >= emitted,
+            "published floor {floor} must cover emitted revision {emitted}"
+        );
+        assert!(matches!(
+            storage::publish_fenced("TEST", "round-test", &first, expected, &message, Some(0)).await?,
+            storage::Publish::Sent
+        ));
+        assert_eq!(
+            storage::published_revision("TEST", "round-test").await?,
+            floor,
+            "floor is monotonic"
+        );
+        room.raise_revision(floor + 1);
+        assert!(
+            room.revision() > floor,
+            "replacement owner starts above the emitted floor"
+        );
 
         storage::change_from(&key, None, |room, _at| {
             room.set_locked(true);
@@ -1097,7 +1226,15 @@ mod tests {
         })
         .await?;
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &first, expected, &message).await?,
+            storage::publish_fenced(
+                "TEST",
+                "round-test",
+                &first,
+                expected,
+                &message,
+                Some(stored.room.revision())
+            )
+            .await?,
             storage::Publish::Refresh
         ));
 
@@ -1245,6 +1382,126 @@ mod tests {
             .await?,
             "a terminal checkpoint is published at most once"
         );
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn control_between_inputs_preserves_fifo_and_revokes_later_input() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
+        let mut signals = subscription.signals.subscribe();
+
+        publish_input("TEST", "round-test", &generation, "player-0", 1, 1).await?;
+        let accepted = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 1,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(accepted, "input before the control applies");
+
+        // Revoke player-0 canonically, then signal the owner. A later input from the revoked
+        // admission must be rejected, while a surviving player's input still applies: the
+        // control is neither dropped nor crossed by the later input.
+        storage::change_from(&key, None, |room, _at| {
+            room.remove("player-0").map_err(|_| laravel::abort(409))?;
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        changed("TEST", &generation, Some("round-test")).await;
+        publish_input("TEST", "round-test", &generation, "player-0", 2, 1).await?;
+        publish_input("TEST", "round-test", &generation, "player-1", 1, 1).await?;
+
+        let revoked = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 2,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(!accepted),
+            _ => None,
+        })
+        .await;
+        assert!(revoked, "input after the revocation control must be rejected");
+        let survivor = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 1,
+                accepted,
+                ..
+            } if admission == "player-1" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(survivor, "surviving player input still applies after the control");
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn failed_batch_fence_rolls_back_only_that_batch_and_rejects_explicitly() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
+        let mut signals = subscription.signals.subscribe();
+
+        publish_input("TEST", "round-test", &generation, "player-0", 1, 1).await?;
+        let accepted = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 1,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(accepted);
+
+        // Force the next batch's fence to miss: a canonical mutation advances the storage
+        // revision between the owner's checkpoint and its ack publication. The batch must be
+        // rolled back (sequence stays at the acknowledged 1 in canonical state) and explicitly
+        // rejected under the renewed fence rather than silently dropped.
+        storage::change_from(&key, None, |room, _at| {
+            room.set_locked(true);
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        publish_input("TEST", "round-test", &generation, "player-0", 2, 2).await?;
+        let outcome = wait_signal(&mut signals, |signal| match signal {
+            Signal::Ack {
+                admission,
+                sequence: 2,
+                accepted,
+                ..
+            } if admission == "player-0" => Some(*accepted),
+            _ => None,
+        })
+        .await;
+        assert!(
+            !outcome,
+            "unacknowledged batch input must receive an explicit rejection"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+        let stored = storage::read(&key).await?.unwrap();
+        let snapshot = stored.snapshot(Role::Host, now_ms());
+        let player = snapshot
+            .round
+            .as_ref()
+            .unwrap()
+            .scores
+            .iter()
+            .find(|score| score.id == "player-0")
+            .unwrap();
+        assert_eq!(player.sequence, 1, "only the acknowledged batch may checkpoint");
         Ok(())
     }
 

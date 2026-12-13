@@ -10,6 +10,11 @@ const MAX_DISPLAYS: usize = 4;
 const MAX_PENDING: usize = 8;
 const PENDING_LIFETIME_MS: i64 = 300_000;
 
+pub(super) struct SessionSnapshot {
+    session: Option<Session>,
+    revision: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Room {
@@ -430,6 +435,24 @@ impl Room {
         self.session
             .as_ref()
             .and_then(|session| session.round_view_by_id(round_id, now))
+    }
+
+    /// Snapshot the round session and room revision for actor batch rollback. Membership and
+    /// lifecycle state are untouched by inputs, so restoring both restores exactly the batch.
+    pub(super) fn session_snapshot(&self) -> laravel::Result<SessionSnapshot> {
+        let session = match &self.session {
+            Some(session) => Some(serde_json::from_value(serde_json::to_value(session)?)?),
+            None => None,
+        };
+        Ok(SessionSnapshot {
+            session,
+            revision: self.revision,
+        })
+    }
+
+    pub(super) fn restore_session(&mut self, snapshot: SessionSnapshot) {
+        self.session = snapshot.session;
+        self.revision = snapshot.revision;
     }
 
     /// Advance the authoritative fixed step for the actor's round.
