@@ -417,7 +417,8 @@ export class RealtimeSocket {
         } else if (own && safeInteger(own.sequence)) {
             this.ownSequence = Math.max(this.ownSequence, own.sequence);
         }
-        this.nextSequence = Math.max(this.nextSequence, this.highestSent + 1, this.ownSequence + 1);
+        this.highestSent = Math.max(this.highestSent, this.ownSequence);
+        this.nextSequence = Math.max(this.nextSequence, this.highestSent + 1);
         this.scheduleDeadline();
         this.notifyReady();
         this.onSnapshot(snapshot, reset);
@@ -695,7 +696,7 @@ export class RealtimeSocket {
         this.frames.clear();
         this.attempts++;
         if (this.attempts > this.maxReconnects) {
-            this.setStatus('unavailable');
+            this.expireWithoutEnd();
             return;
         }
         this.setStatus('reconnecting');

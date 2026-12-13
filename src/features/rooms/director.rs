@@ -209,7 +209,9 @@ impl Session {
             Self::Playlist(playlist) => playlist
                 .rounds
                 .iter()
-                .filter(|round| super::rounds::realtime_party(round.round.game()) && round.round.ends_at() <= now)
+                .filter(|round| {
+                    super::rounds::realtime_party(round.round.game()) && round.round.ends_at() <= now.min(playlist.end())
+                })
                 .map(|round| round.round.id().to_owned())
                 .collect(),
         }
@@ -229,7 +231,11 @@ impl Session {
             Self::Playlist(playlist) => playlist
                 .rounds
                 .iter()
-                .filter(|round| super::rounds::realtime_party(round.round.game()) && round.round.ends_at() > now)
+                .filter(|round| {
+                    playlist.cancelled_at.is_none()
+                        && super::rounds::realtime_party(round.round.game())
+                        && round.round.ends_at() > now
+                })
                 .map(|round| (round.round.id().to_owned(), round.starts_at))
                 .collect(),
         }
@@ -260,7 +266,9 @@ impl Session {
         match self {
             Self::Single(round) => round.id() == id,
             Self::Playlist(playlist) => {
-                playlist.cancelled_at.is_none() && playlist.rounds.iter().any(|round| round.round.id() == id)
+                playlist.rounds.iter().any(|round| {
+                    round.round.id() == id && playlist.cancelled_at.is_none_or(|cutoff| round.ends_at <= cutoff)
+                })
             }
         }
     }
@@ -752,6 +760,20 @@ mod tests {
         assert!(extended.end() < 300_000);
         assert_eq!(extended.rounds[1].starts_at, extended.rounds[0].ends_at + 10_000);
         assert_eq!(extended.view(0).games[..2], ["fast-tap", "brain-battle"]);
+    }
+
+    #[test]
+    fn cancelled_realtime_playlist_recovers_only_rounds_completed_before_cancellation() {
+        let mut playlist = Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap"], 5_000).unwrap();
+        let first = playlist.rounds[0].round.id().to_owned();
+        let second = playlist.rounds[1].round.id().to_owned();
+        let cutoff = playlist.rounds[1].starts_at + 100;
+        assert!(playlist.cancel(cutoff));
+        let session = Session::Playlist(playlist);
+        assert_eq!(session.pending_finalizations(60_000), vec![first.clone()]);
+        assert!(session.realtime_schedule(60_000).is_empty());
+        assert!(session.allows_round(&first));
+        assert!(!session.allows_round(&second));
     }
 
     #[test]

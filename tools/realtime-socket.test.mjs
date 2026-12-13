@@ -316,6 +316,26 @@ await test('authenticated reconnect treats an older checkpoint as a canonical re
     h.socket.destroy();
 });
 
+await test('refresh then reconnect accepts resume acknowledgement of an observed sequence', () => {
+    const h = harness();
+    h.current.open();
+    h.current.receive(message('welcome', frame({ sequence: 5, score: 5 })));
+    assert.deepEqual(h.current.inputs(), []);
+    h.current.serverClose(1006);
+    h.advance(500);
+    h.current.open();
+    assert.ok(h.current.sent.some((sent) => sent.t === 'resume' && sent.lastSeq === 5));
+    h.current.receive(message('welcome', frame({ revision: 2, sequence: 5, score: 5 })));
+    h.current.receive({ t: 'ack', seq: 5, accepted: true });
+    assert.equal(h.socket.controls.status(), 'open');
+    assert.equal(h.current.closed, null);
+    h.socket.controls.tap(0);
+    assert.deepEqual(h.current.inputs(), [{ t: 'input', seq: 6, value: 0 }]);
+    h.current.receive({ t: 'ack', seq: 7, accepted: true });
+    assert.equal(h.current.closed.code, 4002);
+    h.socket.destroy();
+});
+
 await test('reconnect attempts are bounded and revocation never reconnects', () => {
     const h = harness();
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -324,6 +344,7 @@ await test('reconnect attempts are bounded and revocation never reconnects', () 
     }
     assert.equal(h.sockets.length, 6);
     assert.equal(h.socket.controls.status(), 'unavailable');
+    assert.deepEqual(h.calls.ends, [null], 'exhausted recovery must refresh canonical room state');
     h.advance(60_000);
     assert.equal(h.sockets.length, 6);
     h.socket.destroy();

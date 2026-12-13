@@ -7,7 +7,7 @@ use laravel::str;
 use laravel::stream::StreamExt;
 use laravel::{redis, task};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Notify, broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use super::state::Room;
 use super::storage;
@@ -28,6 +28,7 @@ const CHECKPOINT_ATTEMPTS: u64 = 8;
 const READY_TIMEOUT: Duration = Duration::from_secs(1);
 
 static SWEEPS: AtomicU64 = AtomicU64::new(0);
+static RECONCILE_OFFSET: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -124,19 +125,39 @@ enum Command {
     Control,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadyState {
+    Pending,
+    Ready,
+    Failed,
+}
+
 struct Hub {
     latest: tokio::sync::watch::Sender<Option<Arc<Room>>>,
     signals: broadcast::Sender<Signal>,
     owner: AtomicBool,
     closed: AtomicBool,
-    ready: AtomicBool,
-    ready_notify: Notify,
+    ready: watch::Sender<ReadyState>,
     expected_rev: AtomicU64,
-    inputs: Mutex<Option<mpsc::Sender<Command>>>,
     last_used: Mutex<Instant>,
 }
 
 impl Hub {
+    fn new() -> Self {
+        let (latest, _) = watch::channel(None);
+        let (signals, _) = broadcast::channel(BROADCAST_CAPACITY);
+        let (ready, _) = watch::channel(ReadyState::Pending);
+        Self {
+            latest,
+            signals,
+            owner: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            ready,
+            expected_rev: AtomicU64::new(0),
+            last_used: Mutex::new(Instant::now()),
+        }
+    }
+
     fn touch(&self) {
         *self.last_used.lock().unwrap_or_else(|error| error.into_inner()) = Instant::now();
     }
@@ -149,16 +170,10 @@ impl Hub {
             > Duration::from_secs(5)
     }
 
-    fn mark_ready(&self) {
-        self.ready.store(true, Ordering::SeqCst);
-        self.ready_notify.notify_one();
-    }
-
-    async fn wait_ready(&self) {
-        if self.ready.load(Ordering::SeqCst) {
-            return;
-        }
-        let _ = tokio::time::timeout(READY_TIMEOUT, self.ready_notify.notified()).await;
+    async fn wait_ready(&self) -> bool {
+        let mut ready = self.ready.subscribe();
+        let result = tokio::time::timeout(READY_TIMEOUT, ready.wait_for(|state| *state != ReadyState::Pending)).await;
+        matches!(result, Ok(Ok(state)) if *state == ReadyState::Ready)
     }
 }
 
@@ -180,19 +195,7 @@ fn hub_for(storage: &str, code: &str, round: &str, generation: &str) -> (Arc<Hub
         hub.touch();
         return (hub.clone(), false);
     }
-    let (latest, _) = tokio::sync::watch::channel(None);
-    let (signals, _) = broadcast::channel(BROADCAST_CAPACITY);
-    let hub = Arc::new(Hub {
-        latest,
-        signals,
-        owner: AtomicBool::new(false),
-        closed: AtomicBool::new(false),
-        ready: AtomicBool::new(false),
-        ready_notify: Notify::new(),
-        expected_rev: AtomicU64::new(0),
-        inputs: Mutex::new(None),
-        last_used: Mutex::new(Instant::now()),
-    });
+    let hub = Arc::new(Hub::new());
     hubs.insert(key, hub.clone());
     let code = code.to_owned();
     let round = round.to_owned();
@@ -214,11 +217,16 @@ fn unregister(storage: &str, round: &str, generation: &str, hub: &Arc<Hub>) {
 /// Index every not-yet-ended realtime round in the room so the process sweep can start and
 /// finish it even when no socket is connected.
 pub(super) async fn index_room(code: &str, room: &Room, now: i64) -> laravel::Result<()> {
-    let entries: Vec<_> = room
+    let mut entries: Vec<_> = room
         .realtime_schedule(now)
         .into_iter()
         .map(|(round, starts_at)| (format!("{code}:{round}"), starts_at))
         .collect();
+    for round in room.pending_finalizations(now) {
+        if !storage::finalized(code, &round).await? {
+            entries.push((format!("{code}:{round}"), now));
+        }
+    }
     storage::index_rounds(&entries).await
 }
 
@@ -278,7 +286,7 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
         storage::remove_index(&member).await?;
         return Ok(None);
     };
-    if !realtime_party(view.game) {
+    if !realtime_party(view.game) || !room.session_allows(round) {
         storage::remove_index(&member).await?;
         return Ok(None);
     }
@@ -289,7 +297,13 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
     let generation = room.instance().to_owned();
     let (hub, _) = hub_for(&key, code, round, &generation);
     if hub.owner.load(Ordering::SeqCst) {
-        hub.wait_ready().await;
+        if !hub.wait_ready().await {
+            return if storage::finalized(code, round).await? {
+                Ok(None)
+            } else {
+                Err(laravel::abort(503))
+            };
+        }
         return Ok(Some(Subscription {
             latest: hub.latest.subscribe(),
             signals: hub.signals.clone(),
@@ -306,13 +320,33 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
             _hub: hub.clone(),
         }));
     }
-    storage::remove_index(&member).await?;
-    hub.owner.store(true, Ordering::SeqCst);
+    let seed = async {
+        let Some(mut seed) = storage::read(&key).await? else {
+            return Ok(None);
+        };
+        if seed.instance() != generation || !seed.session_allows(round) || storage::finalized(code, round).await? {
+            return Ok(None);
+        }
+        seed.raise_revision(storage::published_revision(code, round).await?.saturating_add(1));
+        Ok(Some(seed))
+    }
+    .await;
+    let seed = match seed {
+        Ok(Some(seed)) => seed,
+        Ok(None) => {
+            storage::release_lease(&lease, &token).await?;
+            storage::remove_index(&member).await?;
+            return Ok(None);
+        }
+        Err(error) => {
+            let _ = storage::release_lease(&lease, &token).await;
+            return Err(error);
+        }
+    };
+    hub.ready.send_replace(ReadyState::Pending);
     hub.closed.store(false, Ordering::SeqCst);
-    hub.ready.store(false, Ordering::SeqCst);
+    hub.owner.store(true, Ordering::SeqCst);
     hub.touch();
-    let mut seed = room;
-    seed.raise_revision(storage::published_revision(code, round).await?.saturating_add(1));
     task::spawn(run_owner(
         hub.clone(),
         OwnerSeed {
@@ -325,7 +359,13 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
             ends_at: view.ends_at,
         },
     ));
-    hub.wait_ready().await;
+    if !hub.wait_ready().await {
+        return if storage::finalized(code, round).await? {
+            Ok(None)
+        } else {
+            Err(laravel::abort(503))
+        };
+    }
     Ok(Some(Subscription {
         latest: hub.latest.subscribe(),
         signals: hub.signals.clone(),
@@ -653,12 +693,12 @@ async fn run_owner(hub: Arc<Hub>, seed: OwnerSeed) {
         laravel::report(error);
         owner.publish_close(CloseReason::LeaseLost).await;
     }
+    hub.ready.send_replace(ReadyState::Failed);
     hub.owner.store(false, Ordering::SeqCst);
-    *hub.inputs.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    unregister(&owner.key, &owner.round, &owner.generation, &hub);
     if let Ok(lease) = storage::lease_key(&owner.code, &owner.round) {
         let _ = storage::release_lease(&lease, &owner.token).await;
     }
-    unregister(&owner.key, &owner.round, &owner.generation, &hub);
 }
 
 impl Owner {
@@ -696,6 +736,9 @@ impl Owner {
 }
 
 async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
+    if now_ms() >= owner.ends_at {
+        return finish(owner).await;
+    }
     match owner.checkpoint(false).await? {
         Checkpoint::Committed => {}
         Checkpoint::Closed(reason) => {
@@ -708,17 +751,24 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
         }
     }
 
-    let (tx, mut commands) = mpsc::channel(INPUT_QUEUE);
-    *owner.hub.inputs.lock().unwrap_or_else(|error| error.into_inner()) = Some(tx.clone());
-    {
-        let hub = owner.hub.clone();
-        let code = owner.code.clone();
-        let round = owner.round.clone();
-        let generation = owner.generation.clone();
-        let token = owner.token.clone();
-        task::spawn(async move { inbox(hub, code, round, generation, token).await });
+    let (tx, commands) = mpsc::channel(INPUT_QUEUE);
+    let input = inbox(
+        owner.hub.clone(),
+        owner.code.clone(),
+        owner.round.clone(),
+        owner.generation.clone(),
+        owner.token.clone(),
+        tx,
+    );
+    // The subscription and simulation have one lifetime: either exit drops the other future.
+    tokio::select! {
+        biased;
+        result = drive(owner, commands) => result,
+        _ = input => Err(laravel::abort(503)),
     }
+}
 
+async fn drive(owner: &mut Owner, mut commands: mpsc::Receiver<Command>) -> laravel::Result<()> {
     let flow = owner.refresh_and_publish().await?;
     if owner.stop(flow).await {
         return Ok(());
@@ -889,7 +939,14 @@ async fn enqueue(sender: &mpsc::Sender<Command>, command: Command) -> Result<(),
     }
 }
 
-async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, token: String) {
+async fn inbox(
+    hub: Arc<Hub>,
+    code: String,
+    round: String,
+    generation: String,
+    token: String,
+    sender: mpsc::Sender<Command>,
+) {
     let channel = match storage::input_channel(&code, &round) {
         Ok(channel) => channel,
         Err(error) => {
@@ -911,7 +968,7 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
             return;
         }
     };
-    hub.mark_ready();
+    hub.ready.send_replace(ReadyState::Ready);
     while let Some(message) = messages.next().await {
         if hub.closed.load(Ordering::SeqCst) {
             return;
@@ -932,10 +989,6 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
             },
             RelayIn::Control { generation: incoming } if incoming == generation => Command::Control,
             _ => continue,
-        };
-        let sender = hub.inputs.lock().unwrap_or_else(|error| error.into_inner()).clone();
-        let Some(sender) = sender else {
-            return;
         };
         match enqueue(&sender, command).await {
             Ok(()) => {}
@@ -963,22 +1016,38 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
 /// Called by the application tick and directly by tests.
 pub async fn sweep() -> laravel::Result<()> {
     let sequence = SWEEPS.fetch_add(1, Ordering::Relaxed);
-    for member in storage::due_rounds(INDEX_BATCH).await? {
+    if sequence.is_multiple_of(RECONCILE_EVERY) {
+        reconcile().await?;
+    }
+    for member in storage::due_rounds(INDEX_BATCH, LEASE_TTL_MS).await? {
         let Some((code, round)) = member.split_once(':') else {
+            storage::remove_index(&member).await?;
             continue;
         };
+        if !storage::valid_round(round) || storage::key(code).is_err() {
+            storage::remove_index(&member).await?;
+            continue;
+        }
+        if storage::lease_exists(&storage::lease_key(code, round)?).await? {
+            continue;
+        }
         if let Err(error) = ensure(code, round).await {
             laravel::report(error);
         }
-    }
-    if sequence.is_multiple_of(RECONCILE_EVERY) {
-        reconcile().await?;
     }
     Ok(())
 }
 
 async fn reconcile() -> laravel::Result<()> {
-    for key in storage::live_room_keys(LIVE_ROOM_SCAN).await? {
+    let offset = RECONCILE_OFFSET.load(Ordering::Relaxed);
+    let keys = storage::live_room_keys(offset, LIVE_ROOM_SCAN).await?;
+    let next = if keys.len() < LIVE_ROOM_SCAN as usize {
+        0
+    } else {
+        offset + u64::from(LIVE_ROOM_SCAN)
+    };
+    RECONCILE_OFFSET.store(next, Ordering::Relaxed);
+    for key in keys {
         let Some(code) = key.rsplit(':').next() else {
             continue;
         };
@@ -987,13 +1056,6 @@ async fn reconcile() -> laravel::Result<()> {
         };
         let at = now_ms();
         index_room(code, &room, at).await?;
-        for (round, starts_at) in room.realtime_schedule(at) {
-            if starts_at <= at
-                && let Err(error) = ensure(code, &round).await
-            {
-                laravel::report(error);
-            }
-        }
     }
     Ok(())
 }
@@ -1010,8 +1072,6 @@ mod tests {
 
     use laravel::str;
     use laravel::stream::StreamExt;
-    use tokio::sync::{broadcast, watch};
-
     use super::*;
     use crate::features::rooms::state::Role;
     use crate::features::rooms::storage;
@@ -1084,6 +1144,74 @@ mod tests {
         })
         .await
         .expect("timed out waiting for actor frame")
+    }
+
+    #[tokio::test]
+    async fn readiness_releases_every_waiter_and_remembers_failure() {
+        let hub = Hub::new();
+        let (first, second, third, ()) = tokio::join!(
+            hub.wait_ready(),
+            hub.wait_ready(),
+            hub.wait_ready(),
+            async {
+                tokio::task::yield_now().await;
+                hub.ready.send_replace(ReadyState::Ready);
+            },
+        );
+        assert!(first && second && third);
+        assert!(hub.wait_ready().await);
+
+        hub.ready.send_replace(ReadyState::Pending);
+        let (first, second, ()) = tokio::join!(hub.wait_ready(), hub.wait_ready(), async {
+            tokio::task::yield_now().await;
+            hub.ready.send_replace(ReadyState::Failed);
+        });
+        assert!(!first && !second);
+        assert!(!hub.wait_ready().await);
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn reconciliation_recovers_expired_unfinalized_round_without_index_or_owner() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 20_000, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        assert!(!storage::finalized("TEST", "round-test").await?);
+        assert!(!storage::lease_exists(&storage::lease_key("TEST", "round-test")?).await?);
+        storage::remove_index("TEST:round-test").await?;
+
+        index_room("TEST", &room, now_ms()).await?;
+        sweep().await?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !storage::finalized("TEST", "round-test").await? {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            laravel::Result::Ok(())
+        })
+        .await
+        .expect("expired round must finalize")?;
+        let stored = storage::read(&key).await?.unwrap();
+        assert_eq!(stored.completion_round(now_ms()).as_deref(), Some("round-test"));
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn finished_owner_releases_inbox_and_hub_without_another_input() -> laravel::Result<()> {
+        let (room, _) = room_with_round("fast-tap", 1, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
+        let weak = Arc::downgrade(&subscription._hub);
+        drop(subscription);
+        storage::change_from(&key, None, |_room, _at| Ok(storage::Change::Delete(()))).await?;
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while weak.upgrade().is_some() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("owner and Redis inbox must terminate without another input publication");
+        Ok(())
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]

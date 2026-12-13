@@ -61,8 +61,8 @@ local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
 if not score or tonumber(score) < now then return 0 end
 if redis.call('HGET', KEYS[2], ARGV[1]) ~= ARGV[2] then return 0 end
 redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[3]), ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[3])
-redis.call('PEXPIRE', KEYS[2], ARGV[3])
+redis.call('PEXPIRE', KEYS[1], ARGV[4])
+redis.call('PEXPIRE', KEYS[2], ARGV[4])
 return 1
 "#;
 const RELEASE: &str = r#"
@@ -114,6 +114,7 @@ impl Reservation {
             .arg(&self.member)
             .arg(&self.token)
             .arg(RESERVATION_MS)
+            .arg(MAX_RESERVATION_TTL_MS)
             .await?;
         Ok(renewed == 1)
     }
@@ -336,6 +337,7 @@ async fn run(session: Session) {
     let initial = latest.borrow().as_ref().map(std::sync::Arc::clone);
     let mut current = initial.unwrap_or_else(|| std::sync::Arc::new(room));
     let mut last_frame = Instant::now();
+    let mut recovery_attempted = false;
     let mut renewal = tokio::time::interval(RENEW_PERIOD);
     renewal.tick().await;
     let mut watchdog = tokio::time::interval(WATCHDOG);
@@ -518,7 +520,10 @@ async fn run(session: Session) {
                         }
                     }
                     Ok(Signal::Ack { .. }) => continue,
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        close(&mut socket, 1012, "signal stream lagged").await;
+                        break 'connection;
+                    }
                     Err(broadcast::error::RecvError::Closed) => break 'connection,
                 }
             }
@@ -649,6 +654,7 @@ async fn run(session: Session) {
                 last_revision = snapshot.revision;
                 current = room;
                 last_frame = Instant::now();
+                recovery_attempted = false;
                 if !send(
                     &mut socket,
                     json(serde_json::json!({ "t": "frame", "snapshot": snapshot })),
@@ -682,11 +688,11 @@ async fn run(session: Session) {
                     close(&mut socket, 1012, "frame stream stalled").await;
                     break 'connection;
                 }
-                if at < ends_at
-                    && last_frame.elapsed() >= STALL_RECOVERY
-                    && let Err(error) = actor::ensure(&code, &id).await
-                {
-                    laravel::report(error);
+                if at < ends_at && last_frame.elapsed() >= STALL_RECOVERY && !recovery_attempted {
+                    recovery_attempted = true;
+                    if let Err(error) = actor::ensure(&code, &id).await {
+                        laravel::report(error);
+                    }
                 }
             }
         }

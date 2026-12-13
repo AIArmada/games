@@ -162,10 +162,10 @@ struct Affect {
 /// A session may not be replaced while one of its realtime rounds ended without a fenced
 /// authoritative terminal checkpoint. The owner finalizes within one tick in the healthy case;
 /// the bounded wait also covers a replacement owner promoted by the process sweep.
-async fn wait_for_finalizations(code: &str, room: &Room, at: i64) -> laravel::Result<()> {
+async fn wait_for_finalizations(code: &str, room: &Room, at: i64) -> laravel::Result<Vec<String>> {
     let pending = room.pending_finalizations(at);
     if pending.is_empty() {
-        return Ok(());
+        return Ok(pending);
     }
     for _ in 0..FINALIZE_WAIT_ATTEMPTS {
         let mut missing = false;
@@ -176,7 +176,7 @@ async fn wait_for_finalizations(code: &str, room: &Room, at: i64) -> laravel::Re
             }
         }
         if !missing {
-            return Ok(());
+            return Ok(pending);
         }
         tokio::time::sleep(std::time::Duration::from_millis(FINALIZE_WAIT_MS)).await;
     }
@@ -185,19 +185,24 @@ async fn wait_for_finalizations(code: &str, room: &Room, at: i64) -> laravel::Re
 
 async fn manage(code: &str, credential: &Credential, action: HostAction) -> laravel::Result<Option<state::Snapshot>> {
     let key = key(code)?;
-    let current = storage::begin(&key).await?;
-    if credential.role(&current.stored.room, now_ms()) != Some(Role::Host) {
+    let current = load(&key).await?;
+    if credential.role(&current, now_ms()) != Some(Role::Host) {
         return Err(laravel::abort(404));
     }
-    Action::Manage.enforce(&current.stored.room.channel(Role::Host)).await?;
-    if action.starts_session() {
-        wait_for_finalizations(code, &current.stored.room, now_ms()).await?;
-    }
+    Action::Manage.enforce(&current.channel(Role::Host)).await?;
+    let finalized = if action.starts_session() {
+        wait_for_finalizations(code, &current, now_ms()).await?
+    } else {
+        Vec::new()
+    };
 
     let affect = std::sync::Mutex::new(None::<Affect>);
-    let (snapshot, channels) = storage::change_from(&key, Some(current), |room, at| {
+    let (snapshot, channels) = storage::change_from(&key, None, |room, at| {
         if credential.role(room, at) != Some(Role::Host) {
             return Err(laravel::abort(404));
+        }
+        if action.starts_session() && room.pending_finalizations(at).iter().any(|id| !finalized.contains(id)) {
+            return Err(laravel::abort(409));
         }
 
         let generation = room.instance().to_owned();
@@ -285,19 +290,12 @@ async fn input(
         .role(&current.stored.room, now_ms())
         .ok_or_else(|| laravel::abort(404))?;
     Action::Input.enforce(&current.stored.room.channel(role)).await?;
-    let at = now_ms();
-    if current
-        .stored
-        .room
-        .realtime_round_at(at)
-        .is_some_and(|round| round.id == id)
-    {
-        return Err(laravel::abort(409));
-    }
-
     let (snapshot, channels) = storage::change_from(&key, Some(current), |room, at| {
         room.prune_expired_pending(at);
         let role = credential.role(room, at).ok_or_else(|| laravel::abort(404))?;
+        if room.round_view_by_id(id, at).is_some_and(|round| rounds::realtime_party(round.game)) {
+            return Err(laravel::abort(409));
+        }
         if !room.input(role, id, sequence, value, at) {
             return Err(laravel::abort(409));
         }

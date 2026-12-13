@@ -402,6 +402,11 @@ pub(super) async fn acquire_lease(key: &str, token: &str, ttl_ms: u64) -> larave
     Ok(acquired.is_some())
 }
 
+pub(super) async fn lease_exists(key: &str) -> laravel::Result<bool> {
+    let count: i64 = redis::default_connection()?.command("EXISTS").arg(key).await?;
+    Ok(count == 1)
+}
+
 pub(super) async fn renew_lease(key: &str, token: &str, ttl_ms: u64) -> laravel::Result<bool> {
     let renewed: i64 = redis::default_connection()?
         .eval(RENEW_LEASE)
@@ -448,7 +453,7 @@ pub(super) async fn index_rounds(entries: &[(String, i64)]) -> laravel::Result<(
         return Ok(());
     }
     let mut command = redis::default_connection()?.command("ZADD");
-    command = command.arg(index_key());
+    command = command.arg(index_key()).arg("NX");
     for (member, starts_at) in entries {
         command = command.arg(*starts_at).arg(member);
     }
@@ -465,32 +470,31 @@ pub(super) async fn remove_index(member: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-pub(super) async fn due_rounds(limit: u32) -> laravel::Result<Vec<String>> {
-    let now = now_ms();
-    let members: Vec<String> = redis::default_connection()?
-        .command("ZRANGEBYSCORE")
-        .arg(index_key())
-        .arg("-inf")
-        .arg(now)
-        .arg("LIMIT")
-        .arg(0)
+const CLAIM_DUE: &str = r#"
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+local members = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now, 'LIMIT', 0, ARGV[1])
+for _, member in ipairs(members) do
+    redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), member)
+end
+return members
+"#;
+
+pub(super) async fn due_rounds(limit: u32, retry_ms: u64) -> laravel::Result<Vec<String>> {
+    redis::default_connection()?
+        .eval(CLAIM_DUE)
+        .key(index_key())
         .arg(limit)
-        .await?;
-    let _: i64 = redis::default_connection()?
-        .command("ZREMRANGEBYSCORE")
-        .arg(index_key())
-        .arg("-inf")
-        .arg(now - 600_000)
-        .await?;
-    Ok(members)
+        .arg(retry_ms)
+        .await
 }
 
-pub(super) async fn live_room_keys(limit: u32) -> laravel::Result<Vec<String>> {
+pub(super) async fn live_room_keys(offset: u64, limit: u32) -> laravel::Result<Vec<String>> {
     redis::default_connection()?
         .command("ZRANGE")
         .arg(capacity_key())
-        .arg(0)
-        .arg(limit.saturating_sub(1))
+        .arg(offset)
+        .arg(offset + u64::from(limit.saturating_sub(1)))
         .await
 }
 
@@ -885,6 +889,21 @@ mod tests {
             publish_fenced("TEST", "round-test", &token, refreshed.rev, &frame, Some(600)).await?,
             Publish::Refresh
         ));
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn recovery_claim_rotates_due_entries_and_reindexing_does_not_reset_backoff() -> laravel::Result<()> {
+        let at = now_ms() - 100;
+        let entries: Vec<_> = (0..70).map(|i| (format!("TEST:round-{i}"), at)).collect();
+        index_rounds(&entries).await?;
+        let first = due_rounds(64, 4_000).await?;
+        assert_eq!(first.len(), 64);
+        index_rounds(&entries).await?;
+        let second = due_rounds(64, 4_000).await?;
+        assert_eq!(second.len(), 6);
+        assert!(second.iter().all(|member| !first.contains(member)));
+        assert!(due_rounds(64, 4_000).await?.is_empty());
         Ok(())
     }
 
