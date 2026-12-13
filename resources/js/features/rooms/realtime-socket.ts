@@ -49,6 +49,7 @@ interface RealtimeSocketOptions {
     heartbeatMs?: number;
     pingMs?: number;
     deadlineGraceMs?: number;
+    handshakeTimeoutMs?: number;
 }
 
 const OPEN = 1;
@@ -199,6 +200,7 @@ export class RealtimeSocket {
     private readonly heartbeatMs: number;
     private readonly pingMs: number;
     private readonly deadlineGraceMs: number;
+    private readonly handshakeTimeoutMs: number;
 
     private socket: RealtimeSocketLike | null = null;
     private currentStatus: RealtimeStatus = 'connecting';
@@ -218,6 +220,7 @@ export class RealtimeSocket {
     private intentListeners = new Set<(intent: number) => void>();
     private readyListeners = new Set<(ready: boolean) => void>();
     private welcomed = false;
+    private endedAuthoritatively = false;
     private lastReady = false;
     private frames = createFrameBuffer();
     private offset: number | null = null;
@@ -227,6 +230,7 @@ export class RealtimeSocket {
     private pingTimer: number | undefined;
     private reconnectTimer: number | undefined;
     private deadlineTimer: number | undefined;
+    private handshakeTimer: number | undefined;
     private attempts = 0;
     private destroyed = false;
     private suspended = false;
@@ -254,6 +258,7 @@ export class RealtimeSocket {
         this.heartbeatMs = options.heartbeatMs ?? 50;
         this.pingMs = options.pingMs ?? 2000;
         this.deadlineGraceMs = options.deadlineGraceMs ?? 1500;
+        this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5000;
         this.controls = {
             press: (value, source, neutral) => this.press(value, source, neutral),
             release: (neutral, source) => this.release(neutral, source),
@@ -283,11 +288,11 @@ export class RealtimeSocket {
         this.socket = socket;
         socket.onopen = () => {
             if (this.socket !== socket || this.destroyed || this.suspended) return;
-            if (socket.protocol && socket.protocol !== this.credentials.channel) {
+            if (socket.protocol !== this.credentials.channel) {
                 this.failClosed();
                 return;
             }
-            this.attempts = 0;
+            this.armHandshakeTimeout();
             this.setStatus('open');
             const lastSeq = Math.max(this.highestSent, this.ownSequence);
             if (lastSeq > 0) this.send({ t: 'resume', lastSeq });
@@ -305,6 +310,21 @@ export class RealtimeSocket {
             this.closed(event.code);
         };
         socket.onerror = () => {};
+        this.armHandshakeTimeout();
+    }
+
+    private armHandshakeTimeout() {
+        this.clearHandshakeTimeout();
+        this.handshakeTimer = this.scheduleTimer(() => {
+            this.handshakeTimer = undefined;
+            if (this.destroyed || this.suspended || this.terminal || this.welcomed) return;
+            this.transientClose();
+        }, this.handshakeTimeoutMs);
+    }
+
+    private clearHandshakeTimeout() {
+        if (this.handshakeTimer !== undefined) this.cancelTimer(this.handshakeTimer);
+        this.handshakeTimer = undefined;
     }
 
     private receive(data: unknown) {
@@ -326,6 +346,10 @@ export class RealtimeSocket {
         if (message.t === 'welcome' || message.t === 'frame' || message.t === 'end') {
             const terminal = message.t === 'end';
             const reset = message.t === 'welcome';
+            if (message.t === 'frame' && !this.welcomed) {
+                this.failClosed();
+                return;
+            }
             if (!validSnapshot(message.snapshot, this.credentials, this.round, terminal)) {
                 this.failClosed();
                 return;
@@ -374,7 +398,11 @@ export class RealtimeSocket {
         this.revision = snapshot.revision;
         this.serverTime = snapshot.server_now_ms;
         this.latest = snapshot;
-        this.welcomed = true;
+        if (reset || terminal) {
+            this.welcomed = true;
+            this.attempts = 0;
+            this.clearHandshakeTimeout();
+        }
         this.frames.push(snapshot);
         if (this.offset === null) this.offset = snapshot.server_now_ms - this.clock();
         const own = snapshot.round?.scores.find((score) => score.id === snapshot.own_id);
@@ -488,7 +516,7 @@ export class RealtimeSocket {
     }
 
     private inputAvailable() {
-        if (this.currentStatus !== 'open' || this.socket === null || this.terminal) return false;
+        if (!this.readyNow() || this.socket === null) return false;
         if (!this.latest || this.latest.role !== 'player') return false;
         const round = this.latest.round;
         if (!round || round.id !== this.round) return false;
@@ -574,7 +602,7 @@ export class RealtimeSocket {
 
     private sample(now: number) {
         if (this.terminal) {
-            if (!this.latest) return null;
+            if (!this.endedAuthoritatively || !this.latest) return null;
             return { room: this.latest, now: Math.max(now, this.latest.server_now_ms) };
         }
         return this.frames.sample(now, this.interpolationDelayMs);
@@ -589,7 +617,7 @@ export class RealtimeSocket {
             () => {
                 this.deadlineTimer = undefined;
                 if (this.destroyed || this.suspended || this.terminal) return;
-                this.finish(this.latest);
+                this.expireWithoutEnd();
             },
             Math.max(0, delay),
         );
@@ -598,6 +626,7 @@ export class RealtimeSocket {
     private finish(snapshot: Snapshot | null) {
         if (this.terminal || this.destroyed) return;
         this.terminal = true;
+        this.endedAuthoritatively = true;
         this.intentional = true;
         this.stopTimers();
         this.clearHold(false);
@@ -607,7 +636,21 @@ export class RealtimeSocket {
         this.closeSocket();
     }
 
+    private expireWithoutEnd() {
+        if (this.terminal || this.destroyed) return;
+        this.terminal = true;
+        this.intentional = true;
+        this.stopTimers();
+        this.clearHold(false);
+        this.pending.clear();
+        this.frames.clear();
+        this.setStatus('unavailable');
+        this.onEnd(null);
+        this.closeSocket();
+    }
+
     private closed(code: number) {
+        this.clearHandshakeTimeout();
         this.stopHeartbeat();
         this.stopPing();
         if (this.deadlineTimer !== undefined) this.cancelTimer(this.deadlineTimer);
@@ -624,7 +667,7 @@ export class RealtimeSocket {
             return;
         }
         if (code === 1000) {
-            this.finish(this.latest);
+            this.expireWithoutEnd();
             return;
         }
         this.retry();
@@ -632,6 +675,7 @@ export class RealtimeSocket {
 
     private retry() {
         if (this.destroyed || this.suspended || this.terminal) return;
+        this.clearHandshakeTimeout();
         this.stopHeartbeat();
         this.stopPing();
         this.clearHold(false);
@@ -672,6 +716,7 @@ export class RealtimeSocket {
     }
 
     private stopTimers() {
+        this.clearHandshakeTimeout();
         this.stopHeartbeat();
         this.stopPing();
         if (this.reconnectTimer !== undefined) this.cancelTimer(this.reconnectTimer);
