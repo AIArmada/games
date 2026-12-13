@@ -616,14 +616,13 @@ impl Session {
                 if !self.on_snapshot(&value, false) {
                     return false;
                 }
-                if value["server_now_ms"]
-                    .as_i64()
-                    .is_none_or(|clock| clock < self.wire.ends_at)
-                {
-                    self.fail("terminal frame predates the round end");
-                    return false;
+                match terminal(&value, &self.wire.round, self.wire.ends_at) {
+                    Ok(snapshot) => self.terminal = Some(snapshot),
+                    Err(reason) => {
+                        self.fail(reason);
+                        return false;
+                    }
                 }
-                self.terminal = Some(value);
                 true
             }
             Some("ack") => self.on_ack(&value),
@@ -997,6 +996,24 @@ async fn run_room_inner(
     Ok(())
 }
 
+fn terminal(value: &Value, round: &str, ends_at: i64) -> Result<Value, &'static str> {
+    let snapshot = value.get("snapshot").ok_or("terminal frame missing snapshot")?;
+    let clock = snapshot["server_now_ms"]
+        .as_i64()
+        .ok_or("terminal frame missing its snapshot clock")?;
+    if clock < ends_at {
+        return Err("terminal frame predates the round end");
+    }
+    let completed = &snapshot["completed_round"];
+    if completed["id"].as_str() != Some(round) {
+        return Err("terminal frame missing the completed round marker");
+    }
+    if completed["game"].as_str() != Some("fast-tap") {
+        return Err("terminal frame completed a different game");
+    }
+    Ok(snapshot.clone())
+}
+
 fn normalized_scores(value: &Value) -> BenchResult<BTreeMap<String, (u32, u32)>> {
     let scores = value["round"]["scores"]
         .as_array()
@@ -1308,5 +1325,65 @@ mod tests {
         starved.finish();
         assert_eq!(starved.live_frames, 0);
         assert_eq!(starved.max_gap_ms, 1_000);
+    }
+
+    #[test]
+    fn terminal_envelope_yields_the_inner_snapshot_for_convergence() {
+        let player = "0193fced-4f35-7000-8000-000000000002";
+        let round = "0193fced-4f35-7000-8000-000000000003";
+        let envelope = json!({
+            "t": "end",
+            "snapshot": {
+                "code": "PLAY",
+                "revision": 42,
+                "expires_at": 20_000,
+                "role": "player",
+                "channel": "rooms.PLAY.0193fced-4f35-7000-8000-000000000001.0193fced-4f35-7000-8000-000000000002",
+                "locked": false,
+                "players": [{ "id": player, "number": 1 }],
+                "pending": [],
+                "displays": [],
+                "own_id": player,
+                "pair": null,
+                "round": {
+                    "game": "fast-tap",
+                    "id": round,
+                    "starts_at": 1_000,
+                    "ends_at": 11_000,
+                    "next_refresh_at": null,
+                    "scores": [{ "id": player, "number": 1, "score": 5, "sequence": 6 }],
+                    "data": {}
+                },
+                "completed_round": {
+                    "game": "fast-tap",
+                    "game_version": "1.0.0",
+                    "id": round,
+                    "ends_at": 11_000,
+                    "outcome": {
+                        "relationship": "competitive",
+                        "scores": [{ "id": player, "number": 1, "score": 5, "sequence": 6, "rank": 1 }]
+                    }
+                },
+                "playlist": null,
+                "server_now_ms": 11_010,
+                "next_admission_expiry_at": null
+            }
+        });
+
+        assert!(envelope["server_now_ms"].is_null());
+        let snapshot = terminal(&envelope, round, 11_000).unwrap();
+        assert_eq!(snapshot["server_now_ms"], 11_010);
+        assert_eq!(snapshot["completed_round"]["id"], round);
+        assert_eq!(normalized_scores(&snapshot).unwrap()[player], (6, 5));
+        assert!(normalized_scores(&envelope).is_err());
+        assert!(terminal(&envelope, "0193fced-4f35-7000-8000-000000000099", 11_000).is_err());
+        assert!(terminal(&envelope, round, 11_011).is_err());
+
+        let mut missing = envelope.clone();
+        missing["snapshot"]["completed_round"] = Value::Null;
+        assert!(terminal(&missing, round, 11_000).is_err());
+        let mut other_game = envelope;
+        other_game["snapshot"]["completed_round"]["game"] = json!("pulse-dash");
+        assert!(terminal(&other_game, round, 11_000).is_err());
     }
 }
