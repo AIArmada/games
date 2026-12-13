@@ -18,7 +18,7 @@ Decisions below are adopted direction unless marked proposed or pending. Revisit
 | A-012 | No child behavioral ads; parent commerce only | Proposed monetization unapproved; legal/safety gate |
 | A-013 | Repository-first handover | Stable roadmap, evidence SHA and actual PRs, no chat dependency |
 | A-014 | Public leaderboards, aggregate first-party analytics | Owner-approved objectives; [policy and activation gates](../product/competition-and-analytics.md); no public child profiles, untrusted scores, individual child profiling or durable guest identities |
-| A-015 | Bidirectional WebSocket transport for `Timing::Realtime` party rounds | Proposed; replaces HTTP input + 20 Hz SSE (`stream.rs`) with single-owner in-memory tick actor (`actor.rs`) + authenticated WS (`ws.rs`) and Redis Pub/Sub cross-process relay; HTTP + Reverb remain canonical for lobby, admission, turn-based and timed rounds |
+| A-015 | Bidirectional WebSocket transport for `Timing::Realtime` party rounds | Accepted; replaces HTTP input + 20 Hz SSE (`stream.rs`) with single-owner in-memory tick actor (`actor.rs`) + authenticated WS (`ws.rs`) and Redis Pub/Sub cross-process relay; HTTP + Reverb remain canonical for lobby, admission, turn-based and timed rounds |
 
 ## Engine evidence 2026-12-04
 
@@ -53,10 +53,13 @@ For this workload, Three.js's estimated compressed payload is 93.56% smaller, an
 
 Owner decision (2026-12-07, #75): internet-first; separate-device gameplay uses hosted private rooms irrespective of location. No separate LAN-only infrastructure or consumer server distribution. Browser-only offline play is independent. #88 closed without merge; retain #84 runtime Reverb configuration solely for hosted deployment portability.
 
-## Realtime gameplay transport cutover (A-015, proposed)
+## Realtime gameplay transport cutover (A-015, accepted)
 
 Continuous multiplayer rounds (`Timing::Realtime`) replace single-flight HTTP `POST` inputs and 20 Hz SSE (`GET /api/rooms/{code}/rounds/{id}/frames`) with a single authenticated bidirectional WebSocket route (`GET /api/rooms/{code}/rounds/{id}/ws`).
 
 - **Authority & simulation**: One app process holds a short-TTL Redis owner lease per active realtime round, runs a fixed-step in-memory tick loop (20–30 Hz), applies bounded monotonic per-player inputs without per-input Redis CAS contention, and checkpoints state to Redis on start, 1 s intervals and authoritative completion.
 - **Multi-process & privacy**: Non-owner processes relay inbound inputs and outbound snapshots over room-scoped Redis Pub/Sub; every socket projects role-specific `RoundView` payloads (never broadcasting private state over Reverb) and closes immediately on admission revocation or round deadline.
-- **Zero-legacy cutover**: Remove `src/features/rooms/stream.rs`, the SSE route, and single-flight HTTP continuous-input paths for `Timing::Realtime` rounds once the WebSocket transport and Pulse Dash consumer pass full CI. HTTP + content-free Reverb invalidations remain canonical for room lifecycle, admission, turn-based and timed rounds.
+- **Zero-legacy cutover**: `src/features/rooms/stream.rs`, the SSE route and realtime HTTP input paths are removed; Pulse Dash and Fast Tap use the shared WebSocket. HTTP + content-free Reverb invalidations remain canonical for room lifecycle, admission, turn-based and timed rounds.
+- **Recovery & resource safety**: The owner and its input subscription share a lifetime; readiness is broadcast through a watch channel. The bounded recovery index retains unfinished rounds, rotates due entries and reconciles expired unfinalized rounds. Discarded playlist rounds never block a new session. Lagged connections recover from fenced canonical state; supersession preserves admission, while revocation invalidates it.
+
+Accepted 2026-12-13 on runtime head `eac7260edfea2f590591f92bc1a198a70445b4d1` after full [CI 49105286277](https://github.com/AIArmada/games/actions/runs/49105286277) and Round 3 re-audit. Sustained release qualification: 20 rooms × 8 players × 10 Hz × 8 s, 12,800/12,800 accepted inputs, 180/180 converged sockets, p99 acknowledgement latency 1.84 ms (limit 25 ms). This is bounded CI evidence, not a WAN, physical-device or production-capacity certification. Merge and deployment remain separate decisions.
