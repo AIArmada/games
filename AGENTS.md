@@ -58,7 +58,7 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 
 Before implementing a cartridge, record a capability selection in the design brief and PR: platform features used, why, relevant public contracts/reference games, excluded features and any shared gap. Read the capability map, inspect current main and manifests, and use installed framework docs. Consider every supported mode and input/device class, persistence, synchronization, accessibility, offline play, internationalization, performance and release gates. Use only relevant capabilities; don't force every service into every game. Missing shared functionality requires a coordinated platform change, not a private game-level service.
 
-Read `create-game` and choose the applicable `design-game`, `develop-2d-game`, `develop-3d-game`, `develop-multiplayer-game`, `create-game-assets`, `test-game`, `optimize-game` and `review-game` skills under `.agents/skills/`. `resume-project` handles resumption. These are repository instructions, not installed external tools. Start from actual reference cartridges and the quick start; do not change shared contracts without coordination.
+Read `create-game` and choose the applicable `reimagine`, `design-game`, `develop-2d-game`, `develop-3d-game`, `develop-multiplayer-game`, `create-game-assets`, `test-game`, `optimize-game` and `review-game` skills under `.agents/skills/`. `resume-project` handles resumption. These are repository instructions, not installed external tools. Start from actual reference cartridges and the quick start; do not change shared contracts without coordination.
 
 ## Non-negotiable development cutover rule
 

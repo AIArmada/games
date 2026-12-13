@@ -70,6 +70,7 @@ await test('every game design and onboarding route requires the canonical capabi
         '.agents/rules/platform.md',
         '.agents/rules/games.md',
         '.agents/skills/create-game/SKILL.md',
+        '.agents/skills/reimagine/SKILL.md',
         '.agents/skills/design-game/SKILL.md',
         '.agents/skills/develop-multiplayer-game/SKILL.md',
         'docs/README.md',
