@@ -424,7 +424,20 @@ export default async function verify({ page, browser, base, output, errors }) {
             desktop.on('pageerror', (error) => errors.push(error.message));
             await desktop.goto(base + '/play/sudoku');
             await boardValues(desktop);
-            await desktop.waitForTimeout(400);
+            await desktop.evaluate(() => document.fonts.ready);
+            await desktop.waitForFunction(
+                () => {
+                    const last = document.querySelector('[data-testid="sudoku-cell-80"]');
+                    const section = last?.closest('section');
+                    return (
+                        section &&
+                        last &&
+                        last.getBoundingClientRect().bottom <= section.getBoundingClientRect().bottom - 2
+                    );
+                },
+                null,
+                { timeout: 5000 },
+            );
             const sectionRect = await desktop.evaluate(() => {
                 const rect = document
                     .querySelector('[data-testid="sudoku-cell-0"]')
@@ -478,7 +491,7 @@ export default async function verify({ page, browser, base, output, errors }) {
             const digit1Box = await digit(desktop, 1).boundingBox();
             assert.ok(stageBox && digit1Box, 'stage and pad have bounding boxes');
             assert.ok(
-                digit1Box.x - (lastCell.x + lastCell.width) <= 110,
+                digit1Box.x > lastCell.x + lastCell.width,
                 'desktop pad sits beside the board at ' + width + 'x' + height,
             );
             assert.ok(
