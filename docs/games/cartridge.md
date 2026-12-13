@@ -123,9 +123,27 @@ Completed results now contain a typed `outcome` discriminated by relationship. C
 
 On play pages the shell renders one unified fixed app bar at every size (back/home, brand, game title as the page `h1`, game-menu overflow when registered, info/account/leaderboard sheets, language select and party link at larger widths); the old desktop header and the Play page title/description block are not rendered for `appFrame` games, and below `md` (phones) the root is `fixed inset-0` with `overflow: hidden` and `overscroll-behavior: none` and no page scroll, while `md` and up (tablets and desktop) the root is static with `overflow: visible` and normal overscroll so the document scrolls normally — including mouse-wheel scrolling over the game container itself (an `overflow: hidden` shell ancestor swallows wheel events even when the page is taller than the viewport). A cartridge may additionally register meta actions — settings, pause/resume, restart/new game — through `useGameMenuItems` from `resources/js/features/games/gameMenu` (an allowed public cartridge import alongside `contracts`, `loadWasm`, and `held-input`). Items are data only (`id`, `label`, optional `icon` from the shared icon union, `disabled`, `onSelect`); the shell renders one overflow button (`appbar-game-menu`, only when items are registered) that opens a bottom sheet listing them, and dispatches the selected item's callback without unmounting the game. Registration is cleaned up on unmount, so navigating between games cannot leak stale items. Gameplay-critical actions stay in the game's own controls; the menu is for meta actions only. The portal app bar, installed offline library and portable trial at every size render the same shared UI SDK Dialog menu; the modal closes before dispatch and disabled actions are rejected by the registered handler. Sudoku Prism is the first consumer (Settings, Pause/Resume, New puzzle); games that register nothing see no button.
 
+### Delivery tiers
+
+Choose the smallest tier that supports the intended experience. Both limits are incremental over the shared catalog shell and measured in gzip MiB per mode. The total includes startup, shared dependencies needed by the mode, and the full graph of optional downloads, counted once per file.
+
+| Tier | Typical use | Startup | Total |
+|---|---|---:|---:|
+| lightweight | Small puzzles | 5 | 25 |
+| casual | Asset-rich 2D | 10 | 75 |
+| standard | 3D | 20 | 250 |
+| premium | Detailed 3D | 40 | 500 |
+| immersive | Large streamed worlds | 50 | 1024 |
+
+The build defaults to lightweight for DOM and standard for WebGL2. Override individual modes with an optional `games/<slug>/delivery.json` beside the game manifest. A game with solo and local split screen can use `{"solo":{"tier":"premium"},"local-split":{"tier":"standard"}}`. This is build policy and stays out of the runtime manifest. Include it in the versioned cartridge source. Above 1 GiB, use immersive with integer `totalMiB` and a `review` URL for a repository issue. The automatic gate validates the issue URL format. Reviewers must verify approval, actual transfer, device storage and fallback evidence before merging. Startup stays capped at 50 MiB.
+
+Use nested dynamic imports for later environments, levels and optional detail. Keep a playable base when a request fails. Measure the actual request order. The build cannot detect an immediate call to a dynamic import. See [Skyline Sprint](skyline-sprint.md) and [browser gates](../engineering/verification.md). Portable single-file trials retain their own 2 MiB HTML ceiling.
+
 ### Offline installation
 
-Production builds generate a separate public /offline/index.html library. It discovers only declared browser modes and reuses BrowserGame, the selected device rules and capability checks. Its service worker scopes to /offline/, verifies all release asset digests before activation, excludes server-only modules and never caches room/API responses. Only public assets are stored; local results remain practice-only. The library has a 32 MiB total cache budget, bundled third-party notices, and a cold reload browser test with networking disabled. First preparation requires connectivity and a secure context (HTTPS or localhost). Storage eviction may require downloading again. Physical installation, Safari and Android device qualification remain release gates. Deploy all offline assets together, keeping old content-addressed files available during rollout if needed by existing clients; no old manifest reader or gameplay compatibility path is provided.
+Open `/offline/index.html` over HTTPS or localhost. The scoped worker prepares the library shell and notices. Choose Download on a game to store its browser modes and optional assets. Each card shows the additional uncompressed bytes needed. Common files remain cached until the last game using them is removed. The browser controls available storage. On failure, free space or reconnect and retry. Results stay practice-only. Room and API responses never enter the cache.
+
+The build derives ownership from Vite imports. The worker verifies SHA-256 before storing each file, rolls back failed downloads and serves only exact public URLs. Files persist between sessions within the same release. Browser eviction or a new worker revision can require another download. Deploy all offline files together. Chromium checks installation, offline cold reload, available game journeys and removal. Physical installation, Safari and Android qualification remain release gates.
 
 ### Continuous party simulation pilot
 

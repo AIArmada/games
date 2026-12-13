@@ -31,7 +31,7 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 - [ ] Scoped `games:verify` (fresh local build and app running), including TypeScript rule tests or applicable native and compiled/emitted/served WASM checks. For TypeScript verify play with WebAssembly unavailable. Confirm Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass.
 - [ ] Full CI green at submitted SHA, including all discovered games. Link run and browser evidence.
-- [ ] Incremental initial gzip <=5 MiB and additional deferred gzip <=15 MiB per mode. Check optional download failure and actual request timing. Record actual bytes, startup/frame metrics where measured, device/browser/resolution, and cleanup evidence. Offline claim requires actual offline journey and license notices.
+- [ ] Record [delivery tiers](cartridge.md#delivery-tiers), incremental initial and inclusive total gzip per mode. Verify the linked approval for immersive exceptions. Export a playable action locator per browser journey. Check optional download failure and actual request timing. Record actual bytes, startup/frame metrics where measured, device/browser/resolution, and cleanup evidence. Offline claim requires actual offline journey and license notices.
 - [ ] Independent code/game review complete or explicitly pending. Human playtest and real device/accessibility review are recorded separately; do not infer them from Chromium emulation.
 
 ## PR evidence fields
