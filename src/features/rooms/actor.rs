@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -72,27 +72,21 @@ enum RelayIn {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AckItem {
+    admission: String,
+    sequence: u32,
+    accepted: bool,
+    retry_after_ms: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase", deny_unknown_fields)]
 enum RelayOut {
-    Frame {
-        epoch: String,
-        room: Room,
-    },
-    Ack {
-        epoch: String,
-        admission: String,
-        sequence: u32,
-        accepted: bool,
-        retry_after_ms: Option<u32>,
-    },
-    End {
-        epoch: String,
-        room: Room,
-    },
-    Close {
-        epoch: String,
-        reason: CloseReason,
-    },
+    Frame { epoch: String, room: Room },
+    Acks { epoch: String, items: Vec<AckItem> },
+    End { epoch: String, room: Room },
+    Close { epoch: String, reason: CloseReason },
 }
 
 /// Low-frequency control signals a socket task handles outside the latest-snapshot watch.
@@ -367,7 +361,7 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
         };
         let message_epoch = match &message {
             RelayOut::Frame { epoch, .. }
-            | RelayOut::Ack { epoch, .. }
+            | RelayOut::Acks { epoch, .. }
             | RelayOut::End { epoch, .. }
             | RelayOut::Close { epoch, .. } => epoch.clone(),
         };
@@ -388,19 +382,15 @@ async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) ->
                 last_revision = room.revision();
                 hub.latest.send_replace(Some(Arc::new(room)));
             }
-            RelayOut::Ack {
-                admission,
-                sequence,
-                accepted,
-                retry_after_ms,
-                ..
-            } => {
-                let _ = hub.signals.send(Signal::Ack {
-                    admission,
-                    sequence,
-                    accepted,
-                    retry_after_ms,
-                });
+            RelayOut::Acks { items, .. } => {
+                for item in items {
+                    let _ = hub.signals.send(Signal::Ack {
+                        admission: item.admission,
+                        sequence: item.sequence,
+                        accepted: item.accepted,
+                        retry_after_ms: item.retry_after_ms,
+                    });
+                }
             }
             RelayOut::End { room, .. } => {
                 if room.instance() != generation || room.revision() < last_revision {
@@ -429,7 +419,7 @@ struct Owner {
     room: Room,
     expected_rev: u64,
     rate: HashMap<String, (i64, u32)>,
-    pending_acks: Vec<String>,
+    pending_acks: Vec<AckItem>,
 }
 
 impl Owner {
@@ -463,16 +453,12 @@ impl Owner {
     /// Queue one acknowledgement for the next batched publication. Flushed after each input
     /// drain under the same lease/revision fence as a single publish.
     fn record_ack(&mut self, admission: &str, sequence: u32, accepted: bool, retry_after_ms: Option<u32>) {
-        let message = RelayOut::Ack {
-            epoch: self.token.clone(),
+        self.pending_acks.push(AckItem {
             admission: admission.to_owned(),
             sequence,
             accepted,
             retry_after_ms,
-        };
-        if let Ok(payload) = serde_json::to_string(&message) {
-            self.pending_acks.push(payload);
-        }
+        });
     }
 
     /// Publish queued acknowledgements under the lease/revision fence. Any fence failure drops
@@ -482,8 +468,15 @@ impl Owner {
         if self.pending_acks.is_empty() {
             return storage::Publish::Sent;
         }
-        let payloads = std::mem::take(&mut self.pending_acks);
-        match storage::publish_acks_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payloads).await {
+        let items = std::mem::take(&mut self.pending_acks);
+        let message = RelayOut::Acks {
+            epoch: self.token.clone(),
+            items,
+        };
+        let Ok(payload) = serde_json::to_string(&message) else {
+            return storage::Publish::Lost;
+        };
+        match storage::publish_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payload, None).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 laravel::report(error);
@@ -737,103 +730,22 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
     renew.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     renew.tick().await;
 
-    // Bounded FIFO for channel commands. A control is never dropped or crossed by later inputs:
-    // batch processing stops at the control, flushes and checkpoints, and only then resumes.
+    // One deferred control at most. Batch collection stops at the first control; the control
+    // runs after its preceding inputs are acknowledged, and no later input crosses it. The
+    // select is biased so due renewal, checkpoint and tick work always runs ahead of both a
+    // deferred control and newly arriving inputs.
     const BATCH_CAP: usize = 64;
-    let mut queue: VecDeque<Command> = VecDeque::new();
-    let mut disconnected = false;
-    let mut batches_since_select = 0u32;
+    let mut deferred_control = false;
 
     loop {
-        if !queue.is_empty() {
-            // Fill up to the batch bound, coalescing briefly so one fenced ack publication
-            // covers a burst. Renewal and tick arms resume right after this bounded batch.
-            if matches!(queue.front(), Some(Command::Input { .. })) {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            while queue.len() < BATCH_CAP {
-                match commands.try_recv() {
-                    Ok(command) => queue.push_back(command),
-                    Err(mpsc::error::TryRecvError::Empty) => break,
-                    Err(mpsc::error::TryRecvError::Disconnected) => {
-                        disconnected = true;
-                        break;
-                    }
-                }
-            }
-            let mut batch: Vec<(String, u32, u32)> = Vec::new();
-            let mut stop_after_control = false;
-            while let Some(command) = queue.front() {
-                match command {
-                    Command::Input { .. } => {
-                        let Some(Command::Input {
-                            admission,
-                            sequence,
-                            value,
-                        }) = queue.pop_front()
-                        else {
-                            unreachable!("front checked as input");
-                        };
-                        batch.push((admission, sequence, value));
-                    }
-                    Command::Control => {
-                        stop_after_control = true;
-                        break;
-                    }
-                }
-            }
-            if !batch.is_empty() {
-                let flow = owner.apply_batch(&batch).await?;
-                if owner.stop(flow).await {
-                    return Ok(());
-                }
-                batches_since_select += 1;
-                if batches_since_select >= 8 {
-                    tokio::time::sleep(Duration::ZERO).await;
-                }
-            }
-            if stop_after_control {
-                queue.pop_front();
-                match owner.checkpoint(false).await? {
-                    Checkpoint::Committed => {
-                        let flow = owner.refresh_and_publish().await?;
-                        if owner.stop(flow).await {
-                            return Ok(());
-                        }
-                    }
-                    Checkpoint::Closed(reason) => {
-                        owner.publish_close(reason).await;
-                        return Ok(());
-                    }
-                    Checkpoint::LostLease => {
-                        owner.publish_close(CloseReason::LeaseLost).await;
-                        return Ok(());
-                    }
-                }
-                // Inputs queued behind the control are processed after this checkpoint,
-                // preserving exact arrival order. Fall through to the select so tick,
-                // checkpoint and renewal arms are never starved by a busy input queue.
-            }
-            if disconnected && queue.is_empty() {
-                // Inbox gone: tick/checkpoint/renew arms below keep the round authoritative.
-                disconnected = false;
-            }
-        }
-        batches_since_select = 0;
         tokio::select! {
-            _ = tick.tick() => {
-                let at = now_ms();
-                if at >= owner.ends_at {
-                    return finish(owner).await;
-                }
-                owner.room.tick(&owner.round, at);
-                let flow = owner.refresh_and_publish().await?;
-                if owner.stop(flow).await {
+            biased;
+            _ = renew.tick() => {
+                let lease = storage::lease_key(&owner.code, &owner.round)?;
+                if !storage::renew_lease(&lease, &owner.token, LEASE_TTL_MS).await? {
+                    owner.publish_close(CloseReason::LeaseLost).await;
                     return Ok(());
                 }
-            }
-            Some(command) = commands.recv(), if queue.is_empty() => {
-                queue.push_back(command);
             }
             _ = checkpoints.tick() => {
                 match owner.checkpoint(false).await? {
@@ -853,11 +765,78 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
                     }
                 }
             }
-            _ = renew.tick() => {
-                let lease = storage::lease_key(&owner.code, &owner.round)?;
-                if !storage::renew_lease(&lease, &owner.token, LEASE_TTL_MS).await? {
-                    owner.publish_close(CloseReason::LeaseLost).await;
+            _ = tick.tick() => {
+                let at = now_ms();
+                if at >= owner.ends_at {
+                    return finish(owner).await;
+                }
+                owner.room.tick(&owner.round, at);
+                let flow = owner.refresh_and_publish().await?;
+                if owner.stop(flow).await {
                     return Ok(());
+                }
+            }
+            _ = std::future::ready(()), if deferred_control => {
+                deferred_control = false;
+                match owner.checkpoint(false).await? {
+                    Checkpoint::Committed => {
+                        let flow = owner.refresh_and_publish().await?;
+                        if owner.stop(flow).await {
+                            return Ok(());
+                        }
+                    }
+                    Checkpoint::Closed(reason) => {
+                        owner.publish_close(reason).await;
+                        return Ok(());
+                    }
+                    Checkpoint::LostLease => {
+                        owner.publish_close(CloseReason::LeaseLost).await;
+                        return Ok(());
+                    }
+                }
+            }
+            Some(command) = commands.recv(), if !deferred_control => {
+                match command {
+                    Command::Control => {
+                        match owner.checkpoint(false).await? {
+                            Checkpoint::Committed => {
+                                let flow = owner.refresh_and_publish().await?;
+                                if owner.stop(flow).await {
+                                    return Ok(());
+                                }
+                            }
+                            Checkpoint::Closed(reason) => {
+                                owner.publish_close(reason).await;
+                                return Ok(());
+                            }
+                            Checkpoint::LostLease => {
+                                owner.publish_close(CloseReason::LeaseLost).await;
+                                return Ok(());
+                            }
+                        }
+                    }
+                    Command::Input { admission, sequence, value } => {
+                        let mut batch = vec![(admission, sequence, value)];
+                        // Brief coalesce so one fenced ack publication covers the burst, then
+                        // collect consecutive inputs up to the bound, stopping at a control.
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        while batch.len() < BATCH_CAP {
+                            match commands.try_recv() {
+                                Ok(Command::Input { admission, sequence, value }) => {
+                                    batch.push((admission, sequence, value));
+                                }
+                                Ok(Command::Control) => {
+                                    deferred_control = true;
+                                    break;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        let flow = owner.apply_batch(&batch).await?;
+                        if owner.stop(flow).await {
+                            return Ok(());
+                        }
+                    }
                 }
             }
         }
@@ -933,15 +912,18 @@ async fn inbox(hub: Arc<Hub>, code: String, round: String, generation: String, t
             admission, sequence, ..
         })) = sender.try_send(command)
         {
-            let message = serde_json::json!({
-                "t": "ack",
-                "epoch": token,
-                "admission": admission,
-                "sequence": sequence,
-                "accepted": false,
-                "retry_after_ms": 100,
-            })
-            .to_string();
+            let message = RelayOut::Acks {
+                epoch: token.clone(),
+                items: vec![AckItem {
+                    admission: admission.clone(),
+                    sequence,
+                    accepted: false,
+                    retry_after_ms: Some(100),
+                }],
+            };
+            let Ok(message) = serde_json::to_string(&message) else {
+                continue;
+            };
             let expected = hub.expected_rev.load(Ordering::SeqCst);
             let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
         }

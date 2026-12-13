@@ -312,13 +312,6 @@ if ARGV[3] ~= '' then
 end
 return 1
 "#;
-const FENCED_PUBLISH_MANY: &str = r#"
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-local rev = redis.call('HGET', KEYS[3], 'rev')
-if not rev or tonumber(rev) ~= tonumber(ARGV[2]) then return -1 end
-for i = 3, #ARGV do redis.call('PUBLISH', KEYS[2], ARGV[i]) end
-return 1
-"#;
 
 /// Whether an identifier is safe to embed in a Redis key or Pub/Sub channel.
 pub(super) fn valid_round(id: &str) -> bool {
@@ -573,36 +566,6 @@ pub(super) async fn publish_fenced(
         .arg(expected_rev)
         .arg(MAX_ROOM_AGE)
         .await?;
-    Ok(match published {
-        1 => Publish::Sent,
-        -1 => Publish::Refresh,
-        _ => Publish::Lost,
-    })
-}
-
-/// Publish a burst of acknowledgements under one lease/revision fence check. Ordering and the
-/// canonical-revision fence are identical to publishing each acknowledgement separately.
-pub(super) async fn publish_acks_fenced(
-    code: &str,
-    round: &str,
-    token: &str,
-    expected_rev: u64,
-    payloads: &[String],
-) -> laravel::Result<Publish> {
-    if payloads.is_empty() {
-        return Ok(Publish::Sent);
-    }
-    let mut cmd = redis::default_connection()?.eval(FENCED_PUBLISH_MANY);
-    cmd = cmd
-        .key(lease_key(code, round)?)
-        .key(output_channel(code, round)?)
-        .key(key(code)?)
-        .arg(token)
-        .arg(expected_rev);
-    for payload in payloads {
-        cmd = cmd.arg(payload);
-    }
-    let published: i64 = cmd.await?;
     Ok(match published {
         1 => Publish::Sent,
         -1 => Publish::Refresh,
