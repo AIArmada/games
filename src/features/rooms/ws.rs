@@ -182,17 +182,29 @@ enum ClientMessage {
     },
 }
 
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn json(message: serde_json::Value) -> Message {
     Message::Text(message.to_string().into())
 }
 
+/// Send one frame with a hard deadline. A socket that cannot accept a frame within the timeout is
+/// replaced through the normal close path rather than stalling revocation and actor delivery.
+async fn send(socket: &mut WebSocket, message: Message) -> bool {
+    tokio::time::timeout(SEND_TIMEOUT, socket.send(message))
+        .await
+        .is_ok_and(|result| result.is_ok())
+}
+
 async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
-    let _ = socket
-        .send(Message::Close(Some(CloseFrame {
+    let _ = tokio::time::timeout(
+        SEND_TIMEOUT,
+        socket.send(Message::Close(Some(CloseFrame {
             code,
             reason: reason.into(),
-        })))
-        .await;
+        }))),
+    )
+    .await;
 }
 
 fn own(state: &Snapshot) -> Option<(&str, u32)> {
@@ -239,19 +251,6 @@ pub(super) async fn open(
             return Err(error);
         }
     };
-    let mut welcome = state;
-    let latest_room = subscription.latest.borrow().as_ref().map(std::sync::Arc::clone);
-    if let Some(room) = latest_room
-        && room.revision() > welcome.revision
-        && let Some(current) = credential.role(&room, at)
-    {
-        welcome = room.snapshot(current, at);
-        if !current_round(&welcome, &id) {
-            reservation.release().await;
-            return Err(laravel::abort(404));
-        }
-    }
-
     let context = Context::current();
     let failed = reservation.clone();
     let failed_context = context.clone();
@@ -323,7 +322,34 @@ async fn run(session: Session) {
     watchdog.tick().await;
 
     // Recheck the newest authoritative room after the upgrade. A revocation or round end that
-    // raced the handshake must close before any welcome snapshot is sent.
+    // raced the handshake must close before any welcome snapshot is sent. The canonical read
+    // also catches a room deleted or replaced after the handshake, which the watch cache may lag.
+    let key = match storage::key(&code) {
+        Ok(key) => key,
+        Err(_) => {
+            close(&mut socket, 4403, "round superseded").await;
+            reservation.release().await;
+            return;
+        }
+    };
+    match storage::read(&key).await {
+        Ok(Some(canonical)) if canonical.instance() == current.instance() => {
+            if canonical.revision() >= current.revision() {
+                current = std::sync::Arc::new(canonical);
+            }
+        }
+        Ok(_) => {
+            close(&mut socket, 4403, "round superseded").await;
+            reservation.release().await;
+            return;
+        }
+        Err(error) => {
+            laravel::report(error);
+            close(&mut socket, 1011, "transport unavailable").await;
+            reservation.release().await;
+            return;
+        }
+    }
     let at = now_ms();
     let Some(role) = credential.role(&current, at) else {
         close(&mut socket, 4403, "admission revoked").await;
@@ -349,10 +375,11 @@ async fn run(session: Session) {
         reservation.release().await;
         return;
     }
-    if socket
-        .send(json(serde_json::json!({ "t": "welcome", "snapshot": welcome })))
-        .await
-        .is_err()
+    if !send(
+        &mut socket,
+        json(serde_json::json!({ "t": "welcome", "snapshot": welcome })),
+    )
+    .await
     {
         reservation.release().await;
         return;
@@ -413,7 +440,18 @@ async fn run(session: Session) {
                 let text = match message {
                     Message::Text(text) => text,
                     Message::Close(_) => break,
-                    Message::Ping(_) | Message::Pong(_) => continue,
+                    Message::Ping(_) | Message::Pong(_) => {
+                        if window.elapsed() >= Duration::from_secs(1) {
+                            window = Instant::now();
+                            messages = 0;
+                        }
+                        messages += 1;
+                        if messages > MAX_MESSAGES_PER_SECOND {
+                            close(&mut socket, 1008, "message rate exceeded").await;
+                            break;
+                        }
+                        continue;
+                    }
                     Message::Binary(_) => {
                         close(&mut socket, 1003, "text messages only").await;
                         break;
@@ -443,7 +481,7 @@ async fn run(session: Session) {
                             "at": client,
                             "server_now_ms": now_ms(),
                         });
-                        if socket.send(json(pong)).await.is_err() {
+                        if !send(&mut socket, json(pong)).await {
                             break;
                         }
                     }
@@ -576,7 +614,7 @@ async fn ack(socket: &mut WebSocket, sequence: u32, accepted: bool, retry_after_
     if let Some(delay) = retry_after_ms {
         message["retry_after_ms"] = serde_json::json!(delay);
     }
-    let _ = socket.send(json(message)).await;
+    let _ = send(socket, json(message)).await;
 }
 
 #[cfg(test)]
