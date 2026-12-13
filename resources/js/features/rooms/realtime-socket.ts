@@ -163,9 +163,19 @@ function validSnapshot(value: unknown, credentials: Credentials, round: string, 
     ) {
         return false;
     }
+<<<<<<< HEAD
     if (value.round === null) {
         if (!terminal) return false;
         return record(value.completed_round) && value.completed_round.id === round;
+=======
+    if (terminal) {
+        if (!record(value.completed_round) || value.completed_round.id !== round) return false;
+        if (value.round === null) return true;
+        if (!validRound(value.round, round) || !record(value.round)) return false;
+        const endsAt = value.round.ends_at;
+        const serverNowMs = value.server_now_ms;
+        return safeInteger(endsAt) && safeInteger(serverNowMs) && serverNowMs >= endsAt;
+>>>>>>> 34dd91c (fix(party): accept genuine terminal projections with a live round view)
     }
     return validRound(value.round, round);
 }

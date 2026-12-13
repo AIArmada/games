@@ -349,7 +349,7 @@ async fn run(session: Session) {
         }
     };
     let at = now_ms();
-    let mut finished = storage::finalized(&code, &id).await.unwrap_or(false);
+    let finished: bool;
     match storage::read(&key).await {
         Ok(Some(canonical)) if canonical.instance() == current.instance() => {
             // Admission and round identity are canonical. A higher simulation revision in the
@@ -360,7 +360,27 @@ async fn run(session: Session) {
                 return;
             };
             let _ = canonical_role;
-            if finished || canonical.revision() >= current.revision() {
+            finished = storage::finalized(&code, &id).await.unwrap_or(false);
+            if finished {
+                // The marker may have landed after the canonical read above; reload the
+                // committed room so the terminal projection uses canonical state, not watch.
+                match storage::read(&key).await {
+                    Ok(Some(committed)) if committed.instance() == current.instance() => {
+                        current = std::sync::Arc::new(committed);
+                    }
+                    Ok(_) => {
+                        close(&mut socket, 4403, "round superseded").await;
+                        reservation.release().await;
+                        return;
+                    }
+                    Err(error) => {
+                        laravel::report(error);
+                        close(&mut socket, 1011, "transport unavailable").await;
+                        reservation.release().await;
+                        return;
+                    }
+                }
+            } else if canonical.revision() >= current.revision() {
                 current = std::sync::Arc::new(canonical);
             }
         }
