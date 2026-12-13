@@ -61,6 +61,12 @@ impl Credential {
         })
     }
 
+    /// Build a credential for tests from a known channel and token.
+    #[cfg(test)]
+    pub(super) fn for_test(channel: String, token: String) -> Self {
+        Self { channel, token }
+    }
+
     pub fn role(&self, room: &Room, now: i64) -> Option<Role> {
         room.role(&self.token, now)
             .filter(|role| room.channel(*role) == self.channel)
