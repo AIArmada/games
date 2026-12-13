@@ -817,9 +817,9 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
                     }
                     Command::Input { admission, sequence, value } => {
                         let mut batch = vec![(admission, sequence, value)];
-                        // Brief coalesce so one fenced ack publication covers the burst, then
-                        // collect consecutive inputs up to the bound, stopping at a control.
-                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        // Collect consecutive inputs already queued (bounded), stopping at a
+                        // control. No artificial coalesce delay: one fenced publication per
+                        // drain already removes the per-input round trips.
                         while batch.len() < BATCH_CAP {
                             match commands.try_recv() {
                                 Ok(Command::Input { admission, sequence, value }) => {
