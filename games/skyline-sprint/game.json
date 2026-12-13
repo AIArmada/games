@@ -1,6 +1,6 @@
 {
     "id": "skyline-sprint",
-    "version": "0.3.2",
+    "version": "0.3.3",
     "modes": {
         "solo": {
             "minPlayers": 1,

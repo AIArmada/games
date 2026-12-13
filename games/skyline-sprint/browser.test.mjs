@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByRole('button', { name: 'Start race', exact: true });
+
 export default async function verify({ page, browser, base, output, errors }) {
     await page.getByRole('button', { name: 'Start race' }).waitFor();
+    const detailRequests = () =>
+        page.evaluate(() =>
+            performance
+                .getEntriesByType('resource')
+                .map((entry) => new URL(entry.name).pathname)
+                .filter((path) => /\/(harbour|facade)-.*\.js$/.test(path)),
+        );
+    assert.deepEqual(await detailRequests(), []);
     await page.screenshot({ path: output + '/skyline-sprint-ready.png', fullPage: true });
     await page.getByRole('button', { name: 'Start race' }).click();
     const canvas = page.getByTestId('race-canvas');
@@ -9,6 +19,12 @@ export default async function verify({ page, browser, base, output, errors }) {
         () => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.distance) > 50,
     );
     await page.getByTestId('race-gates').filter({ hasText: '1/6' }).waitFor();
+    await page.locator('canvas[data-district="ready"]').waitFor();
+    assert.ok((await detailRequests()).some((path) => path.includes('/harbour-')));
+    assert.ok(!(await detailRequests()).some((path) => path.includes('/facade-')));
+    await page.getByLabel('Graphics').selectOption('high');
+    await page.locator('canvas[data-facade="ready"]').waitFor();
+    assert.ok((await detailRequests()).some((path) => path.includes('/facade-')));
     await page.keyboard.down('Space');
     try {
         await page.waitForFunction(
@@ -20,6 +36,8 @@ export default async function verify({ page, browser, base, output, errors }) {
     }
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await page.getByText('Race paused', { exact: true }).waitFor();
+    await page.getByLabel('Graphics').selectOption('low');
+    await page.locator('canvas[data-facade]').waitFor({ state: 'detached' });
     const before = await canvas.getAttribute('data-distance');
     await page.waitForTimeout(750);
     assert.equal(await canvas.getAttribute('data-distance'), before);
@@ -62,6 +80,15 @@ export default async function verify({ page, browser, base, output, errors }) {
         await device.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await mobile.screenshot({ path: output + '/skyline-sprint-mobile.png', fullPage: true });
+        await mobile.route('**/harbour-*.js', (route) => route.abort());
+        const failed = mobile.waitForEvent('requestfailed', (request) => request.url().includes('/harbour-'));
+        await mobile.getByLabel('Graphics').selectOption('standard');
+        await failed;
+        const distance = Number(await mobile.getByTestId('race-canvas').getAttribute('data-distance'));
+        await mobile.waitForFunction(
+            (before) => Number(document.querySelector('[data-testid="race-canvas"]')?.dataset.distance) > before + 10,
+            distance,
+        );
         await mobile.getByRole('link', { name: /All games/ }).click();
         await mobile.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     } finally {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import win from './offline.test.mjs';
 
+export const playable = (page) => page.getByRole('button', { name: '+3', exact: true });
+
 export default async function verify({ browser, base, page }) {
     const context = await browser.newContext({ locale: 'en-US', hasTouch: true });
     try {

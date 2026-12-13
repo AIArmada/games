@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByRole('button', { name: 'Start duel', exact: true });
+
 export default async function verify({ page, context, output }) {
     const start = page.getByRole('button', { name: 'Start duel', exact: true });
     await start.waitFor();

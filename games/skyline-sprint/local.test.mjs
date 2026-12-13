@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByRole('button', { name: 'Start split-screen race', exact: true });
+
 export default async function verify({ page, context, output, mode }) {
     assert.equal(mode, 'local-split');
     const start = page.getByRole('button', { name: 'Start split-screen race', exact: true });
