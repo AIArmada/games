@@ -119,10 +119,11 @@ try {
             assert.equal(baseline.names.length, 1);
             requests.length = 0;
             const manage = scenarioPage.getByTestId('offline-manage-' + id);
+            const card = scenarioPage.locator('article', { has: manage });
             await manage.waitFor();
             assert.equal(await manage.isDisabled(), true, 'Unsupported offline pack must not be downloadable: ' + id);
-            await scenarioPage.getByText(reason, { exact: true }).waitFor();
-            await scenarioPage.getByText(fullPack, { exact: true }).waitFor();
+            await card.getByText(reason, { exact: true }).waitFor();
+            await card.getByText(fullPack, { exact: true }).waitFor();
             await manage.click({ force: true });
             await scenarioPage.waitForLoadState('networkidle');
             assert.deepEqual(await offlineCacheInventory(scenarioPage), baseline);
@@ -178,6 +179,7 @@ try {
             await scenarioPage.getByTestId('offline-status').filter({ hasText: ready }).waitFor({ timeout: 120_000 });
             const baseline = await offlineCacheInventory(scenarioPage);
             const manage = scenarioPage.getByTestId('offline-manage-' + id);
+            const card = scenarioPage.locator('article', { has: manage });
             await manage.click();
             const play = scenarioPage.getByTestId('offline-game-' + id);
             await play.waitFor();
@@ -188,7 +190,7 @@ try {
             await play.waitFor();
             assert.equal(await play.isDisabled(), playDisabled);
             assert.equal(await manage.isDisabled(), false, 'Installed pack must stay removable: ' + id);
-            await scenarioPage.getByText(reason, { exact: true }).waitFor();
+            await card.getByText(reason, { exact: true }).waitFor();
             if (!playDisabled) {
                 await play.click();
                 await scenarioPage.getByRole('button', { name: '+2', exact: true }).click();
