@@ -14,6 +14,240 @@ import { releaseOrigin } from './release-preflight.mjs';
 import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
 
+async function installPresentationWakeProbe(page) {
+    await page.evaluate(() => {
+        let visibility = 'visible';
+        const probe = {
+            requests: 0,
+            releases: 0,
+            delay: false,
+            delayRelease: false,
+            deny: false,
+            resolve: null,
+            resolveRelease: null,
+            setVisibility(value) {
+                visibility = value;
+                document.dispatchEvent(new Event('visibilitychange'));
+            },
+        };
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => visibility !== 'visible' });
+        Object.defineProperty(navigator, 'wakeLock', {
+            configurable: true,
+            value: {
+                async request(type) {
+                    if (type !== 'screen') throw new Error('Unexpected wake lock type');
+                    probe.requests++;
+                    if (probe.deny) throw new DOMException('Denied', 'NotAllowedError');
+                    const sentinel = {
+                        released: false,
+                        async release() {
+                            if (this.released) return;
+                            this.released = true;
+                            probe.releases++;
+                            if (probe.delayRelease)
+                                return new Promise((resolveRelease) => {
+                                    probe.resolveRelease = resolveRelease;
+                                });
+                        },
+                    };
+                    if (probe.delay)
+                        return new Promise((resolve) => {
+                            probe.resolve = () => resolve(sentinel);
+                        });
+                    return sentinel;
+                },
+            },
+        });
+        window.presentationWakeProbe = probe;
+    });
+}
+
+async function installPresentationFullscreenProbe(page, presentation) {
+    await presentation.evaluate((screen) => {
+        let fullscreen = null;
+        const screens = new Set();
+        const descriptors = new Map();
+        function save(target, key) {
+            if (!descriptors.has(target)) descriptors.set(target, new Map());
+            descriptors.get(target).set(key, Object.getOwnPropertyDescriptor(target, key));
+        }
+        function restoreOwn(target, key) {
+            const descriptor = descriptors.get(target)?.get(key);
+            if (descriptor) Object.defineProperty(target, key, descriptor);
+            else Reflect.deleteProperty(target, key);
+        }
+        const probe = {
+            requests: 0,
+            exits: 0,
+            deny: false,
+            delayExit: false,
+            resolve: null,
+            resolveExit: null,
+            screens,
+            enterUnrelated() {
+                fullscreen = document.createElement('div');
+                document.dispatchEvent(new Event('fullscreenchange'));
+            },
+            exitUnrelated() {
+                fullscreen = null;
+                document.dispatchEvent(new Event('fullscreenchange'));
+            },
+            instrument(el) {
+                if (screens.has(el)) return;
+                screens.add(el);
+                save(el, 'requestFullscreen');
+                Object.defineProperty(el, 'requestFullscreen', {
+                    configurable: true,
+                    value() {
+                        probe.requests++;
+                        if (probe.deny) return Promise.reject(new DOMException('Denied', 'NotAllowedError'));
+                        return new Promise((resolve) => {
+                            probe.resolve = () => {
+                                fullscreen = el;
+                                document.dispatchEvent(new Event('fullscreenchange'));
+                                resolve();
+                            };
+                        });
+                    },
+                });
+            },
+            restore() {
+                for (const el of screens) restoreOwn(el, 'requestFullscreen');
+                restoreOwn(document, 'fullscreenEnabled');
+                restoreOwn(document, 'fullscreenElement');
+                restoreOwn(document, 'exitFullscreen');
+                Reflect.deleteProperty(window, 'presentationFullscreenProbe');
+            },
+        };
+        save(document, 'fullscreenEnabled');
+        save(document, 'fullscreenElement');
+        save(document, 'exitFullscreen');
+        Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
+        Object.defineProperty(document, 'exitFullscreen', {
+            configurable: true,
+            value() {
+                probe.exits++;
+                if (probe.delayExit)
+                    return new Promise((resolve) => {
+                        probe.resolveExit = () => {
+                            fullscreen = null;
+                            document.dispatchEvent(new Event('fullscreenchange'));
+                            resolve();
+                        };
+                    });
+                fullscreen = null;
+                document.dispatchEvent(new Event('fullscreenchange'));
+                return Promise.resolve();
+            },
+        });
+        probe.instrument(screen);
+        window.presentationFullscreenProbe = probe;
+    });
+}
+
+async function restorePresentationFullscreenProbe(page) {
+    await page.evaluate(() => {
+        window.presentationFullscreenProbe?.restore();
+    });
+}
+
+async function verifyPresentationFullscreenLifecycle(page, presentation) {
+    await installPresentationFullscreenProbe(page, presentation);
+    const enter = presentation.getByRole('button', { name: 'Present on big screen' });
+    const exit = presentation.getByRole('button', { name: 'Exit presentation' });
+    try {
+        await enter.click();
+        await exit.waitFor();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 1);
+        await page.keyboard.press('Escape');
+        await enter.waitFor();
+        await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+        await page.waitForFunction(
+            () => window.presentationFullscreenProbe.exits === 1 && document.fullscreenElement === null,
+        );
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        await enter.click();
+        await exit.waitFor();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 2);
+        await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await page.evaluate(() => document.exitFullscreen());
+        await enter.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        await enter.click();
+        await exit.waitFor();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 3);
+        await page.keyboard.press('Escape');
+        await enter.waitFor();
+        await enter.click();
+        await exit.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 3);
+        await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 3);
+        await page.evaluate(() => document.exitFullscreen());
+        await enter.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'false');
+        await enter.click();
+        await exit.waitFor();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 4);
+        await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        const exitsBeforeDelayedExit = await page.evaluate(() => window.presentationFullscreenProbe.exits);
+        await page.evaluate(() => {
+            window.presentationFullscreenProbe.delayExit = true;
+        });
+        await exit.click();
+        await enter.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeDelayedExit + 1);
+        assert.equal(await page.evaluate(() => document.fullscreenElement !== null), true);
+        await enter.click();
+        await exit.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 4);
+        await page.evaluate(() => window.presentationFullscreenProbe.resolveExit());
+        await page.waitForFunction(() => document.fullscreenElement === null);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 4);
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeDelayedExit + 1);
+        await exit.click();
+        await enter.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 4);
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeDelayedExit + 1);
+        await page.evaluate(() => {
+            window.presentationFullscreenProbe.delayExit = false;
+            window.presentationFullscreenProbe.deny = true;
+        });
+        await enter.click();
+        await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 5);
+        await exit.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        const exitsBeforeUnrelated = await page.evaluate(() => window.presentationFullscreenProbe.exits);
+        await page.evaluate(() => window.presentationFullscreenProbe.enterUnrelated());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeUnrelated);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await page.evaluate(() => window.presentationFullscreenProbe.exitUnrelated());
+        await exit.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeUnrelated);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await page.evaluate(() => window.presentationFullscreenProbe.enterUnrelated());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        await exit.click();
+        await enter.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeUnrelated);
+        assert.equal(await page.evaluate(() => document.fullscreenElement !== null), true);
+        await page.evaluate(() => window.presentationFullscreenProbe.exitUnrelated());
+    } finally {
+        await restorePresentationFullscreenProbe(page).catch(() => {});
+    }
+}
+
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
 const requested = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
@@ -236,8 +470,14 @@ try {
         await qr.waitFor();
         assert.ok((await qr.locator('path').getAttribute('d')).length > 100);
         await page.screenshot({ path: output + '/party-invite-qr.png', fullPage: true });
+        await installPresentationWakeProbe(page);
         await page.getByRole('button', { name: 'Present on big screen' }).click();
         const presentation = page.getByTestId('party-presentation');
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 1);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('hidden'));
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 1);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('visible'));
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 2);
         await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
         assert.equal(await presentation.getAttribute('data-presenting'), 'true');
         await presentation.getByRole('img', { name: 'Scan to request to join' }).waitFor();
@@ -252,20 +492,67 @@ try {
         await presentation.getByText('A guest is waiting. Exit presentation to review join requests.').waitFor();
         assert.equal(await presentation.getByText(sameBrowserPair, { exact: true }).count(), 0);
         await presentation.getByRole('button', { name: 'Exit presentation' }).click();
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 2);
         await page.getByText(sameBrowserPair, { exact: true }).waitFor();
         assert.equal(await presentation.getAttribute('data-presenting'), 'false');
         assert.equal(await presentation.getByTestId('party-code').textContent(), roomCode);
         await page.evaluate(() =>
             Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false }),
         );
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = true;
+        });
         await presentation.getByRole('button', { name: 'Present on big screen' }).click();
         await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 3);
         assert.equal(await presentation.getAttribute('data-presenting'), 'true');
         assert.equal(await page.getByRole('link', { name: 'Private party', exact: true }).count(), 0);
         await page.keyboard.press('Escape');
         await presentation.getByRole('button', { name: 'Present on big screen' }).waitFor();
         assert.equal(await presentation.getAttribute('data-presenting'), 'false');
-        await page.evaluate(() => Reflect.deleteProperty(document, 'fullscreenEnabled'));
+        await page.evaluate(() => window.presentationWakeProbe.resolve());
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 3);
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = false;
+            window.presentationWakeProbe.deny = true;
+        });
+        await presentation.getByRole('button', { name: 'Present on big screen' }).click();
+        await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 4);
+        await presentation.getByRole('button', { name: 'Exit presentation' }).click();
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = true;
+            window.presentationWakeProbe.delayRelease = true;
+            window.presentationWakeProbe.deny = false;
+        });
+        await presentation.getByRole('button', { name: 'Present on big screen' }).click();
+        await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 5);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('hidden'));
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 5);
+        await page.evaluate(() => window.presentationWakeProbe.resolve());
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 4);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('visible'));
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 5);
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = false;
+            window.presentationWakeProbe.delayRelease = false;
+        });
+        await page.evaluate(() => window.presentationWakeProbe.resolveRelease());
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 6);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('visible'));
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 6);
+        await presentation.getByRole('button', { name: 'Exit presentation' }).click();
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 5);
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 6);
+        await page.evaluate(() => {
+            Reflect.deleteProperty(document, 'fullscreenEnabled');
+            Reflect.deleteProperty(document, 'visibilityState');
+            Reflect.deleteProperty(document, 'hidden');
+            Reflect.deleteProperty(navigator, 'wakeLock');
+            Reflect.deleteProperty(window, 'presentationWakeProbe');
+        });
+        await verifyPresentationFullscreenLifecycle(page, presentation);
         await sameBrowserGuest.reload();
         await sameBrowserGuest.getByRole('heading', { name: 'Waiting for host approval' }).waitFor();
         await sameBrowserGuest.getByRole('button', { name: 'Leave room' }).click();
@@ -369,7 +656,9 @@ try {
         await display.reload();
         await display.getByRole('heading', { name: 'Shared display' }).waitFor();
         await display.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+        await installPresentationWakeProbe(display);
         await display.getByRole('button', { name: 'Present on big screen' }).click();
+        await display.waitForFunction(() => window.presentationWakeProbe.requests === 1);
         await display.getByRole('button', { name: 'Exit presentation' }).waitFor();
         assert.equal(await display.getByTestId('party-presentation').getAttribute('data-presenting'), 'true');
 
@@ -676,15 +965,90 @@ try {
         }
         await display.screenshot({ path: output + '/party-independent-display.png' });
         await display.getByRole('button', { name: 'Exit presentation' }).click();
+        await display.waitForFunction(() => window.presentationWakeProbe.releases === 1);
+        await display.evaluate(() => {
+            Reflect.deleteProperty(document, 'visibilityState');
+            Reflect.deleteProperty(document, 'hidden');
+            Reflect.deleteProperty(navigator, 'wakeLock');
+            Reflect.deleteProperty(window, 'presentationWakeProbe');
+        });
         await display.getByRole('button', { name: 'Leave room' }).click();
         await display.getByRole('button', { name: 'Create a room' }).waitFor();
         await page.getByText('Display 1', { exact: true }).waitFor({ state: 'hidden' });
         await displayContext.close();
-        await page.getByRole('button', { name: 'Close room' }).click();
-        for (const player of guests) {
-            await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+        await installPresentationFullscreenProbe(page, presentation);
+        try {
+            const pendingEnter = presentation.getByRole('button', { name: 'Present on big screen' });
+            const pendingExit = presentation.getByRole('button', { name: 'Exit presentation' });
+            await pendingEnter.click();
+            await pendingExit.waitFor();
+            await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 1);
+            await page.keyboard.press('Escape');
+            await pendingEnter.waitFor();
+            const firstClose = page.waitForResponse(
+                (response) =>
+                    response.url() === base + '/api/rooms/' + roomCode && response.request().method() === 'DELETE',
+            );
+            await page.getByRole('button', { name: 'Close room' }).click();
+            const closedFirstRoom = await firstClose;
+            assert.ok(closedFirstRoom.ok(), 'First room close failed');
+            for (const player of guests) {
+                await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
+            }
+            await page.getByRole('button', { name: 'Create a room' }).waitFor();
+            await page.getByRole('heading', { name: 'Host lobby' }).waitFor({ state: 'detached' });
+            await page.waitForFunction(() =>
+                [...window.presentationFullscreenProbe.screens].every((screen) => !screen.isConnected),
+            );
+            assert.equal(
+                await page.evaluate(() =>
+                    [...window.presentationFullscreenProbe.screens].every((screen) => !screen.isConnected),
+                ),
+                true,
+            );
+            const secondCreation = page.waitForResponse(
+                (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
+            );
+            await page.getByRole('button', { name: 'Create a room' }).click();
+            const secondRoom = await secondCreation;
+            assert.ok(secondRoom.ok(), 'Second room creation failed');
+            const secondAdmission = await secondRoom.json();
+            assert.notEqual(secondAdmission.room.channel, createdRoom.channel);
+            createdRoom = { code: secondAdmission.code, channel: secondAdmission.room.channel };
+            await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+            const secondPresentation = page.getByTestId('party-presentation');
+            const secondEnter = secondPresentation.getByRole('button', { name: 'Present on big screen' });
+            const secondExit = secondPresentation.getByRole('button', { name: 'Exit presentation' });
+            await secondPresentation.evaluate((screen) => {
+                window.presentationFullscreenProbe.instrument(screen);
+            });
+            await secondEnter.click();
+            await secondExit.waitFor();
+            assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 1);
+            assert.equal(await secondPresentation.getAttribute('data-presenting'), 'true');
+            await page.evaluate(() => window.presentationFullscreenProbe.resolve());
+            await page.waitForFunction(
+                () => window.presentationFullscreenProbe.exits === 1 && document.fullscreenElement === null,
+            );
+            assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 1);
+            assert.equal(await secondPresentation.getAttribute('data-presenting'), 'true');
+            await secondExit.click();
+            await secondEnter.waitFor();
+            assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 1);
+            assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), 1);
+            const secondClose = page.waitForResponse(
+                (response) =>
+                    response.url() === base + '/api/rooms/' + secondAdmission.code &&
+                    response.request().method() === 'DELETE',
+            );
+            await page.getByRole('button', { name: 'Close room' }).click();
+            const closedSecondRoom = await secondClose;
+            assert.ok(closedSecondRoom.ok(), 'Second room close failed');
+            await page.getByRole('button', { name: 'Create a room' }).waitFor();
+            createdRoom = null;
+        } finally {
+            await restorePresentationFullscreenProbe(page).catch(() => {});
         }
-        createdRoom = null;
         if (!process.argv[2]) console.log('Shared two-guest browser roster and revocation passed');
         console.log(
             'Host and guest admission cookie and WebSocket transport verified: ' +
