@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 export const playable = (page) => page.getByTestId('congkak-pit-0');
 
 const RESULT = '[data-testid="congkak-result"]';
-const PITS = '[data-testid^="congkak-pit-"]';
 
 export default async function verify({ page, output }) {
     await page.getByTestId('congkak-pit-0').waitFor();

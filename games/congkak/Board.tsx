@@ -72,14 +72,7 @@ function playerName(copy: Copy, players: 1 | 2, player: Player): string {
 function narration(copy: Copy, players: 1 | 2, state: GameState): string {
     const move = state.lastMove;
     if (!move) return players === 1 ? copy.yourTurnSolo : copy.turn + ': ' + playerName(copy, players, state.turn);
-    let text =
-        playerName(copy, players, move.player) +
-        ' ' +
-        copy.sowed +
-        ' ' +
-        copy.pit +
-        ' ' +
-        pitNumber(move.from);
+    let text = playerName(copy, players, move.player) + ' ' + copy.sowed + ' ' + copy.pit + ' ' + pitNumber(move.from);
     if (move.relays > 0) text += ' ' + copy.relayed + ' ' + move.relays + ' ' + copy.times;
     if (move.captured > 0) text += ' — ' + copy.captured + ' ' + move.captured + ' ' + copy.seedsWord;
     else if (move.freeTurn && !state.finished) text += ' — ' + copy.landedStore;
@@ -108,18 +101,11 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
     function renderPit(index: number) {
         const owner = ownerOfPit(index) as Player;
         const count = state.board[index];
-        const enabled =
-            !state.finished && state.turn === owner && count > 0 && !(players === 1 && owner === 1);
+        const enabled = !state.finished && state.turn === owner && count > 0 && !(players === 1 && owner === 1);
         const highlighted =
             state.lastMove !== null && (index === state.lastMove.from || index === state.lastMove.lastIndex);
         const label =
-            playerName(copy, players, owner) +
-            ' ' +
-            copy.pit +
-            ' ' +
-            pitNumber(index) +
-            ', ' +
-            seedLabel(copy, count);
+            playerName(copy, players, owner) + ' ' + copy.pit + ' ' + pitNumber(index) + ', ' + seedLabel(copy, count);
         return (
             <button
                 key={index}

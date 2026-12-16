@@ -24,9 +24,7 @@ export default async function verify({ page, output, mode }) {
         await page.waitForFunction(
             (resultSelector) => {
                 if (document.querySelector(resultSelector)) return true;
-                return [...document.querySelectorAll('[data-testid^="congkak-pit-"]')].some(
-                    (pit) => !pit.disabled,
-                );
+                return [...document.querySelectorAll('[data-testid^="congkak-pit-"]')].some((pit) => !pit.disabled);
             },
             RESULT,
             { timeout: 15000 },
@@ -50,7 +48,9 @@ export default async function verify({ page, output, mode }) {
         await page.waitForFunction(
             ({ resultSelector, previous }) => {
                 if (document.querySelector(resultSelector)) return true;
-                const current = [...document.querySelectorAll('[data-testid^="congkak-pit-"],[data-testid^="congkak-store-"]')]
+                const current = [
+                    ...document.querySelectorAll('[data-testid^="congkak-pit-"],[data-testid^="congkak-store-"]'),
+                ]
                     .map((element) => element.textContent)
                     .join('|');
                 return current !== previous;
@@ -60,7 +60,8 @@ export default async function verify({ page, output, mode }) {
         );
     }
     assert.ok(moves > 0);
-    assert.deepEqual([...turnsSeen].sort(), ['0', '1']);
+    assert.equal(turnsSeen.size, 2);
+    assert.ok(turnsSeen.has('0') && turnsSeen.has('1'));
 
     const resultText = await page.getByTestId('congkak-result').textContent();
     assert.match(resultText, /Player 1 wins!|Player 2 wins!|Draw!/);
