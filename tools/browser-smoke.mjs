@@ -65,7 +65,20 @@ async function installPresentationWakeProbe(page) {
 async function verifyPresentationFullscreenLifecycle(page, presentation) {
     await presentation.evaluate((screen) => {
         let fullscreen = null;
-        const probe = { requests: 0, exits: 0, deny: false, resolve: null };
+        const probe = {
+            requests: 0,
+            exits: 0,
+            deny: false,
+            resolve: null,
+            enterUnrelated() {
+                fullscreen = document.createElement('div');
+                document.dispatchEvent(new Event('fullscreenchange'));
+            },
+            exitUnrelated() {
+                fullscreen = null;
+                document.dispatchEvent(new Event('fullscreenchange'));
+            },
+        };
         Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
         Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
         Object.defineProperty(screen, 'requestFullscreen', {
@@ -120,6 +133,15 @@ async function verifyPresentationFullscreenLifecycle(page, presentation) {
         await enter.click();
         await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 3);
         await exit.waitFor();
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        const exitsBeforeUnrelated = await page.evaluate(() => window.presentationFullscreenProbe.exits);
+        await page.evaluate(() => window.presentationFullscreenProbe.enterUnrelated());
+        await page.waitForFunction(() => document.fullscreenElement !== null);
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeUnrelated);
+        assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        await page.evaluate(() => window.presentationFullscreenProbe.exitUnrelated());
+        await exit.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeUnrelated);
         assert.equal(await presentation.getAttribute('data-presenting'), 'true');
         await exit.click();
         await enter.waitFor();
