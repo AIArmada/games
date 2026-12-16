@@ -365,7 +365,6 @@ function digits(notes: number) {
 
 const SCENE_CSS = `
 @keyframes sg-pop { 0% { transform: scale(.4); opacity: .2; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
-@keyframes sg-ignite { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes sg-bloom { 0% { transform: scale(.92); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
 @keyframes sg-unitwave { 0% { transform: scale(1); } 40% { transform: scale(1.16) translateY(-4px); } 100% { transform: scale(1); } }
 @keyframes sg-banner { 0% { opacity: 0; transform: scale(.55) translateY(14px); } 16% { opacity: 1; transform: scale(1.1); } 28% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02) translateY(-10px); } }
@@ -1472,21 +1471,15 @@ export default function Game({ locale }: GameProps) {
                                                 : cell?.value
                                                   ? cell.conflict
                                                       ? 'border-rose-300/70 bg-linear-to-b from-rose-300 to-rose-500 text-rose-950'
-                                                      : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),0_4px_10px_rgba(0,0,0,.35)]'
+                                                      : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),inset_0_-3px_0_rgba(0,0,0,.25)]'
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
                                             (isPeer && !cell?.given && !invalid
                                                 ? ' before:pointer-events-none before:absolute before:inset-0 before:bg-white/10'
-                                                : '') +
-                                            (isHighlighted && !isSelected
-                                                ? ' ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,.65)]'
                                                 : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
                                             (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
                                             (inVision ? ' ring-2 ring-cyan-300' : '') +
                                             (invalid ? ' brightness-75 saturate-50' : '') +
-                                            (isSelected
-                                                ? ' z-10 -translate-y-1 scale-[1.06] shadow-[0_0_18px_rgba(251,191,36,.55),0_10px_22px_rgba(0,0,0,.5)]'
-                                                : '') +
                                             (colOf(index) < 8
                                                 ? colOf(index) === 2 || colOf(index) === 5
                                                     ? ' border-r-[3px]'
@@ -1512,7 +1505,7 @@ export default function Game({ locale }: GameProps) {
                                                 ? {
                                                       background: 'linear-gradient(180deg, #fbbf24, #f97316)',
                                                       color: '#451a03',
-                                                      boxShadow: '0 0 12px rgba(249,115,22,.65)',
+                                                      boxShadow: 'inset 0 0 0 2px rgba(146,64,14,.9)',
                                                   }
                                                 : {}),
                                             ...(finished
@@ -1523,8 +1516,13 @@ export default function Game({ locale }: GameProps) {
                                                 : {}),
                                             ...(isIgnited && !isSelected
                                                 ? {
+                                                      boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)',
+                                                  }
+                                                : {}),
+                                            ...(isSelected
+                                                ? {
                                                       boxShadow:
-                                                          '0 0 0 2px rgba(251,191,36,.8), 0 0 10px 1px rgba(251,191,36,.45)',
+                                                          'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95)',
                                                   }
                                                 : {}),
                                             ...(celebrationOrder.has(index)
@@ -1571,7 +1569,8 @@ export default function Game({ locale }: GameProps) {
                                         ) : isIgnited ? (
                                             <span
                                                 aria-hidden="true"
-                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_4px_rgba(251,191,36,.8)] [animation:sg-ignite_1.6s_ease-in-out_infinite]"
+                                                data-testid={'sudoku-ignited-marker-' + index}
+                                                className="size-2 rounded-full bg-amber-300"
                                             />
                                         ) : null}
                                         {invalid && (

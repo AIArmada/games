@@ -174,6 +174,24 @@ export async function playPuzzle(page, output, prefix) {
     );
     assert.ok(Number(await page.getByTestId('sudoku-harmony').textContent()) > 0, 'a correct placement raises harmony');
     assert.equal(await cell(page, target.peer).getAttribute('data-ignited'), 'true');
+    assert.equal(await cell(page, target.blank).getAttribute('data-selected'), 'true');
+    const selectedCue = await cell(page, target.blank).evaluate((element) => getComputedStyle(element).boxShadow);
+    assert.ok(
+        selectedCue !== 'none' && selectedCue.includes('inset'),
+        'selected tile keeps a visible crisp inset ring while highlighted',
+    );
+    const highlightedCue = await cell(page, sameGiven).evaluate((element) => getComputedStyle(element).boxShadow);
+    assert.ok(
+        highlightedCue !== 'none' && highlightedCue.includes('inset'),
+        'highlighted given tile keeps a visible crisp inset ring',
+    );
+    assert.equal(
+        await page
+            .getByTestId('sudoku-ignited-marker-' + target.peer)
+            .evaluate((element) => getComputedStyle(element).animationName),
+        'none',
+        'persistent ignited marker is static',
+    );
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     assert.equal(await cell(page, target.blank).getAttribute('data-value'), '0');
     assert.equal(
