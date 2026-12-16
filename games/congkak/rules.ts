@@ -36,9 +36,14 @@ export function storeIndex(player: Player): number {
 }
 
 export function ownerOfPit(index: number): Player | null {
+    if (!Number.isInteger(index)) return null;
     if (index >= 0 && index <= 6) return 0;
     if (index >= 8 && index <= 14) return 1;
     return null;
+}
+
+function isPlayableCount(count: number): boolean {
+    return Number.isInteger(count) && count > 0;
 }
 
 export function oppositePit(index: number): number {
@@ -61,7 +66,7 @@ export function legalMoves(state: GameState): number[] {
     if (state.finished) return [];
     const moves: number[] = [];
     for (let index = 0; index < BOARD_SIZE; index++) {
-        if (ownerOfPit(index) === state.turn && state.board[index] > 0) moves.push(index);
+        if (ownerOfPit(index) === state.turn && isPlayableCount(state.board[index])) moves.push(index);
     }
     return moves;
 }
@@ -76,7 +81,7 @@ function sideIsEmpty(board: number[], player: Player): boolean {
 export function applyMove(state: GameState, pit: number): GameState {
     if (state.finished) return state;
     const player = state.turn;
-    if (ownerOfPit(pit) !== player || state.board[pit] === 0) return state;
+    if (ownerOfPit(pit) !== player || !isPlayableCount(state.board[pit])) return state;
 
     const board = [...state.board];
     const ownStore = storeIndex(player);

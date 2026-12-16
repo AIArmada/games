@@ -64,6 +64,12 @@ deterministic functions (`createGame`, `legalMoves`, `applyMove`,
   and stores always show their counts. Play is fully understandable muted
   and with reduced motion (moves apply immediately; there is no animation
   loop to pause).
+- Responsive layout: below the `sm` breakpoint the stores become a compact
+  bar above the pits and each row of seven pits wraps four-plus-three, so
+  every pit keeps a touch target of at least 44px at 320px wide and stays
+  visible without horizontal scrolling; instructions start collapsed on
+  small screens and the cartridge scrolls internally inside the fixed
+  mobile shell. Pit order and labels are unchanged.
 - `New game` resets instantly at any point, including during the computer's
   pending move (its timer is cleared on state change/unmount). There is no
   pause because there is no clock; a turn-based board needs none.

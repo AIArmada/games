@@ -14,7 +14,8 @@ const translations = {
         restart: 'New game',
         yourTurnSolo: 'Your turn: choose one of your pits.',
         instructions:
-            'Pick up all seeds from one of your pits and sow them one by one around the board, skipping your opponent’s store. If your last seed lands in your store, sow again. If it lands in an empty pit on your side, capture that seed and the seeds opposite. If it lands in a pit that already has seeds, pick them up and keep sowing (relay). The game ends when one side is empty; remaining seeds go to their owner’s store.',
+            'Pick up all seeds from one of your pits and sow them one by one around the board, skipping your opponent’s store. If your last seed lands in your store, sow again. If it lands in an empty pit on your side, capture that seed and the seeds in the opposite pit — but only when the opposite pit holds seeds; if the opposite pit is empty, your last seed simply stays there. If it lands in a pit that already has seeds, pick them up and keep sowing (relay). The game ends when one side is empty; remaining seeds go to their owner’s store. The player with more seeds in their store wins; equal stores are a draw.',
+        howto: 'How to play',
         pit: 'pit',
         seedsOne: 'seed',
         seedsMany: 'seeds',
@@ -36,7 +37,8 @@ const translations = {
         restart: 'Permainan baharu',
         yourTurnSolo: 'Giliran anda: pilih satu lubang anda.',
         instructions:
-            'Ambil semua biji dari satu lubang anda dan tabur satu demi satu mengelilingi papan, melangkaui rumah lawan. Jika biji terakhir jatuh di rumah anda, tabur sekali lagi. Jika jatuh di lubang kosong di bahagian anda, rampas biji itu dan biji di seberang. Jika jatuh di lubang yang sudah berisi, ambil kesemuanya dan teruskan menabur (relay). Permainan berakhir apabila satu bahagian kosong; biji selebihnya masuk ke rumah pemiliknya.',
+            'Ambil semua biji dari satu lubang anda dan tabur satu demi satu mengelilingi papan, melangkaui rumah lawan. Jika biji terakhir jatuh di rumah anda, tabur sekali lagi. Jika biji terakhir anda jatuh di lubang kosong di bahagian anda, anda merampas biji itu dan biji di lubang seberang — hanya apabila lubang seberang berisi; jika lubang seberang kosong, biji terakhir anda kekal di situ. Jika jatuh di lubang yang sudah berisi, ambil kesemuanya dan teruskan menabur (relay). Permainan berakhir apabila satu bahagian kosong; biji selebihnya masuk ke rumah pemiliknya. Pemain dengan biji lebih banyak di rumahnya menang; rumah yang seimbang ialah seri.',
+        howto: 'Cara bermain',
         pit: 'lubang',
         seedsOne: 'biji',
         seedsMany: 'biji',
@@ -82,11 +84,16 @@ function narration(copy: Copy, players: 1 | 2, state: GameState): string {
 export default function Board({ locale, players }: GameProps & { players: 1 | 2 }) {
     const copy = translations[locale];
     const [state, setState] = useState<GameState>(() => createGame());
+    const [showInstructions, setShowInstructions] = useState(
+        () => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches,
+    );
 
     useEffect(() => {
         if (players !== 1 || state.finished || state.turn !== 1) return;
+        const scheduled = state;
         const timer = window.setTimeout(() => {
             setState((current) => {
+                if (current !== scheduled || current.finished || current.turn !== 1) return current;
                 const move = bestMove(current);
                 return move >= 0 ? applyMove(current, move) : current;
             });
@@ -144,8 +151,17 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
 
     function renderStore(player: Player) {
         const index = storeIndex(player);
+        const placement =
+            player === 1
+                ? 'col-start-1 row-start-1 sm:col-start-1'
+                : 'col-start-2 row-start-1 sm:col-start-3';
         return (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-t-full rounded-b-full bg-[#3d2310] px-2 py-4 text-center shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)]">
+            <div
+                className={
+                    placement +
+                    ' flex items-center justify-between gap-2 rounded-full bg-[#3d2310] px-4 py-2.5 text-center shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)] sm:flex-col sm:justify-center sm:gap-2 sm:px-2 sm:py-4'
+                }
+            >
                 <span className="text-xs font-bold tracking-wide text-amber-200 uppercase">
                     {playerName(copy, players, player)}
                 </span>
@@ -168,7 +184,7 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
             : null;
 
     return (
-        <section className="rounded-[2rem] bg-[#6e421e] p-4 text-amber-50 sm:p-8">
+        <section className="max-md:max-h-[100dvh] max-md:overflow-y-auto overscroll-contain rounded-[2rem] bg-[#6e421e] p-4 text-amber-50 sm:p-8">
             <div className="mx-auto max-w-2xl">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p data-testid="congkak-turn" data-player={state.turn} role="status" className="text-lg font-bold">
@@ -180,6 +196,7 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
                     </p>
                     <button
                         type="button"
+                        data-testid="congkak-new-game"
                         onClick={() => setState(createGame())}
                         className="rounded-xl bg-amber-300 px-4 py-3 font-bold text-[#3d2310] shadow-[0_3px_0_#8a5a1d] focus-visible:outline-4 focus-visible:outline-white"
                     >
@@ -196,14 +213,31 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
                     ))}
                 </div>
 
-                <p className="mt-4 text-amber-100/90">{copy.instructions}</p>
+                <button
+                    type="button"
+                    data-testid="congkak-howto"
+                    aria-expanded={showInstructions}
+                    onClick={() => setShowInstructions((value) => !value)}
+                    className="mt-4 rounded-lg bg-black/25 px-3 py-2 text-sm font-bold focus-visible:outline-4 focus-visible:outline-amber-200"
+                >
+                    {copy.howto}
+                </button>
+                {showInstructions && (
+                    <p data-testid="congkak-instructions" className="mt-2 text-sm text-amber-100/90 sm:text-base">
+                        {copy.instructions}
+                    </p>
+                )}
 
                 <div className="mt-5 rounded-[1.5rem] bg-[#8a5a2b] p-3 shadow-[inset_0_2px_12px_rgba(0,0,0,0.45)] sm:p-5">
-                    <div className="grid grid-cols-[3.25rem_1fr_3.25rem] items-stretch gap-2 sm:grid-cols-[4rem_1fr_4rem] sm:gap-3">
+                    <div className="grid grid-cols-2 items-stretch gap-2 sm:grid-cols-[4rem_1fr_4rem] sm:gap-3">
                         {renderStore(1)}
-                        <div className="flex flex-col justify-center gap-2 sm:gap-3">
-                            <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">{TOP_ROW.map(renderPit)}</div>
-                            <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">{BOTTOM_ROW.map(renderPit)}</div>
+                        <div className="col-span-2 row-start-2 flex flex-col justify-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:gap-3">
+                            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 sm:gap-2.5">
+                                {TOP_ROW.map(renderPit)}
+                            </div>
+                            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 sm:gap-2.5">
+                                {BOTTOM_ROW.map(renderPit)}
+                            </div>
                         </div>
                         {renderStore(0)}
                     </div>

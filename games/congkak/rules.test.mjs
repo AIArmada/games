@@ -6,6 +6,7 @@ import {
     createGame,
     createState,
     legalMoves,
+    ownerOfPit,
     PLAYER_ONE_STORE,
     PLAYER_TWO_STORE,
     SEEDS_PER_PIT,
@@ -118,6 +119,29 @@ await test('equal stores after the sweep are a draw', () => {
     assert.equal(next.board[PLAYER_ONE_STORE], 25);
     assert.equal(next.board[PLAYER_TWO_STORE], 25);
     assert.equal(next.winner, 'draw');
+});
+
+await test('non-integer and out-of-range pit indexes are rejected', () => {
+    assert.equal(ownerOfPit(-1), null);
+    assert.equal(ownerOfPit(16), null);
+    assert.equal(ownerOfPit(1.5), null);
+    assert.equal(ownerOfPit(NaN), null);
+    assert.equal(ownerOfPit(Infinity), null);
+    const state = createGame();
+    assert.equal(applyMove(state, -1), state);
+    assert.equal(applyMove(state, 16), state);
+    assert.equal(applyMove(state, 1.5), state);
+    assert.equal(applyMove(state, NaN), state);
+});
+
+await test('negative, NaN, fractional and infinite counts are not playable', () => {
+    const board = boardWith({ 0: 2, 2: -3, 3: NaN, 4: 1.5, 5: Infinity, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1 });
+    const state = createState(board, 0);
+    assert.deepEqual(legalMoves(state), [0]);
+    assert.equal(applyMove(state, 2), state);
+    assert.equal(applyMove(state, 3), state);
+    assert.equal(applyMove(state, 4), state);
+    assert.equal(applyMove(state, 5), state);
 });
 
 await test('best move is deterministic and respects the only legal move', () => {

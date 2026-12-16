@@ -16,6 +16,10 @@ export default async function verify({ page, output, mode }) {
     assert.equal(mode, 'local-turns');
     await page.getByTestId('congkak-pit-0').waitFor();
     assert.equal(await page.getByTestId('congkak-turn').getAttribute('data-player'), '0');
+    assert.equal(await page.getByTestId('congkak-pit-8').isDisabled(), true);
+    assert.equal(await page.getByTestId('congkak-pit-14').isDisabled(), true);
+    const instructionsEn = await page.getByTestId('congkak-instructions').textContent();
+    assert.ok(instructionsEn.includes('only when the opposite pit holds seeds'));
 
     const turnsSeen = new Set();
     let moves = 0;
@@ -43,7 +47,18 @@ export default async function verify({ page, output, mode }) {
         assert.notEqual(choice, undefined);
 
         const before = await signature(page);
-        await page.getByTestId('congkak-pit-' + choice).click();
+        const pit = page.getByTestId('congkak-pit-' + choice);
+        if (moves === 0) {
+            await pit.focus();
+            assert.equal(
+                await page.evaluate(() => document.activeElement?.getAttribute('data-testid')),
+                'congkak-pit-' + choice,
+            );
+            await pit.press('Enter');
+            assert.match(await page.getByTestId('congkak-move').textContent(), /sowed from/);
+        } else {
+            await pit.click();
+        }
         moves++;
         await page.waitForFunction(
             ({ resultSelector, previous }) => {
@@ -78,4 +93,32 @@ export default async function verify({ page, output, mode }) {
     assert.equal(await page.getByTestId('congkak-store-15').textContent(), '0');
     assert.equal(await page.getByTestId('congkak-turn').getAttribute('data-player'), '0');
     assert.match(await page.getByTestId('congkak-pit-0').getAttribute('aria-label'), /7 seeds/);
+
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('ms');
+    await page.getByRole('heading', { name: 'Congkak' }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ms');
+    const instructionsMs = await page.getByTestId('congkak-instructions').textContent();
+    assert.ok(instructionsMs.includes('hanya apabila lubang seberang berisi'));
+    assert.match(await page.getByTestId('congkak-pit-0').getAttribute('aria-label'), /Pemain 1 lubang 1, 7 biji/);
+    assert.match(await page.getByTestId('congkak-turn').textContent(), /Giliran: Pemain 1/);
+    await page.getByTestId('congkak-pit-0').click();
+    assert.match(await page.getByTestId('congkak-move').textContent(), /menabur dari/);
+
+    await page.reload();
+    await page.getByRole('heading', { name: 'Congkak' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('congkak-new-game').waitFor();
+    const boxes = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-testid^="congkak-pit-"]')].map((pit) => {
+            const rect = pit.getBoundingClientRect();
+            return { width: rect.width, height: rect.height };
+        }),
+    );
+    assert.equal(boxes.length, 14);
+    assert.ok(boxes.every((box) => box.width >= 44 && box.height >= 44));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: output + '/congkak-local-mobile-ms.png', fullPage: true });
+    await page.getByTestId('appbar-account').click();
+    await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await page.getByTestId('app-sheet-close').click();
 }
