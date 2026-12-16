@@ -604,6 +604,7 @@ export default function Index({
                 </div>
             ) : (
                 <section
+                    key={room.channel}
                     ref={presentationRef}
                     data-testid="party-presentation"
                     data-presenting={presenting}
