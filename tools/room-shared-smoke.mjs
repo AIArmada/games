@@ -428,6 +428,137 @@ async function roomContracts() {
     }
 }
 
+async function displayAdmissionContracts() {
+    const host = await request(primary, '', 'POST');
+    const path = '/' + host.code;
+    const states = [];
+    try {
+        const player = await request(peer, path + '/members', 'POST');
+        await request(primary, path + '/members/' + player.room.own_id + '/approval', 'POST', host.auth);
+        const display = await request(primary, path + '/displays', 'POST');
+        await request(peer, path + '/members/' + display.room.own_id + '/approval', 'POST', host.auth);
+
+        await authorize(primary, display.room.channel, display.auth, 200);
+        await authorize(peer, display.room.channel, display.auth, 200);
+        await authorize(primary, host.room.channel, display.auth, 403);
+        await authorize(peer, player.room.channel, display.auth, 403);
+        await authorize(primary, display.room.channel, host.auth, 403);
+        await authorize(peer, display.room.channel, player.auth, 403);
+
+        const hostView = await request(peer, path, 'GET', host.auth);
+        assert.deepEqual(hostView.pending, []);
+        assert.deepEqual(hostView.displays, [{ id: display.room.own_id }]);
+        const playerView = await request(primary, path, 'GET', player.auth);
+        assert.equal(playerView.role, 'player');
+        assert.deepEqual(playerView.pending, []);
+        assert.deepEqual(playerView.displays, []);
+        const displayView = await request(peer, path, 'GET', display.auth);
+        assert.equal(displayView.role, 'display');
+        assert.equal(displayView.own_id, null);
+        assert.deepEqual(displayView.pending, []);
+        assert.deepEqual(displayView.displays, []);
+        assert.deepEqual(displayView.players.map((entry) => entry.id), [player.room.own_id]);
+
+        const started = await request(primary, path + '/rounds/fast-tap', 'POST', host.auth);
+        const round = started.round;
+        assert.equal(round.scores.length, 1);
+        assert.equal(round.scores[0].id, player.room.own_id);
+        assert.equal(round.scores[0].score, 0);
+        assert.equal(round.scores[0].sequence, 0);
+
+        const hostState = await connectRound(primary, host.code, round, host.auth, 'host');
+        states.push(hostState);
+        const playerState = await connectRound(peer, host.code, round, player.auth, 'player');
+        states.push(playerState);
+        let displayState = await connectRound(primary, host.code, round, display.auth, 'display');
+        states.push(displayState);
+
+        await delay(Math.max(0, round.starts_at - Date.now()) + 100);
+        await sendInput(playerState, 1, 0);
+        assert.equal((await acceptedScore(playerState, 1)).score, 1);
+        const seenByDisplay = await until(
+            displayState,
+            () => {
+                const score = displayState.snapshot?.round.scores.find((entry) => entry.id === player.room.own_id);
+                return score && score.sequence >= 1 ? score : null;
+            },
+            'Display receives the player score',
+        );
+        assert.equal(seenByDisplay.score, 1);
+        await until(
+            hostState,
+            () =>
+                hostState.snapshot?.round.scores.some(
+                    (entry) => entry.id === player.room.own_id && entry.sequence >= 1,
+                ),
+            'Host receives the player score',
+        );
+
+        await closeRound(displayState);
+        let reconnected = null;
+        let lastError = null;
+        for (let attempt = 0; attempt < 20 && !reconnected; attempt++) {
+            try {
+                reconnected = await connectRound(peer, host.code, round, display.auth, 'display', 0);
+            } catch (error) {
+                lastError = error;
+                if (attempt < 19) await delay(50);
+            }
+        }
+        assert.ok(reconnected, 'Display must reconnect on the other server: ' + lastError?.message);
+        displayState = reconnected;
+        states.push(displayState);
+
+        const canonical = await request(peer, path, 'GET', host.auth);
+        const canonicalScore = canonical.round.scores.find((entry) => entry.id === player.room.own_id);
+        assert.equal(canonicalScore.sequence, 1);
+        assert.equal(canonicalScore.score, 1);
+        assert.deepEqual(displayState.snapshot.round.scores, canonical.round.scores);
+        assert.equal(displayState.snapshot.role, 'display');
+        assert.equal(displayState.snapshot.own_id, null);
+        assert.deepEqual(displayState.snapshot.pending, []);
+        assert.deepEqual(displayState.snapshot.displays, []);
+
+        assert.ok(Date.now() < round.ends_at, 'Display revocation must occur during the active round');
+        await request(peer, path + '/members/' + display.room.own_id, 'DELETE', host.auth);
+        await expectRevoked(displayState);
+        await expectDenied(peer, host.code, round, display.auth, 'display');
+        await request(primary, path, 'GET', display.auth, 404);
+        await request(peer, path + '/results', 'GET', display.auth, 404);
+        await authorize(primary, display.room.channel, display.auth, 403);
+        await authorize(peer, display.room.channel, display.auth, 403);
+
+        await sendInput(playerState, 2, 0);
+        assert.equal((await acceptedScore(playerState, 2)).score, 2);
+        await until(
+            hostState,
+            () =>
+                hostState.snapshot?.round.scores.some(
+                    (entry) => entry.id === player.room.own_id && entry.sequence >= 2,
+                ),
+            'Host receives gameplay after display revocation',
+        );
+
+        const finals = await Promise.all([terminalFrame(hostState, round), terminalFrame(playerState, round)]);
+        const final = await request(peer, path, 'GET', host.auth);
+        for (const terminal of finals) assert.deepEqual(terminal.round.scores, final.round.scores);
+        const finalScore = final.round.scores.find((entry) => entry.id === player.room.own_id);
+        assert.equal(finalScore.sequence, 2);
+        assert.equal(finalScore.score, 2);
+        const playerFinal = await request(primary, path, 'GET', player.auth);
+        assert.equal(playerFinal.role, 'player');
+        assert.deepEqual(playerFinal.pending, []);
+        assert.deepEqual(playerFinal.displays, []);
+        assert.deepEqual(playerFinal.round.scores, final.round.scores);
+        console.log(
+            'Read-only display admission passed: cross-process Fast Tap, reconnect, revocation 4403 and terminal convergence',
+        );
+    } finally {
+        await Promise.allSettled(states.map(closeRound));
+        await request(primary, path, 'DELETE', host.auth);
+    }
+}
+
 async function activePlaylistCancellation() {
     const host = await request(primary, '', 'POST');
     const path = '/' + host.code;
@@ -962,6 +1093,7 @@ const suite = process.argv[2] ?? 'all';
 assert.ok(['all', 'contracts', 'network', 'playlists'].includes(suite), 'Unknown shared room test suite: ' + suite);
 if (suite === 'all' || suite === 'contracts') {
     await roomContracts();
+    await displayAdmissionContracts();
     await activePlaylistCancellation();
 }
 if (suite === 'all' || suite === 'network') await networkQualification();
