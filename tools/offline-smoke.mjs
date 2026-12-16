@@ -124,7 +124,10 @@ try {
             assert.equal(await manage.isDisabled(), true, 'Unsupported offline pack must not be downloadable: ' + id);
             await card.getByText(reason, { exact: true }).waitFor();
             await card.getByText(fullPack, { exact: true }).waitFor();
-            await manage.click({ force: true });
+            await manage.evaluate((element) => {
+                element.removeAttribute('disabled');
+                element.click();
+            });
             await scenarioPage.waitForLoadState('networkidle');
             assert.deepEqual(await offlineCacheInventory(scenarioPage), baseline);
             assert.deepEqual(
@@ -206,6 +209,17 @@ try {
         } finally {
             await scenarioContext.close();
         }
+    }
+
+    if ((await page.getByTestId('offline-manage-verification-typescript-fixture').count()) > 0) {
+        await verifyUnsupportedOfflineInstall({
+            id: 'verification-typescript-fixture',
+            locale: 'en-US',
+            ready: 'Library ready',
+            reason: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
+            fullPack: 'This download contains every browser mode for this game. Supported modes remain available online.',
+            webgl: true,
+        });
     }
 
     await verifyInstalledPackCapability({
