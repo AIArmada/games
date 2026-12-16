@@ -676,7 +676,7 @@ jobs:
                       if [[ "$original_status" -ne 0 ]]; then
                           if node tools/browser-performance-profile.mjs check-sudoku-dom-floor browser-artifacts/sudoku-solo-performance.json; then
                               diagnostic_status=0
-                              timeout 120 env BROWSER_TEST_SUITE=solo-local BROWSER_PROFILE_GAME=sudoku BROWSER_PROFILE_SHA="${{ github.event.pull_request.head.sha || github.sha }}" BROWSER_ARTIFACTS=browser-artifacts/diagnostic-sudoku node tools/browser-smoke.mjs sudoku || diagnostic_status=$?
+                              timeout 120 env BROWSER_TEST_SUITE=solo-local BROWSER_PROFILE_GAME=sudoku BROWSER_PROFILE_SHA="$GITHUB_SHA" BROWSER_ARTIFACTS=browser-artifacts/diagnostic-sudoku node tools/browser-smoke.mjs sudoku || diagnostic_status=$?
                               echo "Diagnostic Sudoku profile exit status: $diagnostic_status (non-qualifying; preserving original status $original_status)"
                           fi
                           exit "$original_status"

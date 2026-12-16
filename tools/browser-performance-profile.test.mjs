@@ -37,7 +37,14 @@ const passingReport = {
     height: 900,
 };
 
-function fakeCdp({ chunks = [], startError = null, readError = null } = {}) {
+function fakeCdp({
+    chunks = [],
+    startError = null,
+    readError = null,
+    omitComplete = false,
+    completeStream = 'handle-1',
+    hangRead = false,
+} = {}) {
     const handlers = {};
     const calls = [];
     const remaining = [...chunks];
@@ -54,11 +61,20 @@ function fakeCdp({ chunks = [], startError = null, readError = null } = {}) {
                 return {};
             }
             if (method === 'Tracing.end') {
-                for (const callback of handlers['Tracing.dataCollected'] ?? []) callback({ stream: 'handle-1' });
-                for (const callback of handlers['Tracing.tracingComplete'] ?? []) callback({ streamSize: 123 });
+                for (const callback of handlers['Tracing.dataCollected'] ?? [])
+                    callback({ value: [{ name: 'RunTask', pid: 9, tid: 9, dur: 999000 }] });
+                if (!omitComplete) {
+                    const streamSize = remaining.reduce(
+                        (sum, chunk) => sum + Buffer.byteLength(chunk.data ?? ''),
+                        0,
+                    );
+                    for (const callback of handlers['Tracing.tracingComplete'] ?? [])
+                        callback({ stream: completeStream, streamSize });
+                }
                 return {};
             }
             if (method === 'IO.read') {
+                if (hangRead) return new Promise(() => {});
                 if (readError) throw readError;
                 return remaining.shift() ?? { data: '', eof: true };
             }
@@ -189,11 +205,31 @@ await test('test revision prefers the diagnostic env, then CI, then git', async 
     });
     assert.equal(failed.sha, null);
     assert.match(failed.error, /no git/);
+    const invalidProfile = await collectTestRevision({
+        env: { BROWSER_PROFILE_SHA: 'not-a-sha; rm -rf /', GITHUB_SHA: 'b'.repeat(40) },
+    });
+    assert.equal(invalidProfile.sha, 'b'.repeat(40));
+    assert.equal(invalidProfile.source, 'GITHUB_SHA');
+    assert.match(invalidProfile.error, /Ignored invalid BROWSER_PROFILE_SHA/);
+    const invalidBoth = await collectTestRevision({
+        env: { BROWSER_PROFILE_SHA: 'xyz', GITHUB_SHA: 'also-not-a-sha' },
+        execGit: async () => `${'d'.repeat(40)}\n`,
+    });
+    assert.equal(invalidBoth.sha, 'd'.repeat(40));
+    assert.equal(invalidBoth.source, 'git rev-parse HEAD');
+    assert.match(invalidBoth.error, /Ignored invalid BROWSER_PROFILE_SHA/);
+    assert.match(invalidBoth.error, /Ignored invalid GITHUB_SHA/);
 });
 
 await test('Sudoku DOM floor detection requires the median to be the sole gate failure', () => {
     assert.equal(isSudokuDomFloorFailure(passingReport), false);
     assert.equal(isSudokuDomFloorFailure({ ...passingReport, medianFrameMs: 50 }), true);
+    assert.equal(isSudokuDomFloorFailure({ ...passingReport, medianFrameMs: 35 }), true);
+    for (const medianFrameMs of [NaN, undefined, -1, 0, 1000 / 30 + 1])
+        assert.equal(isSudokuDomFloorFailure({ ...passingReport, medianFrameMs }), false);
+    const reportWithoutMedian = { ...passingReport };
+    delete reportWithoutMedian.medianFrameMs;
+    assert.equal(isSudokuDomFloorFailure(reportWithoutMedian), false);
     assert.equal(isSudokuDomFloorFailure({ ...passingReport, medianFrameMs: 50, playableMs: 30001 }), false);
     assert.equal(isSudokuDomFloorFailure({ ...passingReport, id: 'treasure-island', medianFrameMs: 50 }), false);
     assert.equal(isSudokuDomFloorFailure({ ...passingReport, mode: 'local-duel', medianFrameMs: 50 }), false);
@@ -263,6 +299,10 @@ await test('trace runner drains a bounded stream and always closes handles and d
     assert.equal(outcome.error, null);
     assert.deepEqual(outcome.errors, []);
     assert.equal(outcome.trace.rawText, JSON.stringify(trace));
+    assert.equal(outcome.trace.status, 'complete');
+    assert.equal(outcome.trace.streamCount, 1);
+    assert.equal(outcome.trace.retainedBytes, Buffer.byteLength(JSON.stringify(trace)));
+    assert.equal(outcome.trace.complete.hasStream, true);
     assert.equal(outcome.trace.truncated, false);
     assert.deepEqual(outcome.trace.summary.watched.find((event) => event.name === 'RunTask'), {
         name: 'RunTask',
@@ -292,6 +332,7 @@ await test('trace runner preserves the journey error and detaches after a journe
     });
     assert.equal(outcome.error, failure);
     assert.equal(outcome.result, null);
+    assert.equal(outcome.trace.status, 'complete');
     assert.equal(outcome.trace.summary.watched[0].name, 'RunTask');
     assert.ok(cdp.calls.some((call) => call[0] === 'detach'));
     assert.ok(cdp.calls.some((call) => call[1] === 'IO.close'));
@@ -303,6 +344,7 @@ await test('trace runner reports start, truncation and drain failures without in
     assert.equal(started.result, 42);
     assert.equal(started.error, null);
     assert.match(started.errors[0], /Tracing start failed/);
+    assert.equal(started.trace.status, 'not-started');
     assert.equal(started.trace.summary, null);
     assert.equal(started.trace.rawText, null);
     assert.ok(startCdp.calls.some((call) => call[0] === 'detach'));
@@ -320,6 +362,7 @@ await test('trace runner reports start, truncation and drain failures without in
         createSession: async () => truncatedCdp,
         maxTraceBytes: 10,
     });
+    assert.equal(truncated.trace.status, 'truncated');
     assert.equal(truncated.trace.truncated, true);
     assert.equal(truncated.trace.streamedBytes, 11);
     assert.equal(truncated.trace.rawText, null);
@@ -333,7 +376,60 @@ await test('trace runner reports start, truncation and drain failures without in
         createSession: async () => readCdp,
     });
     assert.match(drained.errors.join('\n'), /IO\.read failed: stream broke/);
+    assert.equal(drained.trace.status, 'incomplete');
     assert.equal(drained.trace.summary, null);
     assert.equal(drained.trace.rawText, null);
     assert.ok(readCdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('trace runner distinguishes empty and incomplete traces and bounds hung operations', async () => {
+    const emptyCdp = fakeCdp({ chunks: [{ data: '', eof: true }] });
+    const empty = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => emptyCdp,
+    });
+    assert.equal(empty.trace.status, 'empty');
+    assert.equal(empty.trace.rawText, null);
+    assert.equal(empty.trace.summary, null);
+    assert.deepEqual(empty.errors, []);
+
+    const noStreamCdp = fakeCdp({
+        chunks: traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }),
+        completeStream: null,
+    });
+    const noStream = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => noStreamCdp,
+    });
+    assert.equal(noStream.trace.status, 'incomplete');
+    assert.match(noStream.errors.join('\n'), /did not provide a stream handle/);
+    assert.equal(noStream.trace.summary, null);
+    assert.equal(noStream.trace.rawText, null);
+    assert.ok(noStreamCdp.calls.some((call) => call[0] === 'detach'));
+
+    const hungCompleteCdp = fakeCdp({ omitComplete: true });
+    const hungComplete = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => hungCompleteCdp,
+        timeoutMs: 20,
+    });
+    assert.equal(hungComplete.trace.status, 'incomplete');
+    assert.match(hungComplete.trace.stopError, /Tracing completion timed out/);
+    assert.equal(hungComplete.trace.summary, null);
+    assert.ok(hungCompleteCdp.calls.some((call) => call[0] === 'detach'));
+
+    const hungReadCdp = fakeCdp({ hangRead: true });
+    const hungRead = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => hungReadCdp,
+        timeoutMs: 20,
+    });
+    assert.equal(hungRead.trace.status, 'incomplete');
+    assert.match(hungRead.errors.join('\n'), /IO\.read timed out/);
+    assert.equal(hungRead.trace.summary, null);
+    assert.ok(hungReadCdp.calls.some((call) => call[0] === 'detach'));
 });

@@ -71,6 +71,7 @@ async function writeDiagnosticProfile({
             categories: trace.categories,
             transferMode: trace.transferMode,
             started: trace.started,
+            status: trace.status,
             streamCount: trace.streamCount,
             retainedBytes: trace.retainedBytes,
             streamedBytes: trace.streamedBytes,

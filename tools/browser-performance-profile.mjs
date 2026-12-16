@@ -172,15 +172,27 @@ async function defaultExecGit() {
     return stdout;
 }
 
+const SHA_PATTERN = /^[0-9a-f]{40,64}$/i;
+
 export async function collectTestRevision({ env = process.env, execGit = defaultExecGit } = {}) {
-    if (env.BROWSER_PROFILE_SHA) return { sha: env.BROWSER_PROFILE_SHA, source: 'BROWSER_PROFILE_SHA', error: null };
-    if (env.GITHUB_SHA) return { sha: env.GITHUB_SHA, source: 'GITHUB_SHA', error: null };
+    const notes = [];
+    const pickEnvSha = (name) => {
+        const value = env[name];
+        if (value === undefined || value === '') return null;
+        if (typeof value === 'string' && SHA_PATTERN.test(value)) return value;
+        notes.push(`Ignored invalid ${name}`);
+        return null;
+    };
+    const profileSha = pickEnvSha('BROWSER_PROFILE_SHA');
+    if (profileSha) return { sha: profileSha, source: 'BROWSER_PROFILE_SHA', error: notes.join('; ') || null };
+    const githubSha = pickEnvSha('GITHUB_SHA');
+    if (githubSha) return { sha: githubSha, source: 'GITHUB_SHA', error: notes.join('; ') || null };
     try {
         const sha = String(await execGit()).trim();
-        if (/^[0-9a-f]{40,64}$/i.test(sha)) return { sha, source: 'git rev-parse HEAD', error: null };
-        return { sha: null, source: null, error: 'git returned an unexpected revision' };
+        if (SHA_PATTERN.test(sha)) return { sha, source: 'git rev-parse HEAD', error: notes.join('; ') || null };
+        return { sha: null, source: null, error: [...notes, 'git returned an unexpected revision'].join('; ') };
     } catch (error) {
-        return { sha: null, source: null, error: errorMessage(error) };
+        return { sha: null, source: null, error: [...notes, errorMessage(error)].join('; ') };
     }
 }
 
@@ -219,6 +231,7 @@ function passesDomGate(report) {
 export function isSudokuDomFloorFailure(report) {
     if (!report || typeof report !== 'object' || Array.isArray(report)) return false;
     if (report.id !== 'sudoku' || report.mode !== 'solo') return false;
+    if (!Number.isFinite(report.medianFrameMs) || report.medianFrameMs <= DOM_MEDIAN_FLOOR_MS) return false;
     if (passesDomGate(report)) return false;
     return passesDomGate({ ...report, medianFrameMs: DOM_MEDIAN_FLOOR_MS });
 }
@@ -250,7 +263,6 @@ function withTimeout(promise, timeoutMs, label) {
     let timer;
     const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs} ms`)), timeoutMs);
-        timer.unref?.();
     });
     return Promise.race([guarded, timeout]).finally(() => clearTimeout(timer));
 }
@@ -268,30 +280,40 @@ export async function runWithBrowserTrace({
     let started = false;
     let result = null;
     let error = null;
-    const streamHandles = [];
+    let traceStreamHandle = null;
     const closedHandles = new Set();
     let tracingCompletePromise = Promise.resolve(null);
     const closeHandle = async (handle) => {
         if (!cdp || closedHandles.has(handle)) return;
         closedHandles.add(handle);
         try {
-            await cdp.send('IO.close', { handle });
+            await withTimeout(cdp.send('IO.close', { handle }), timeoutMs, 'IO.close');
         } catch (closeError) {
             errors.push(`IO.close failed: ${errorMessage(closeError)}`);
         }
     };
     try {
-        cdp = createSession ? await createSession(page) : await page.context().newCDPSession(page);
+        cdp = await withTimeout(
+            Promise.resolve().then(() =>
+                createSession ? createSession(page) : page.context().newCDPSession(page),
+            ),
+            timeoutMs,
+            'CDP session creation',
+        );
         if (typeof cdp.on === 'function') {
-            cdp.on('Tracing.dataCollected', (event) => {
-                if (typeof event?.stream === 'string' || typeof event?.stream === 'number')
-                    streamHandles.push(event.stream);
-            });
             tracingCompletePromise = new Promise((resolveComplete) => {
-                cdp.on('Tracing.tracingComplete', (event) => resolveComplete(event ?? {}));
+                cdp.on('Tracing.tracingComplete', (event) => {
+                    if (typeof event?.stream === 'string' || typeof event?.stream === 'number')
+                        traceStreamHandle = event.stream;
+                    resolveComplete(event ?? {});
+                });
             });
         }
-        await cdp.send('Tracing.start', { categories, transferMode: 'ReturnAsStream' });
+        await withTimeout(
+            cdp.send('Tracing.start', { categories, transferMode: 'ReturnAsStream' }),
+            timeoutMs,
+            'Tracing.start',
+        );
         started = true;
     } catch (startError) {
         errors.push(`Tracing start failed: ${errorMessage(startError)}`);
@@ -307,20 +329,30 @@ export async function runWithBrowserTrace({
     let streamedBytes = 0;
     let truncated = false;
     let stopError = null;
+    let drainError = null;
+    let missingStream = false;
     let complete = null;
     if (started && cdp) {
         try {
-            await cdp.send('Tracing.end');
+            await withTimeout(cdp.send('Tracing.end'), timeoutMs, 'Tracing.end');
             const completeEvent = await withTimeout(tracingCompletePromise, timeoutMs, 'Tracing completion');
             complete =
                 completeEvent && typeof completeEvent === 'object'
-                    ? { streamSize: Number.isFinite(completeEvent.streamSize) ? completeEvent.streamSize : null }
+                    ? {
+                          streamSize: Number.isFinite(completeEvent.streamSize) ? completeEvent.streamSize : null,
+                          hasStream: traceStreamHandle !== null,
+                      }
                     : null;
+            if (traceStreamHandle === null && complete?.streamSize > 0) {
+                missingStream = true;
+                errors.push('Tracing completion did not provide a stream handle');
+            }
         } catch (traceStopError) {
             stopError = errorMessage(traceStopError);
             errors.push(`Tracing stop failed: ${stopError}`);
         }
-        for (const handle of [...streamHandles]) {
+        if (traceStreamHandle !== null && !stopError) {
+            const handle = traceStreamHandle;
             try {
                 let eof = false;
                 let reads = 0;
@@ -353,14 +385,15 @@ export async function runWithBrowserTrace({
                     }
                 }
             } catch (readError) {
-                errors.push(`IO.read failed: ${errorMessage(readError)}`);
+                drainError = errorMessage(readError);
+                errors.push(`IO.read failed: ${drainError}`);
             }
         }
     }
     let summary = null;
     let parseError = null;
     let rawText = null;
-    if (!truncated && !stopError && retainedBytes > 0) {
+    if (!truncated && !stopError && !missingStream && !drainError && retainedBytes > 0) {
         rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
         try {
             summary = summarizeTrace(JSON.parse(rawText));
@@ -368,14 +401,26 @@ export async function runWithBrowserTrace({
             parseError = errorMessage(parseTraceError);
         }
     }
-    for (const handle of [...streamHandles]) await closeHandle(handle);
+    if (traceStreamHandle !== null) await closeHandle(traceStreamHandle);
     if (cdp) {
         try {
-            await cdp.detach();
+            await withTimeout(Promise.resolve().then(() => cdp.detach()), timeoutMs, 'CDP detach');
         } catch (detachError) {
             errors.push(`CDP detach failed: ${errorMessage(detachError)}`);
         }
     }
+    const incomplete = Boolean(stopError || missingStream || drainError);
+    const status = !started
+        ? 'not-started'
+        : incomplete
+          ? 'incomplete'
+          : truncated
+            ? 'truncated'
+            : retainedBytes === 0
+              ? 'empty'
+              : parseError
+                ? 'unparseable'
+                : 'complete';
     return {
         result,
         error,
@@ -383,8 +428,9 @@ export async function runWithBrowserTrace({
             categories,
             transferMode: 'ReturnAsStream',
             started,
-            streamCount: streamHandles.length,
-            retainedBytes: truncated || stopError ? 0 : retainedBytes,
+            status,
+            streamCount: traceStreamHandle !== null ? 1 : 0,
+            retainedBytes: truncated || incomplete ? 0 : retainedBytes,
             streamedBytes,
             maxBytes: maxTraceBytes,
             truncated,
