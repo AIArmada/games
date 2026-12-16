@@ -7,7 +7,7 @@ import {
     AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog';
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import type { GameProps, Locale } from '../../resources/js/features/games/contracts';
 import { useGameMenuItems } from '../../resources/js/features/games/gameMenu';
@@ -440,6 +440,209 @@ function CandidatePad({
     );
 }
 
+type SudokuCellProps = {
+    index: number;
+    present: boolean;
+    value: number;
+    given: boolean;
+    notes: number;
+    conflict: boolean;
+    incorrect: boolean;
+    invalid: boolean;
+    selected: boolean;
+    peer: boolean;
+    highlight: boolean;
+    ignited: boolean;
+    vision: boolean;
+    technique: boolean;
+    hint: boolean;
+    gardenComplete: boolean;
+    finished: boolean;
+    disabled: boolean;
+    pruned: boolean;
+    placementSeq: number | null;
+    waveOrder: number | null;
+    copy: (typeof translations)[Locale];
+    registerRef: (element: HTMLButtonElement | null) => void;
+    onActivate: () => void;
+    onSelectFocus: () => void;
+    onSweep: (event: PointerEvent<HTMLButtonElement>) => void;
+};
+
+const SudokuCell = memo(function SudokuCell({
+    index,
+    present,
+    value,
+    given,
+    notes,
+    conflict,
+    incorrect,
+    invalid,
+    selected,
+    peer,
+    highlight,
+    ignited,
+    vision,
+    technique,
+    hint,
+    gardenComplete,
+    finished,
+    disabled,
+    pruned,
+    placementSeq,
+    waveOrder,
+    copy,
+    registerRef,
+    onActivate,
+    onSelectFocus,
+    onSweep,
+}: SudokuCellProps) {
+    const garden = boxOf(index);
+    const row = rowOf(index);
+    const column = colOf(index);
+    const invalidCell = invalid && incorrect;
+    const justPlaced = placementSeq !== null;
+    const label = present
+        ? [
+              copy.row + ' ' + (row + 1),
+              copy.column + ' ' + (column + 1),
+              value || copy.empty,
+              given ? copy.given : '',
+              notes ? copy.pencil + ' ' + digits(notes).join(', ') : '',
+              conflict ? copy.conflict : invalidCell ? copy.wrong : '',
+              ignited ? copy.ready : '',
+          ]
+              .filter(Boolean)
+              .join(', ')
+        : '';
+    return (
+        <button
+            ref={registerRef}
+            type="button"
+            data-testid={'sudoku-cell-' + index}
+            data-value={value}
+            data-given={given}
+            data-notes={notes}
+            data-conflict={conflict}
+            data-incorrect={invalidCell}
+            data-selected={selected}
+            data-ignited={ignited}
+            data-highlighted={highlight}
+            aria-label={label}
+            aria-pressed={selected}
+            tabIndex={selected ? 0 : -1}
+            disabled={disabled}
+            onClick={onActivate}
+            onFocus={onSelectFocus}
+            onPointerEnter={onSweep}
+            className={
+                'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-none focus-visible:outline-3 focus-visible:outline-amber-300 ' +
+                (given
+                    ? 'border-stone-700 bg-linear-to-b from-stone-600 to-stone-800 text-amber-50 shadow-[inset_0_2px_0_rgba(255,255,255,.18),inset_0_-3px_0_rgba(0,0,0,.35)]'
+                    : value
+                      ? conflict
+                          ? 'border-rose-300/70 bg-linear-to-b from-rose-300 to-rose-500 text-rose-950'
+                          : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),inset_0_-3px_0_rgba(0,0,0,.25)]'
+                      : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
+                (peer && !given && !invalidCell
+                    ? ' before:pointer-events-none before:absolute before:inset-0 before:bg-white/10'
+                    : '') +
+                (hint && !selected ? ' ring-2 ring-sky-300/80' : '') +
+                (technique && !selected ? ' ring-2 ring-violet-300' : '') +
+                (invalidCell ? ' brightness-75 saturate-50' : '') +
+                (column < 8 ? (column === 2 || column === 5 ? ' border-r-[3px]' : ' border-r') : '') +
+                (row < 8 ? (row === 2 || row === 5 ? ' border-b-[3px]' : ' border-b') : '')
+            }
+            style={{
+                borderColor: '#e6d7a8',
+                ...(present && !value
+                    ? {
+                          background: `linear-gradient(160deg, ${GARDEN_TINTS[garden][0]}8c, ${GARDEN_TINTS[garden][1]}73)`,
+                      }
+                    : {}),
+                ...(gardenComplete && !selected ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.45)' } : {}),
+                ...(highlight && value && !conflict
+                    ? {
+                          background: 'linear-gradient(180deg, #fbbf24, #f97316)',
+                          color: '#451a03',
+                          boxShadow: 'inset 0 0 0 2px rgba(146,64,14,.9)',
+                      }
+                    : {}),
+                ...(highlight && conflict && !selected ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)' } : {}),
+                ...(finished ? { animation: 'sg-bloom 1s ease-out both', animationDelay: `${garden * 140}ms` } : {}),
+                ...(ignited && !selected && !vision ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)' } : {}),
+                ...(vision && !selected
+                    ? {
+                          boxShadow: ignited
+                              ? 'inset 0 0 0 2px rgba(251,191,36,.95), inset 0 0 0 4px rgba(103,232,249,.95)'
+                              : 'inset 0 0 0 2px rgba(103,232,249,.95)',
+                      }
+                    : {}),
+                ...(selected
+                    ? {
+                          boxShadow: vision
+                              ? 'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95), inset 0 0 0 7px rgba(103,232,249,.95)'
+                              : 'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95)',
+                      }
+                    : {}),
+                ...(waveOrder !== null
+                    ? {
+                          animation: 'sg-unitwave .9s ease-out both',
+                          animationDelay: `${waveOrder * 70}ms`,
+                      }
+                    : {}),
+            }}
+        >
+            {conflict && (
+                <svg
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 size-full text-rose-900/70"
+                    viewBox="0 0 10 10"
+                    preserveAspectRatio="none"
+                >
+                    <path d="M0 10 L10 0 M2 10 L10 2 M0 7 L5 10" stroke="currentColor" strokeWidth="0.5" fill="none" />
+                </svg>
+            )}
+            {value ? (
+                <span
+                    key={justPlaced ? `placed-${placementSeq}` : `value-${value}`}
+                    className={justPlaced ? '[animation:sg-pop_.35s_ease-out]' : ''}
+                >
+                    {value}
+                </span>
+            ) : notes ? (
+                <span className="grid w-full grid-cols-3 px-1 text-[clamp(0.55rem,1.7cqi,1.4rem)] leading-tight text-teal-100/85">
+                    {numbers.map((n) => (
+                        <span key={n} className={notes & (1 << (n - 1)) ? '' : 'opacity-0'}>
+                            {n}
+                        </span>
+                    ))}
+                </span>
+            ) : ignited ? (
+                <span
+                    aria-hidden="true"
+                    data-testid={'sudoku-ignited-marker-' + index}
+                    className="size-2 rounded-full bg-amber-300"
+                />
+            ) : null}
+            {invalidCell && (
+                <span aria-hidden="true" className="absolute right-0.5 top-0 text-[0.6rem] font-black text-white">
+                    ×
+                </span>
+            )}
+            {pruned && (
+                <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg bg-cyan-300/35" />
+            )}
+            {justPlaced && value ? (
+                <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-lg border-2 border-amber-100 [animation:sg-ring_.55s_ease-out_both]"
+                />
+            ) : null}
+        </button>
+    );
+});
+
 export default function Game({ locale }: GameProps) {
     const copy = translations[locale];
     const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -456,6 +659,33 @@ export default function Game({ locale }: GameProps) {
     const prunedTimer = useRef<number | undefined>(undefined);
     const holdTimer = useRef<number | undefined>(undefined);
     const holdFired = useRef(false);
+    const cellDispatch = useRef<{
+        select: (index: number, focus?: boolean) => void;
+        cellActivated: (index: number) => void;
+        cellSwept: (index: number, event: PointerEvent<HTMLButtonElement>) => void;
+    }>({
+        select: () => {},
+        cellActivated: () => {},
+        cellSwept: () => {},
+    });
+    const cellCallbacks = useMemo(
+        () =>
+            Array.from({ length: 81 }, (_, index) => ({
+                registerRef: (element: HTMLButtonElement | null) => {
+                    buttons.current[index] = element;
+                },
+                activate: () => {
+                    cellDispatch.current.cellActivated(index);
+                },
+                selectFocus: () => {
+                    cellDispatch.current.select(index, false);
+                },
+                sweep: (event: PointerEvent<HTMLButtonElement>) => {
+                    cellDispatch.current.cellSwept(index, event);
+                },
+            })),
+        [],
+    );
 
     const [board, setBoard] = useState<Board | null>(null);
     const [selected, setSelected] = useState(-1);
@@ -1199,6 +1429,10 @@ export default function Game({ locale }: GameProps) {
         }
     }
 
+    useLayoutEffect(() => {
+        cellDispatch.current = { select, cellActivated, cellSwept };
+    });
+
     const controlClass =
         'min-h-10 rounded-xl border border-white/15 bg-white/5 px-1.5 py-1.5 text-xs font-bold text-teal-50 transition hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-amber-300 disabled:opacity-40 sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm md:border-[#182b29]/25 md:text-[#182b29]';
 
@@ -1419,193 +1653,37 @@ export default function Game({ locale }: GameProps) {
                             {Array.from({ length: 81 }, (_, index) => {
                                 const garden = boxOf(index);
                                 const cell = board?.cells[index];
-                                const isSelected = selected === index;
-                                const isPeer = selected >= 0 && related(index, selected);
-                                const isHighlighted = highlightDigit !== null && cell?.value === highlightDigit;
-                                const invalid = Boolean(checked && cell?.incorrect);
-                                const isIgnited = Boolean(board && ignited[index] && !finished);
-                                const inVision = visionHomes.has(index);
-                                const inTechnique = techniqueCells.has(index);
-                                const inHint = hintCells.has(index);
-                                const justPlaced = lastPlaced?.index === index;
-                                const label = cell
-                                    ? [
-                                          copy.row + ' ' + (rowOf(index) + 1),
-                                          copy.column + ' ' + (colOf(index) + 1),
-                                          cell.value || copy.empty,
-                                          cell.given ? copy.given : '',
-                                          cell.notes ? copy.pencil + ' ' + digits(cell.notes).join(', ') : '',
-                                          cell.conflict ? copy.conflict : invalid ? copy.wrong : '',
-                                          isIgnited ? copy.ready : '',
-                                      ]
-                                          .filter(Boolean)
-                                          .join(', ')
-                                    : '';
+                                const callbacks = cellCallbacks[index];
                                 return (
-                                    <button
+                                    <SudokuCell
                                         key={index}
-                                        ref={(element) => {
-                                            buttons.current[index] = element;
-                                        }}
-                                        type="button"
-                                        data-testid={'sudoku-cell-' + index}
-                                        data-value={cell?.value ?? 0}
-                                        data-given={cell?.given ?? false}
-                                        data-notes={cell?.notes ?? 0}
-                                        data-conflict={cell?.conflict ?? false}
-                                        data-incorrect={invalid}
-                                        data-selected={isSelected}
-                                        data-ignited={isIgnited}
-                                        data-highlighted={isHighlighted}
-                                        aria-label={label}
-                                        aria-pressed={isSelected}
-                                        tabIndex={isSelected ? 0 : -1}
+                                        index={index}
+                                        present={Boolean(cell)}
+                                        value={cell?.value ?? 0}
+                                        given={cell?.given ?? false}
+                                        notes={cell?.notes ?? 0}
+                                        conflict={cell?.conflict ?? false}
+                                        incorrect={cell?.incorrect ?? false}
+                                        invalid={Boolean(checked && cell?.incorrect)}
+                                        selected={selected === index}
+                                        peer={selected >= 0 && related(index, selected)}
+                                        highlight={highlightDigit !== null && cell?.value === highlightDigit}
+                                        ignited={Boolean(board && ignited[index] && !finished)}
+                                        vision={visionHomes.has(index)}
+                                        technique={techniqueCells.has(index)}
+                                        hint={hintCells.has(index)}
+                                        gardenComplete={Boolean(completed[garden + 18])}
+                                        finished={finished}
                                         disabled={!board || paused}
-                                        onClick={() => cellActivated(index)}
-                                        onFocus={() => select(index, false)}
-                                        onPointerEnter={(event) => cellSwept(index, event)}
-                                        className={
-                                            'relative grid aspect-square w-full touch-manipulation place-items-center overflow-hidden text-[5cqi] leading-none font-black transition-none focus-visible:outline-3 focus-visible:outline-amber-300 ' +
-                                            (cell?.given
-                                                ? 'border-stone-700 bg-linear-to-b from-stone-600 to-stone-800 text-amber-50 shadow-[inset_0_2px_0_rgba(255,255,255,.18),inset_0_-3px_0_rgba(0,0,0,.35)]'
-                                                : cell?.value
-                                                  ? cell.conflict
-                                                      ? 'border-rose-300/70 bg-linear-to-b from-rose-300 to-rose-500 text-rose-950'
-                                                      : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),inset_0_-3px_0_rgba(0,0,0,.25)]'
-                                                  : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
-                                            (isPeer && !cell?.given && !invalid
-                                                ? ' before:pointer-events-none before:absolute before:inset-0 before:bg-white/10'
-                                                : '') +
-                                            (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
-                                            (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
-                                            (invalid ? ' brightness-75 saturate-50' : '') +
-                                            (colOf(index) < 8
-                                                ? colOf(index) === 2 || colOf(index) === 5
-                                                    ? ' border-r-[3px]'
-                                                    : ' border-r'
-                                                : '') +
-                                            (rowOf(index) < 8
-                                                ? rowOf(index) === 2 || rowOf(index) === 5
-                                                    ? ' border-b-[3px]'
-                                                    : ' border-b'
-                                                : '')
-                                        }
-                                        style={{
-                                            borderColor: '#e6d7a8',
-                                            ...(cell && !cell.value
-                                                ? {
-                                                      background: `linear-gradient(160deg, ${GARDEN_TINTS[garden][0]}8c, ${GARDEN_TINTS[garden][1]}73)`,
-                                                  }
-                                                : {}),
-                                            ...(completed[garden + 18] && !isSelected
-                                                ? { boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.45)' }
-                                                : {}),
-                                            ...(isHighlighted && cell?.value && !cell.conflict
-                                                ? {
-                                                      background: 'linear-gradient(180deg, #fbbf24, #f97316)',
-                                                      color: '#451a03',
-                                                      boxShadow: 'inset 0 0 0 2px rgba(146,64,14,.9)',
-                                                  }
-                                                : {}),
-                                            ...(isHighlighted && cell?.conflict && !isSelected
-                                                ? {
-                                                      boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)',
-                                                  }
-                                                : {}),
-                                            ...(finished
-                                                ? {
-                                                      animation: 'sg-bloom 1s ease-out both',
-                                                      animationDelay: `${garden * 140}ms`,
-                                                  }
-                                                : {}),
-                                            ...(isIgnited && !isSelected && !inVision
-                                                ? {
-                                                      boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)',
-                                                  }
-                                                : {}),
-                                            ...(inVision && !isSelected
-                                                ? {
-                                                      boxShadow: isIgnited
-                                                          ? 'inset 0 0 0 2px rgba(251,191,36,.95), inset 0 0 0 4px rgba(103,232,249,.95)'
-                                                          : 'inset 0 0 0 2px rgba(103,232,249,.95)',
-                                                  }
-                                                : {}),
-                                            ...(isSelected
-                                                ? {
-                                                      boxShadow: inVision
-                                                          ? 'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95), inset 0 0 0 7px rgba(103,232,249,.95)'
-                                                          : 'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95)',
-                                                  }
-                                                : {}),
-                                            ...(celebrationOrder.has(index)
-                                                ? {
-                                                      animation: 'sg-unitwave .9s ease-out both',
-                                                      animationDelay: `${(celebrationOrder.get(index) ?? 0) * 70}ms`,
-                                                  }
-                                                : {}),
-                                        }}
-                                    >
-                                        {cell?.conflict && (
-                                            <svg
-                                                aria-hidden="true"
-                                                className="pointer-events-none absolute inset-0 size-full text-rose-900/70"
-                                                viewBox="0 0 10 10"
-                                                preserveAspectRatio="none"
-                                            >
-                                                <path
-                                                    d="M0 10 L10 0 M2 10 L10 2 M0 7 L5 10"
-                                                    stroke="currentColor"
-                                                    strokeWidth="0.5"
-                                                    fill="none"
-                                                />
-                                            </svg>
-                                        )}
-                                        {cell?.value ? (
-                                            <span
-                                                key={justPlaced ? `placed-${lastPlaced?.seq}` : `value-${cell.value}`}
-                                                className={justPlaced ? '[animation:sg-pop_.35s_ease-out]' : ''}
-                                            >
-                                                {cell.value}
-                                            </span>
-                                        ) : cell?.notes ? (
-                                            <span className="grid w-full grid-cols-3 px-1 text-[clamp(0.55rem,1.7cqi,1.4rem)] leading-tight text-teal-100/85">
-                                                {numbers.map((n) => (
-                                                    <span
-                                                        key={n}
-                                                        className={cell.notes & (1 << (n - 1)) ? '' : 'opacity-0'}
-                                                    >
-                                                        {n}
-                                                    </span>
-                                                ))}
-                                            </span>
-                                        ) : isIgnited ? (
-                                            <span
-                                                aria-hidden="true"
-                                                data-testid={'sudoku-ignited-marker-' + index}
-                                                className="size-2 rounded-full bg-amber-300"
-                                            />
-                                        ) : null}
-                                        {invalid && (
-                                            <span
-                                                aria-hidden="true"
-                                                className="absolute right-0.5 top-0 text-[0.6rem] font-black text-white"
-                                            >
-                                                ×
-                                            </span>
-                                        )}
-                                        {prunedCells.includes(index) && (
-                                            <span
-                                                aria-hidden="true"
-                                                className="pointer-events-none absolute inset-0 rounded-lg bg-cyan-300/35"
-                                            />
-                                        )}
-                                        {justPlaced && cell?.value ? (
-                                            <span
-                                                aria-hidden="true"
-                                                className="pointer-events-none absolute inset-0 rounded-lg border-2 border-amber-100 [animation:sg-ring_.55s_ease-out_both]"
-                                            />
-                                        ) : null}
-                                    </button>
+                                        pruned={prunedCells.includes(index)}
+                                        placementSeq={lastPlaced?.index === index ? lastPlaced.seq : null}
+                                        waveOrder={celebrationOrder.get(index) ?? null}
+                                        copy={copy}
+                                        registerRef={callbacks.registerRef}
+                                        onActivate={callbacks.activate}
+                                        onSelectFocus={callbacks.selectFocus}
+                                        onSweep={callbacks.sweep}
+                                    />
                                 );
                             })}
                         </div>
