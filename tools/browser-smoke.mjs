@@ -1112,11 +1112,22 @@ try {
             await page.waitForFunction(() => window.presentationFullscreenProbe.requests === 1);
             await page.keyboard.press('Escape');
             await pendingEnter.waitFor();
+            const firstClose = page.waitForResponse(
+                (response) =>
+                    response.url() === base + '/api/rooms/' + roomCode &&
+                    response.request().method() === 'DELETE',
+            );
             await page.getByRole('button', { name: 'Close room' }).click();
+            const closedFirstRoom = await firstClose;
+            assert.ok(closedFirstRoom.ok(), 'First room close failed');
             for (const player of guests) {
                 await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
             }
+            await page.getByRole('button', { name: 'Create a room' }).waitFor();
             await page.getByRole('heading', { name: 'Host lobby' }).waitFor({ state: 'detached' });
+            await page.waitForFunction(() =>
+                [...window.presentationFullscreenProbe.screens].every((screen) => !screen.isConnected),
+            );
             assert.equal(
                 await page.evaluate(() =>
                     [...window.presentationFullscreenProbe.screens].every((screen) => !screen.isConnected),
