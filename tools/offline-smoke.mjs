@@ -84,6 +84,152 @@ try {
     );
     assert.deepEqual(remaining.sort(), cached.urls.sort());
     assert.deepEqual(errors, []);
+
+    async function offlineCacheInventory(targetPage) {
+        return targetPage.evaluate(async () => {
+            const names = (await caches.keys()).filter((name) => name.startsWith('playroom-offline-')).sort();
+            const urls = [];
+            for (const name of names) {
+                const cache = await caches.open(name);
+                urls.push(...(await cache.keys()).map((request) => new URL(request.url).pathname));
+            }
+            return { names, urls: urls.sort() };
+        });
+    }
+
+    async function verifyUnsupportedOfflineInstall({ id, locale, ready, reason, fullPack, webgl, wasm, contrast }) {
+        const scenarioBrowser = webgl ? await chromium.launch({ args: ['--disable-webgl'] }) : browser;
+        const scenarioContext = await scenarioBrowser.newContext({ locale });
+        try {
+            if (wasm) {
+                await scenarioContext.addInitScript(() => {
+                    Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true });
+                });
+            }
+            const scenarioPage = await scenarioContext.newPage();
+            const requests = [];
+            const track = (request) => requests.push(new URL(request.url()).pathname);
+            scenarioContext.on('request', track);
+            scenarioPage.on('request', track);
+            const scenarioErrors = [];
+            scenarioPage.on('pageerror', (error) => scenarioErrors.push(error.message));
+            await scenarioPage.goto(origin + '/offline/index.html');
+            await scenarioPage.getByTestId('offline-status').filter({ hasText: ready }).waitFor({ timeout: 120_000 });
+            const baseline = await offlineCacheInventory(scenarioPage);
+            assert.equal(baseline.names.length, 1);
+            requests.length = 0;
+            const manage = scenarioPage.getByTestId('offline-manage-' + id);
+            await manage.waitFor();
+            assert.equal(await manage.isDisabled(), true, 'Unsupported offline pack must not be downloadable: ' + id);
+            await scenarioPage.getByText(reason, { exact: true }).waitFor();
+            await scenarioPage.getByText(fullPack, { exact: true }).waitFor();
+            await manage.click({ force: true });
+            await scenarioPage.waitForLoadState('networkidle');
+            assert.deepEqual(await offlineCacheInventory(scenarioPage), baseline);
+            assert.deepEqual(
+                requests.filter((pathname) => pathname.startsWith('/offline/assets/') || pathname.endsWith('.wasm')),
+                [],
+            );
+            if (contrast) {
+                const contrastManage = scenarioPage.getByTestId('offline-manage-' + contrast);
+                assert.equal(await contrastManage.isDisabled(), false);
+                await contrastManage.click();
+                const contrastPlay = scenarioPage.getByTestId('offline-game-' + contrast);
+                await contrastPlay.waitFor();
+                await contrastPlay.click();
+                await scenarioPage.getByRole('button', { name: 'Start challenge', exact: true }).click();
+                await scenarioPage.getByRole('button', { name: 'TAP!', exact: true }).waitFor();
+                await scenarioPage.getByRole('button', { name: /All games/ }).click();
+                await scenarioPage.getByTestId('offline-manage-' + contrast).click();
+                await contrastPlay.waitFor({ state: 'detached' });
+                assert.deepEqual(await offlineCacheInventory(scenarioPage), baseline);
+            }
+            assert.deepEqual(scenarioErrors, []);
+            console.log('Unsupported offline installation rejected: ' + id);
+        } finally {
+            await scenarioContext.close();
+            if (webgl) await scenarioBrowser.close();
+        }
+    }
+
+    await verifyUnsupportedOfflineInstall({
+        id: 'skyline-sprint',
+        locale: 'en-US',
+        ready: 'Library ready',
+        reason: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
+        fullPack: 'This download contains every browser mode for this game. Supported modes remain available online.',
+        webgl: true,
+        contrast: 'fast-tap',
+    });
+    async function verifyInstalledPackCapability({ id, ready, reason, playDisabled }) {
+        const scenarioContext = await browser.newContext({ locale: 'en-US' });
+        try {
+            await scenarioContext.addInitScript(() => {
+                if (sessionStorage.getItem('verification.no-webgl') !== 'yes') return;
+                const getContext = Reflect.get(HTMLCanvasElement.prototype, 'getContext');
+                HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+                    return type === 'webgl2' ? null : Reflect.apply(getContext, this, [type, ...args]);
+                };
+            });
+            const scenarioPage = await scenarioContext.newPage();
+            const scenarioErrors = [];
+            scenarioPage.on('pageerror', (error) => scenarioErrors.push(error.message));
+            await scenarioPage.goto(origin + '/offline/index.html');
+            await scenarioPage.getByTestId('offline-status').filter({ hasText: ready }).waitFor({ timeout: 120_000 });
+            const baseline = await offlineCacheInventory(scenarioPage);
+            const manage = scenarioPage.getByTestId('offline-manage-' + id);
+            await manage.click();
+            const play = scenarioPage.getByTestId('offline-game-' + id);
+            await play.waitFor();
+            assert.ok((await offlineCacheInventory(scenarioPage)).urls.length > baseline.urls.length);
+            await scenarioPage.evaluate(() => sessionStorage.setItem('verification.no-webgl', 'yes'));
+            await scenarioPage.reload();
+            await scenarioPage.getByTestId('offline-status').filter({ hasText: ready }).waitFor({ timeout: 120_000 });
+            await play.waitFor();
+            assert.equal(await play.isDisabled(), playDisabled);
+            assert.equal(await manage.isDisabled(), false, 'Installed pack must stay removable: ' + id);
+            await scenarioPage.getByText(reason, { exact: true }).waitFor();
+            if (!playDisabled) {
+                await play.click();
+                await scenarioPage.getByRole('button', { name: '+2', exact: true }).click();
+                await scenarioPage.getByText('2', { exact: true }).waitFor();
+                await scenarioPage.getByRole('button', { name: /All games/ }).click();
+                await play.waitFor();
+            }
+            await manage.click();
+            await play.waitFor({ state: 'detached' });
+            assert.deepEqual(await offlineCacheInventory(scenarioPage), baseline);
+            assert.deepEqual(scenarioErrors, []);
+            console.log('Installed offline pack capability state verified: ' + id);
+        } finally {
+            await scenarioContext.close();
+        }
+    }
+
+    await verifyInstalledPackCapability({
+        id: 'skyline-sprint',
+        ready: 'Library ready',
+        reason: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
+        playDisabled: true,
+    });
+    if ((await page.getByTestId('offline-manage-verification-typescript-fixture').count()) > 0) {
+        await verifyInstalledPackCapability({
+            id: 'verification-typescript-fixture',
+            ready: 'Library ready',
+            reason: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
+            playDisabled: false,
+        });
+    }
+
+    await verifyUnsupportedOfflineInstall({
+        id: 'fast-tap',
+        locale: 'ms-MY',
+        ready: 'Pustaka sedia',
+        reason: 'Permainan ini memerlukan WebAssembly, yang tidak tersedia dalam pelayar ini.',
+        fullPack:
+            'Muat turun ini mengandungi setiap mod pelayar untuk permainan ini. Mod yang disokong kekal tersedia dalam talian.',
+        wasm: true,
+    });
     console.log('Offline library cold reload and selected cartridge checks passed with networking disabled');
 } finally {
     await browser.close();

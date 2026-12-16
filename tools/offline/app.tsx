@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { createRoot } from 'react-dom/client';
 import BrowserGame from '../../resources/js/features/games/BrowserGame';
+import { supportsGameMode, unsupportedRequirement } from '../../resources/js/features/games/DeviceCapabilityGate';
 import GameMenuButton from '../../resources/js/features/games/GameMenuButton';
 import { GameMenuProvider } from '../../resources/js/features/games/gameMenu';
 import type { GameManifest } from '../../resources/js/features/games/contracts';
@@ -123,6 +124,8 @@ function App() {
     const [busy, setBusy] = useState<string>();
     const [failed, setFailed] = useState<string>();
     async function updateGame(id: string) {
+        const game = __OFFLINE_CATALOG__.find((candidate) => candidate.id === id);
+        if (game && !library[id]?.installed && browserModes(game).some((mode) => !supportsGameMode(game, mode))) return;
         setBusy(id);
         setFailed(undefined);
         try {
@@ -199,6 +202,18 @@ function App() {
                             const item = library[game.id];
                             const title = game.translations[locale].title;
                             const action = item?.installed ? (ms ? 'Padam' : 'Remove') : ms ? 'Muat turun' : 'Download';
+                            const unsupportedModes = browserModes(game).filter(
+                                (mode) => !supportsGameMode(game, mode),
+                            );
+                            const supportedModes = browserModes(game).length - unsupportedModes.length;
+                            const reasons = [
+                                ...new Set(
+                                    unsupportedModes.flatMap((mode) => {
+                                        const reason = unsupportedRequirement(game, mode);
+                                        return reason ? [reason] : [];
+                                    }),
+                                ),
+                            ];
                             return (
                                 <article key={game.id} className="rounded-2xl border border-[#e5ddcd] bg-white p-5">
                                     <h2 className="text-xl font-black">{title}</h2>
@@ -213,9 +228,9 @@ function App() {
                                                 <button
                                                     type="button"
                                                     data-testid={'offline-game-' + game.id}
-                                                    disabled={busy === game.id}
+                                                    disabled={busy === game.id || supportedModes === 0}
                                                     onClick={() => setSelected(game)}
-                                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white"
+                                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-60"
                                                 >
                                                     {ms ? 'Main' : 'Play'} · {title}
                                                 </button>
@@ -223,7 +238,14 @@ function App() {
                                             <Button
                                                 data-testid={'offline-manage-' + game.id}
                                                 aria-label={action + ' ' + title}
-                                                disabled={Boolean(busy)}
+                                                aria-describedby={
+                                                    !item.installed && unsupportedModes.length
+                                                        ? 'offline-requirement-' + game.id
+                                                        : undefined
+                                                }
+                                                disabled={
+                                                    Boolean(busy) || (!item.installed && unsupportedModes.length > 0)
+                                                }
                                                 className="rounded-xl bg-[#196f62]/10 px-4 py-3 font-bold text-[#196f62] disabled:opacity-60"
                                                 onClick={() => updateGame(game.id)}
                                             >
@@ -234,6 +256,16 @@ function App() {
                                                             ? Math.ceil(item.bytes / 1024) + ' KiB'
                                                             : (item.bytes / 1024 ** 2).toFixed(1) + ' MiB')}
                                             </Button>
+                                        </div>
+                                    )}
+                                    {unsupportedModes.length > 0 && (
+                                        <div id={'offline-requirement-' + game.id} className="mt-3 text-sm">
+                                            {reasons.map((reason) => (
+                                                <p key={reason} role="alert" className="font-bold">
+                                                    {reason === 'wasm' ? copy.requiresWasm : copy.requiresWebgl2}
+                                                </p>
+                                            ))}
+                                            {!item?.installed && <p>{copy.offlineDownloadAllModes}</p>}
                                         </div>
                                     )}
                                     {failed === game.id && (

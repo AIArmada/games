@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -804,7 +805,71 @@ try {
                 assert.equal(rejected.status(), 409);
             }
             await expandRoster(game.manifest.modes.party.minPlayers);
-            const verify = await startGame(game);
+            let verify;
+            if (game.manifest.id === 'verification-party-fixture') {
+                const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
+                const fixtureEntry = manifest['games/verification-party-fixture/Party.tsx']?.file;
+                const fastTapEntry = manifest['games/fast-tap/Party.tsx']?.file;
+                assert.ok(fixtureEntry && fastTapEntry, 'Fixture party entries missing from build manifest');
+                const requests = [];
+                const track = (request) => requests.push(new URL(request.url()).pathname);
+                page.on('request', track);
+                try {
+                    await page.addInitScript(() => {
+                        if (sessionStorage.getItem('verification.no-webgl') !== 'yes') return;
+                        const getContext = Reflect.get(HTMLCanvasElement.prototype, 'getContext');
+                        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+                            return type === 'webgl2' ? null : Reflect.apply(getContext, this, [type, ...args]);
+                        };
+                    });
+                    await page.evaluate(() => sessionStorage.setItem('verification.no-webgl', 'yes'));
+                    await page.reload();
+                    await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+                    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+                    const fastTapStart = page.getByRole('button', { name: 'Start Fast Tap', exact: true });
+                    await fastTapStart.focus();
+                    await fastTapStart.hover();
+                    await page.waitForFunction(
+                        (entry) =>
+                            performance
+                                .getEntriesByType('resource')
+                                .some((resource) => new URL(resource.name).pathname === entry),
+                        '/build/' + fastTapEntry,
+                    );
+                    assert.ok(requests.includes('/build/' + fastTapEntry), 'Supported host prefetch was not tracked');
+                    const fixtureStart = page.getByRole('button', {
+                        name: 'Start Party-only verification fixture',
+                        exact: true,
+                    });
+                    assert.equal(await fixtureStart.isEnabled(), true);
+                    await fixtureStart.focus();
+                    await fixtureStart.hover();
+                    await page.evaluate(
+                        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+                    );
+                    assert.ok(!requests.includes('/build/' + fixtureEntry), 'Unsupported host prefetched fixture');
+                    const { hostRound, guestRounds } = await startRound(game.manifest);
+                    await page.getByRole('alert').filter({ hasText: 'This 3D game requires WebGL 2' }).waitFor();
+                    assert.ok(!requests.includes('/build/' + fixtureEntry), 'Unsupported host downloaded fixture');
+                    await page.evaluate(() => sessionStorage.removeItem('verification.no-webgl'));
+                    await page.reload();
+                    await page.getByText('Fast Tap party', { exact: true }).waitFor();
+                    const journey = await import(pathToFileURL(resolve(game.directory, 'party.test.mjs')).href);
+                    await journey.verifyStart({
+                        page,
+                        guest: guests[0],
+                        guests: [...guests],
+                        hostRound,
+                        guestRound: guestRounds[0],
+                        guestRounds,
+                    });
+                    verify = journey.default;
+                } finally {
+                    page.off('request', track);
+                }
+            } else {
+                verify = await startGame(game);
+            }
             await verify({ page, guest, guests: [...guests], display, output });
             await page
                 .getByRole('button', { name: 'Start ' + game.manifest.translations.en.title, exact: true })
@@ -826,6 +891,68 @@ try {
                 assert.equal(ranks[0], '1');
             }
             console.log('Browser party journey passed: ' + game.manifest.id + ' (' + guests.length + ' players)');
+            if (game.manifest.id === 'verification-party-fixture') {
+                const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
+                const fixtureEntry = manifest['games/verification-party-fixture/Party.tsx']?.file;
+                const fastTapEntry = manifest['games/fast-tap/Party.tsx']?.file;
+                assert.ok(fixtureEntry && fastTapEntry, 'Fixture party entries missing from build manifest');
+                const requests = [];
+                const track = (request) => requests.push(new URL(request.url()).pathname);
+                page.on('request', track);
+                try {
+                    await page.evaluate(() => sessionStorage.setItem('verification.no-webgl', 'yes'));
+                    await page.reload();
+                    await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+                    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+                    const choices = page.getByRole('checkbox');
+                    for (const choice of await choices.all()) {
+                        if (await choice.isChecked()) await choice.uncheck();
+                    }
+                    await page.getByRole('checkbox', { name: 'Fast Tap', exact: true }).check();
+                    await page.getByRole('checkbox', { name: 'Party-only verification fixture', exact: true }).check();
+                    const started = page.waitForResponse(
+                        (response) =>
+                            response.request().method() === 'POST' &&
+                            response.url().includes('/playlist/1/5/') &&
+                            response.url().includes('fast-tap') &&
+                            response.url().includes('verification-party-fixture'),
+                    );
+                    await page.getByRole('button', { name: 'Start 1-minute playlist' }).click();
+                    const response = await started;
+                    assert.ok(response.ok());
+                    const { playlist } = await response.json();
+                    assert.equal(playlist.games[0], 'fast-tap');
+                    assert.equal(playlist.games[1], 'verification-party-fixture');
+                    await page
+                        .getByTestId('playlist-progress')
+                        .filter({ hasText: '1/' + playlist.games.length })
+                        .waitFor();
+                    await page.getByText('Fast Tap party', { exact: true }).waitFor();
+                    await page.evaluate(
+                        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+                    );
+                    assert.ok(requests.includes('/build/' + fastTapEntry), 'Supported playlist round was not tracked');
+                    assert.ok(
+                        !requests.includes('/build/' + fixtureEntry),
+                        'Unsupported host prefetched fixture playlist next',
+                    );
+                    const stopped = page.waitForResponse(
+                        (stoppedResponse) =>
+                            stoppedResponse.request().method() === 'DELETE' &&
+                            stoppedResponse.url().endsWith('/api/rooms/' + roomCode + '/playlist'),
+                    );
+                    await page.getByRole('button', { name: 'Stop playlist' }).click();
+                    assert.ok((await stopped).ok());
+                    await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+                    await page.evaluate(() => sessionStorage.removeItem('verification.no-webgl'));
+                    await page.reload();
+                    await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+                    await page.getByTestId('room-realtime').filter({ hasText: 'Live connection active' }).waitFor();
+                } finally {
+                    page.off('request', track);
+                }
+                console.log('Unsupported playlist-next prefetch rejected for verification-party-fixture');
+            }
             const relationship = game.manifest.modes.party.relationship;
             if (!process.argv[2] && relationship !== 'competitive') {
                 const selector = page.getByRole('combobox', { name: 'Playlist type' });
