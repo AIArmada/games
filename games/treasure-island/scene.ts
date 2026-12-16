@@ -42,36 +42,48 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     const foam = mesh(scene, new THREE.TorusGeometry(10.48, 0.075, 6, 80), '#cff9ed', 0, -0.5, 0);
     foam.rotation.x = -Math.PI / 2;
 
+    const dummy = new THREE.Object3D();
+
+    const grass = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8), surface('#afce81'), 16);
     for (let index = 0; index < 16; index++) {
         const angle = (index * Math.PI) / 8;
         const radius = 7.8 + (index % 3) * 0.35;
-        const patch = mesh(
-            scene,
-            new THREE.CircleGeometry(0.28 + (index % 3) * 0.08, 8),
-            '#afce81',
-            Math.cos(angle) * radius,
-            0.069,
-            Math.sin(angle) * radius,
-        );
-        patch.rotation.x = -Math.PI / 2;
+        const patchRadius = 0.28 + (index % 3) * 0.08;
+        dummy.position.set(Math.cos(angle) * radius, 0.069, Math.sin(angle) * radius);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(patchRadius, patchRadius, 1);
+        dummy.updateMatrix();
+        grass.setMatrixAt(index, dummy.matrix);
     }
+    grass.instanceMatrix.needsUpdate = true;
+    grass.computeBoundingSphere();
+    if (grass.count > 0) scene.add(grass);
 
-    for (let index = 0; index < rules.obstacleCount(); index++) {
-        const x = rules.obstacleX(index);
-        const z = rules.obstacleZ(index);
-        const radius = rules.obstacleRadius(index);
-        const rock = mesh(scene, new THREE.DodecahedronGeometry(radius, 0), '#808e91', x, radius * 0.62, z);
-        rock.scale.set(1, 0.8, 0.92);
-        rock.rotation.y = index * 1.3;
-        const small = mesh(
-            scene,
-            new THREE.DodecahedronGeometry(radius * 0.36, 0),
-            '#a6b3ab',
-            x + 0.28,
-            0.23,
-            z - 0.32,
-        );
-        small.rotation.y = index;
+    const obstacleCount = rules.obstacleCount();
+    if (obstacleCount > 0) {
+        const rockGeometry = new THREE.DodecahedronGeometry(1, 0);
+        const rocks = new THREE.InstancedMesh(rockGeometry, surface('#808e91'), obstacleCount);
+        const smallRocks = new THREE.InstancedMesh(rockGeometry, surface('#a6b3ab'), obstacleCount);
+        for (let index = 0; index < obstacleCount; index++) {
+            const x = rules.obstacleX(index);
+            const z = rules.obstacleZ(index);
+            const radius = rules.obstacleRadius(index);
+            dummy.position.set(x, radius * 0.62, z);
+            dummy.rotation.set(0, index * 1.3, 0);
+            dummy.scale.set(radius, radius * 0.8, radius * 0.92);
+            dummy.updateMatrix();
+            rocks.setMatrixAt(index, dummy.matrix);
+            dummy.position.set(x + 0.28, 0.23, z - 0.32);
+            dummy.rotation.set(0, index, 0);
+            dummy.scale.set(radius * 0.36, radius * 0.36, radius * 0.36);
+            dummy.updateMatrix();
+            smallRocks.setMatrixAt(index, dummy.matrix);
+        }
+        rocks.instanceMatrix.needsUpdate = true;
+        rocks.computeBoundingSphere();
+        smallRocks.instanceMatrix.needsUpdate = true;
+        smallRocks.computeBoundingSphere();
+        scene.add(rocks, smallRocks);
     }
 
     const targets = Array.from({ length: rules.targetCount() }, (_, index) => {
@@ -104,7 +116,7 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     let previousZ = rules.z();
     let disposed = false;
 
-    const resolution = adaptiveResolution();
+    const resolution = adaptiveResolution(0.5);
 
     function draw(now: number, frameMs = 0) {
         if (disposed) return;
@@ -155,6 +167,7 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
             const geometries = new Set<THREE.BufferGeometry>();
             scene.traverse((object) => {
                 if (object instanceof THREE.Mesh) geometries.add(object.geometry);
+                if (object instanceof THREE.InstancedMesh) object.dispose();
             });
             geometries.forEach((geometry) => geometry.dispose());
             materials.forEach((material) => material.dispose());

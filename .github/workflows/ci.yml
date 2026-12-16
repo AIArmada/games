@@ -81,7 +81,7 @@ jobs:
         runs-on: ubuntu-24.04
         services:
             postgres:
-                image: ${{ needs.impact.outputs.full == 'true' && 'postgres:19.0-bookworm' || '' }}
+                image: ${{ needs.impact.outputs.full == 'true' && 'public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7' || '' }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -93,7 +93,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ needs.impact.outputs.full == 'true' && 'redis:8-alpine' || '' }}
+                image: ${{ needs.impact.outputs.full == 'true' && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -201,7 +201,7 @@ jobs:
         runs-on: ubuntu-24.04
         services:
             postgres:
-                image: postgres:19.0-bookworm
+                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -213,7 +213,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: redis:8-alpine
+                image: public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
                 ports:
                     - 6379:6379
                 options: >-
@@ -311,7 +311,7 @@ jobs:
                 feature: ${{ fromJSON(needs.impact.outputs.native_apps) }}
         services:
             postgres:
-                image: ${{ matrix.feature != 'rooms' && 'postgres:19.0-bookworm' || '' }}
+                image: ${{ matrix.feature != 'rooms' && 'public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7' || '' }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -323,7 +323,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ matrix.feature == 'rooms' && 'redis:8-alpine' || '' }}
+                image: ${{ matrix.feature == 'rooms' && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -515,7 +515,7 @@ jobs:
                 suite: ${{ fromJSON(needs.impact.outputs.runtime_suites) }}
         services:
             postgres:
-                image: postgres:19.0-bookworm
+                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -527,7 +527,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'redis:8-alpine' || '' }}
+                image: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -762,7 +762,7 @@ jobs:
                 target: ${{ fromJSON(needs.impact.outputs.scoped_browser) }}
         services:
             postgres:
-                image: postgres:19.0-bookworm
+                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -774,7 +774,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ matrix.target.party && 'redis:8-alpine' || '' }}
+                image: ${{ matrix.target.party && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -1146,7 +1146,7 @@ jobs:
         runs-on: ubuntu-24.04
         services:
             postgres:
-                image: postgres:19.0-bookworm
+                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -1158,7 +1158,7 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: redis:8-alpine
+                image: public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
                 ports:
                     - 6379:6379
                 options: >-
