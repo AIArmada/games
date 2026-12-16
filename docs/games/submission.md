@@ -6,7 +6,7 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 - [ ] Read [platform capability map](platform-capabilities.md), inspect actual contracts and current versions, and document capability selection (used/excluded/shared gap, reason, implementation owner and evidence). Do not create duplicate services or treat optional infrastructure as activated.
 
-- [ ] Unique slug, version, concept, per-mode player ranges, runtime, renderer, actual inputs, topology, display, timing, relationship, authority and result eligibility match the typed manifest. Existing cartridges with changed runtime files or manifest metadata must increase their version (`npm run games:versions -- origin/main HEAD` after committing).
+- [ ] Unique slug, version, concept, per-mode player ranges, runtime, renderer, actual inputs, topology, display, timing, relationship, authority and result eligibility match the typed manifest. Existing cartridges with changed runtime files or manifest metadata must increase their version (CI verifies this; locally `npm run games:versions -- origin/main HEAD` after committing, where local commands are permitted).
 - [ ] One owned cartridge and optional game-specific documentation; no unrelated edits, manual registry, duplicate room/runtime code, hidden placeholders, shims or stale generated artifacts.
 - [ ] EN/MS interface, instructions, game feedback, results/replay and error states; direct play needs no account.
 - [ ] All assets original or licensed with provenance, distribution terms and required notices; no tracking or external asset fetches.
@@ -29,8 +29,8 @@ Copy this checklist to the PR description. Mark only evidence-backed applicable 
 
 ## Evidence
 
-- [ ] Scoped `games:verify` (fresh local build and app running), including TypeScript rule tests or applicable native and compiled/emitted/served WASM checks. For TypeScript verify play with WebAssembly unavailable. Confirm Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass.
-- [ ] Full CI green at submitted SHA, including all discovered games. Link run and browser evidence.
+- [ ] Scoped verification evidence at the exact submitted head, by one of two routes: (a) normal local route — `games:verify` against a fresh local build with the app running, including TypeScript rule tests or applicable native and compiled/emitted/served WASM checks (for TypeScript, verify play with WebAssembly unavailable); or (b) conditional CI-only route, only when the assignment prohibits local computational verification — no local installs/builds/dev services/tests/lint were run, the exact local commands not run are listed under PR evidence fields below, and the equivalent actual CI evidence is linked instead: the `ci-impact` artifact confirming the exact head and selected slug/scope, plus the jobs CI actually ran for the contract, selected rules, applicable native/WASM checks, frontend (format, lint, types, import boundaries, production build), asset budget and private-asset checks, and browser receipt. CI may run equivalent constituent checks rather than the literal local `games:verify` command; never claim `games:verify` or any other local command executed if it did not. Confirm Rust formatting, Clippy, TypeScript, lint, import boundaries, production build, asset budget and private-asset checks pass by whichever route applies — the CI-only route changes where a check runs, not whether it must pass.
+- [ ] Full CI green at submitted SHA, including all discovered games. Link run and browser evidence. On the CI-only route, first confirm scoped CI is green at that exact head on current main (check the `ci-impact` artifact selection), then request full CI with the existing `full-ci` label (the workflow maps it to `CI_FORCE_FULL`; do not modify the workflow) and wait for the full exact-head results including the Release artifact job. Distinguish skipped jobs from passes, fix actual failures at a new head, and report service/provisioning blockers that stopped a job before the submitted code ran separately — a blocker is not a pass.
 - [ ] Record [delivery tiers](cartridge.md#delivery-tiers), incremental initial and inclusive total gzip per mode. Verify the linked approval for immersive exceptions. Export a playable action locator per browser journey. Check optional download failure and actual request timing. Record actual bytes, startup/frame metrics where measured, device/browser/resolution, and cleanup evidence. Offline claim requires actual offline journey and license notices.
 - [ ] Independent code/game review complete or explicitly pending. Human playtest and real device/accessibility review are recorded separately; do not infer them from Chromium emulation.
 
@@ -44,7 +44,7 @@ Capability selection (used, excluded, shared gaps, ownership and verification):
 
 Changed paths and scope exceptions (approved shared PR links if needed):
 
-Commands actually executed, pass/fail, exact CI run and artifacts:
+Commands actually executed, pass/fail; exact local commands not run under a CI-only assignment (if any) and any missing instructions or tools encountered; exact CI run(s), impact selection and artifacts:
 
 Measured transfer / frame / startup / lifecycle observations and environments:
 
