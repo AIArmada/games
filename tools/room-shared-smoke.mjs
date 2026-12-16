@@ -457,7 +457,10 @@ async function displayAdmissionContracts() {
         assert.equal(displayView.own_id, null);
         assert.deepEqual(displayView.pending, []);
         assert.deepEqual(displayView.displays, []);
-        assert.deepEqual(displayView.players.map((entry) => entry.id), [player.room.own_id]);
+        assert.deepEqual(
+            displayView.players.map((entry) => entry.id),
+            [player.room.own_id],
+        );
 
         const started = await request(primary, path + '/rounds/fast-tap', 'POST', host.auth);
         const round = started.round;
