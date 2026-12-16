@@ -1508,21 +1508,36 @@ export default function Game({ locale }: GameProps) {
                                                       boxShadow: 'inset 0 0 0 2px rgba(146,64,14,.9)',
                                                   }
                                                 : {}),
+                                            ...(isHighlighted && cell?.conflict && !isSelected
+                                                ? {
+                                                      boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)',
+                                                  }
+                                                : {}),
                                             ...(finished
                                                 ? {
                                                       animation: 'sg-bloom 1s ease-out both',
                                                       animationDelay: `${garden * 140}ms`,
                                                   }
                                                 : {}),
-                                            ...(isIgnited && !isSelected
+                                            ...(isIgnited && !isSelected && !inVision
                                                 ? {
                                                       boxShadow: 'inset 0 0 0 2px rgba(251,191,36,.95)',
                                                   }
                                                 : {}),
+                                            ...(inVision && !isSelected
+                                                ? {
+                                                      boxShadow: isIgnited
+                                                          ? 'inset 0 0 0 2px rgba(251,191,36,.95), inset 0 0 0 4px rgba(103,232,249,.95)'
+                                                          : completed[garden + 18]
+                                                            ? 'inset 0 0 0 2px rgba(103,232,249,.95), inset 0 0 0 4px rgba(251,191,36,.45)'
+                                                            : 'inset 0 0 0 2px rgba(103,232,249,.95)',
+                                                  }
+                                                : {}),
                                             ...(isSelected
                                                 ? {
-                                                      boxShadow:
-                                                          'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95)',
+                                                      boxShadow: inVision
+                                                          ? 'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95), inset 0 0 0 7px rgba(103,232,249,.95)'
+                                                          : 'inset 0 0 0 3px rgba(69,26,3,.95), inset 0 0 0 5px rgba(251,191,36,.95)',
                                                   }
                                                 : {}),
                                             ...(celebrationOrder.has(index)
