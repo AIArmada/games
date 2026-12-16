@@ -214,7 +214,8 @@ try {
             locale: 'en-US',
             ready: 'Library ready',
             reason: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
-            fullPack: 'This download contains every browser mode for this game. Supported modes remain available online.',
+            fullPack:
+                'This download contains every browser mode for this game. Supported modes remain available online.',
             webgl: true,
         });
     }
