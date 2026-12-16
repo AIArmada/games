@@ -161,6 +161,7 @@ export default async function verify({ page, output, browser, base }) {
         await clockContext.close();
     }
 
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTestId('appbar-account').click();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
     await page.getByTestId('app-sheet-close').click();
