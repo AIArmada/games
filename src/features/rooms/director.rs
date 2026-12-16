@@ -141,10 +141,134 @@ impl Session {
         }
     }
 
+    pub fn tick(&mut self, round_id: &str, now: i64) {
+        match self {
+            Self::Single(round) if round.id() == round_id => round.tick(now),
+            Self::Playlist(playlist) => {
+                if let Some(scheduled) = playlist.rounds.iter_mut().find(|round| round.round.id() == round_id) {
+                    scheduled.round.tick(now);
+                }
+            }
+            Self::Single(_) => {}
+        }
+    }
+
+    /// Replace one round's authoritative state from `source` while preserving every other
+    /// canonical field. Returns false when the round no longer exists in both sessions.
+    pub fn replace_round(&mut self, source: &Self, round_id: &str) -> bool {
+        fn copy(source: &PartyRound, round_id: &str) -> Option<PartyRound> {
+            (source.id() == round_id)
+                .then(|| serde_json::from_value(serde_json::to_value(source).ok()?).ok())
+                .flatten()
+        }
+
+        match (self, source) {
+            (Self::Single(destination), Self::Single(origin)) => {
+                let Some(round) = copy(origin, round_id) else {
+                    return false;
+                };
+                if destination.starts_at() != origin.starts_at() || destination.ends_at() != origin.ends_at() {
+                    return false;
+                }
+                *destination = round;
+                true
+            }
+            (Self::Playlist(destination), Self::Playlist(origin)) => {
+                let Some(from) = origin
+                    .rounds
+                    .iter()
+                    .find(|round| round.round.id() == round_id)
+                    .and_then(|round| copy(&round.round, round_id))
+                else {
+                    return false;
+                };
+                let Some(into) = destination.rounds.iter_mut().find(|round| round.round.id() == round_id) else {
+                    return false;
+                };
+                if into.round.starts_at() != from.starts_at() || into.round.ends_at() != from.ends_at() {
+                    return false;
+                }
+                into.round = from;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Realtime rounds whose deadline has passed. The canonical session may only be replaced
+    /// after each of them has a fenced authoritative terminal checkpoint.
+    pub fn pending_finalizations(&self, now: i64) -> Vec<String> {
+        match self {
+            Self::Single(round) => {
+                if super::rounds::realtime_party(round.game()) && round.ends_at() <= now {
+                    vec![round.id().to_owned()]
+                } else {
+                    Vec::new()
+                }
+            }
+            Self::Playlist(playlist) => playlist
+                .rounds
+                .iter()
+                .filter(|round| {
+                    super::rounds::realtime_party(round.round.game())
+                        && round.round.ends_at() <= now.min(playlist.end())
+                })
+                .map(|round| round.round.id().to_owned())
+                .collect(),
+        }
+    }
+
+    /// Every realtime round that has not ended, with its authoritative start. Used to index
+    /// rounds for the cross-process actor sweep.
+    pub fn realtime_schedule(&self, now: i64) -> Vec<(String, i64)> {
+        match self {
+            Self::Single(round) => {
+                if super::rounds::realtime_party(round.game()) && round.ends_at() > now {
+                    vec![(round.id().to_owned(), round.starts_at())]
+                } else {
+                    Vec::new()
+                }
+            }
+            Self::Playlist(playlist) => playlist
+                .rounds
+                .iter()
+                .filter(|round| {
+                    playlist.cancelled_at.is_none()
+                        && super::rounds::realtime_party(round.round.game())
+                        && round.round.ends_at() > now
+                })
+                .map(|round| (round.round.id().to_owned(), round.starts_at))
+                .collect(),
+        }
+    }
+
     pub fn round_view(&self, now: i64, viewer: Option<&str>) -> Option<RoundView> {
         match self {
             Self::Single(round) => Some(round.view(now, viewer)),
             Self::Playlist(playlist) => playlist.round_view(now, viewer),
+        }
+    }
+
+    /// The view for one exact round, including a completed round in a playlist.
+    pub fn round_view_by_id(&self, id: &str, now: i64) -> Option<RoundView> {
+        match self {
+            Self::Single(round) => (round.id() == id).then(|| round.view(now, None)),
+            Self::Playlist(playlist) => playlist
+                .rounds
+                .iter()
+                .find(|round| round.round.id() == id)
+                .map(|round| round.round.view(now, None)),
+        }
+    }
+
+    /// Whether the canonical session still authorizes this round's actor. A cancelled playlist,
+    /// replaced session or removed round must fail the actor closed.
+    pub fn allows_round(&self, id: &str) -> bool {
+        match self {
+            Self::Single(round) => round.id() == id,
+            Self::Playlist(playlist) => playlist.rounds.iter().any(|round| {
+                round.round.id() == id && playlist.cancelled_at.is_none_or(|cutoff| round.ends_at <= cutoff)
+            }),
         }
     }
 
@@ -635,6 +759,20 @@ mod tests {
         assert!(extended.end() < 300_000);
         assert_eq!(extended.rounds[1].starts_at, extended.rounds[0].ends_at + 10_000);
         assert_eq!(extended.view(0).games[..2], ["fast-tap", "brain-battle"]);
+    }
+
+    #[test]
+    fn cancelled_realtime_playlist_recovers_only_rounds_completed_before_cancellation() {
+        let mut playlist = Playlist::build("p".into(), 0, 60_000, roster(), 1, &["fast-tap"], 5_000).unwrap();
+        let first = playlist.rounds[0].round.id().to_owned();
+        let second = playlist.rounds[1].round.id().to_owned();
+        let cutoff = playlist.rounds[1].starts_at + 100;
+        assert!(playlist.cancel(cutoff));
+        let session = Session::Playlist(playlist);
+        assert_eq!(session.pending_finalizations(60_000), vec![first.clone()]);
+        assert!(session.realtime_schedule(60_000).is_empty());
+        assert!(session.allows_round(&first));
+        assert!(!session.allows_round(&second));
     }
 
     #[test]

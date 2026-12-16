@@ -89,6 +89,7 @@ enum ResultEligibility {
 #[serde(rename_all = "kebab-case")]
 enum Runtime {
     RustWasm,
+    Typescript,
     RustServer,
 }
 
@@ -96,7 +97,7 @@ enum Runtime {
 #[serde(rename_all = "kebab-case")]
 enum Renderer {
     Dom,
-    Three,
+    Webgl2,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -175,6 +176,9 @@ impl Manifest {
         if manifest.modes.is_empty() {
             return Err("at least one gameplay capability is required".into());
         }
+        if manifest.uses_typescript() && manifest.modes.values().any(|cap| cap.runtime != Runtime::Typescript) {
+            return Err("TypeScript requires a device-only cartridge with one rules runtime".into());
+        }
         for (mode, capability) in &manifest.modes {
             capability.validate(*mode)?;
         }
@@ -214,6 +218,14 @@ impl Manifest {
         self.supports_solo() || self.supports_local()
     }
 
+    pub fn uses_wasm(&self) -> bool {
+        self.supports_browser() && !self.uses_typescript()
+    }
+
+    fn uses_typescript(&self) -> bool {
+        self.modes.values().any(|cap| cap.runtime == Runtime::Typescript)
+    }
+
     pub fn supports_party(&self) -> bool {
         self.party_timing().is_some()
     }
@@ -235,11 +247,22 @@ impl Manifest {
         if !directory.join("thumbnail.svg").is_file() {
             return Err("missing required cartridge file: thumbnail.svg".into());
         }
-        if self.supports_browser() && !directory.join("rules.rs").is_file() {
+        if self.uses_wasm() && !directory.join("rules.rs").is_file() {
             return Err("missing required cartridge file: rules.rs".into());
         }
+        for name in ["rules.ts", "rules.test.mjs"] {
+            if directory.join(name).is_file() != self.uses_typescript() {
+                return Err(format!("TypeScript rules entrypoint does not match manifest: {name}"));
+            }
+        }
+        if self.uses_typescript() && directory.join("rules.rs").is_file() {
+            return Err("unexpected Rust rules for TypeScript cartridge".into());
+        }
+        if !self.uses_wasm() && directory.join("rules.wasm").is_file() {
+            return Err("unexpected rules.wasm".into());
+        }
         for name in ["wasm.rs", "wasm.ts", "wasm.test.mjs"] {
-            if directory.join(name).is_file() != self.supports_browser() {
+            if directory.join(name).is_file() != self.uses_wasm() {
                 return Err(format!("browser rules entrypoint does not match manifest: {name}"));
             }
         }
@@ -296,7 +319,7 @@ impl Capability {
                     || self.min_players != 4
                     || self.max_players != 4
                     || self.timing != Timing::TurnBased))
-            || (self.runtime == Runtime::RustWasm) != browser
+            || (self.runtime == Runtime::RustServer) != (mode == Mode::Party)
             || (self.authority == Authority::Local) != browser
             || (self.topology == Topology::Device) != browser
             || (self.result_eligibility == ResultEligibility::PracticeOnly) != browser

@@ -1,12 +1,12 @@
 {
     "id": "treasure-island",
-    "version": "0.2.0",
+    "version": "0.2.2",
     "modes": {
         "solo": {
             "minPlayers": 1,
             "maxPlayers": 1,
             "runtime": "rust-wasm",
-            "renderer": "three",
+            "renderer": "webgl2",
             "inputs": ["keyboard", "touch", "pointer"],
             "topology": "device",
             "display": "personal",

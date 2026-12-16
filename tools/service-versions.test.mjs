@@ -54,6 +54,10 @@ await test('service guard accepts only PostgreSQL 19 and Redis 8 and fails close
         assert.notEqual(run({ FAIL_REDIS: 'true' }).status, 0);
         assert.equal(run({ GITHUB_ACTIONS: 'false' }).status, 2);
         assert.equal(run({}, ['not-a-container', redis]).status, 2);
+        assert.equal(run({ FAIL_REDIS: 'true' }, [postgres, 'none']).status, 0);
+        assert.equal(run({ FAIL_POSTGRES: 'true' }, ['none', redis]).status, 0);
+        assert.equal(run({}, ['none', 'none']).status, 2);
+        assert.equal(run({}, [postgres, '']).status, 2);
     } finally {
         rmSync(bin, { recursive: true, force: true });
     }

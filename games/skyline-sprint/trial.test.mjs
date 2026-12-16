@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 export default async function verify({ page, output }) {
+    assert.match(await page.locator('#third-party-notices pre').textContent(), /three@/);
     await page.getByRole('heading', { name: 'Skyline Sprint', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Start race' }).click();
     await page.waitForFunction(

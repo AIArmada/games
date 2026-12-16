@@ -11,6 +11,7 @@ import { verifyGamepads } from './gamepad-input.test.mjs';
 import { verifyPlaylistSelection } from './playlist-selection.test.mjs';
 import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
+import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
 
 async function installPresentationWakeProbe(page) {
@@ -69,10 +70,16 @@ if (!local) {
 }
 const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
 const selected = cartridges(process.argv[2]);
+const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
+assert.ok(['all', 'solo-local', 'party', 'application'].includes(suite), 'Unknown browser test suite: ' + suite);
+assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
+const browserModes = suite === 'all' || suite === 'solo-local';
+const partyModes = suite === 'all' || suite === 'party';
+assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot select a cartridge');
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch({
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: ['--enable-precise-memory-info', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 await installLifecycleProbe(context);
@@ -94,10 +101,12 @@ page.on('websocket', (socket) => {
 page.on('pageerror', (error) => errors.push(error.message));
 
 try {
-    verifyHeldInput();
-    verifyGamepads();
-    verifyPlaylistSelection();
-    await verifyLifecycleProbe(browser);
+    if (!process.argv[2] && browserModes) {
+        verifyHeldInput();
+        verifyGamepads();
+        await verifyLifecycleProbe(browser);
+    }
+    if (!process.argv[2] && partyModes) verifyPlaylistSelection();
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
     assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
@@ -137,15 +146,27 @@ try {
     await page.getByRole('link', { name: 'Continue as a guest', exact: true }).click();
     await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
     for (const { manifest } of selected) {
-        await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
+        const heading = page.getByRole('heading', { name: manifest.translations.en.title, exact: true });
+        await heading.waitFor();
+        const href = Object.keys(manifest.modes).some((mode) => mode !== 'party') ? '/play/' + manifest.id : '/party';
+        assert.equal(await heading.locator('xpath=ancestor::a').getAttribute('href'), href);
     }
     await page.screenshot({ path: output + '/catalog.png', fullPage: true });
 
-    for (const { directory, manifest } of selected.filter(({ manifest }) => manifest.modes.solo)) {
+    for (const { directory, manifest } of selected.filter(({ manifest }) => browserModes && manifest.modes.solo)) {
         await page.setViewportSize({ width: 1280, height: 900 });
+        const started = performance.now();
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
-        const { default: verify } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
-        await verify({ page, browser, base, output, errors });
+        const { default: verify, playable } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
+        await verifyPerformance({
+            page,
+            output,
+            manifest,
+            mode: 'solo',
+            started,
+            playable,
+            verify: () => verify({ page, browser, base, output, errors }),
+        });
         const before = await lifecycleSnapshot(page);
         await page.getByRole('link', { name: /All games/ }).click();
         await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
@@ -163,8 +184,9 @@ try {
         console.log('Browser solo journey passed: ' + manifest.id);
     }
 
-    for (const { directory, manifest } of selected) {
+    for (const { directory, manifest } of browserModes ? selected : []) {
         for (const mode of Object.keys(manifest.modes).filter((mode) => mode.startsWith('local-'))) {
+            const started = performance.now();
             await page.locator('a[href="/play/' + manifest.id + '"]').click();
             const labels = {
                 'local-duel': 'Two players on this device',
@@ -176,8 +198,18 @@ try {
             if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
                 await page.getByRole('button', { name: label, exact: true }).click();
             }
-            const { default: verify } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
-            await verify({ page, context, output, mode });
+            const { default: verify, playable } = await import(
+                pathToFileURL(resolve(directory, 'local.test.mjs')).href
+            );
+            await verifyPerformance({
+                page,
+                output,
+                manifest,
+                mode,
+                started,
+                playable,
+                verify: () => verify({ page, context, output, mode }),
+            });
             const before = await lifecycleSnapshot(page);
             await page.getByRole('link', { name: /All games/ }).click();
             await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
@@ -189,9 +221,11 @@ try {
         }
     }
 
-    if (!process.argv[2]) {
+    if (browserModes && !process.argv[2]) {
         await verifyCartridgeRecovery(browser, base);
         await verifyDeviceCapabilities(chromium, browser, base);
+    }
+    if ((browserModes && !process.argv[2]) || suite === 'application') {
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
@@ -217,7 +251,7 @@ try {
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
     }
-    if (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party)) {
+    if (partyModes && (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party))) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();
         const creation = page.waitForResponse(
             (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
@@ -482,11 +516,17 @@ try {
                 }),
             );
             const [started, ...observed] = await Promise.all([
-                page.waitForResponse(
-                    (response) =>
-                        response.request().method() === 'POST' &&
-                        response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
-                ),
+                page
+                    .waitForResponse(
+                        (response) =>
+                            response.request().method() === 'POST' &&
+                            response.url().endsWith('/api/rooms/' + roomCode + '/rounds/' + manifest.id),
+                    )
+                    .then(async (response) => {
+                        if (!response.ok())
+                            assert.fail('Start round returned ' + response.status() + ': ' + (await response.text()));
+                        return response;
+                    }),
                 ...observations,
                 page.getByRole('button', { name: 'Start ' + manifest.translations.en.title, exact: true }).click(),
             ]);
@@ -689,6 +729,7 @@ try {
             assert.ok(completedCount > 0);
             await guest.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             await page.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
+            await display.getByRole('heading', { name: 'Playlist stopped' }).waitFor();
             for (const participant of [page, guest, display]) {
                 const history = participant.getByTestId('playlist-history');
                 await history.locator('summary').click();
@@ -724,7 +765,7 @@ try {
         await guestContext.close();
     }
     assert.deepEqual(errors, []);
-    console.log('Discovered browser journeys passed');
+    console.log('Discovered browser journeys passed: ' + suite);
 } catch (error) {
     await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
     throw error;

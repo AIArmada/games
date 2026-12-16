@@ -29,6 +29,7 @@ export default async function verify({ page, guests, display, output }) {
                     const samples = [];
                     const start = performance.now();
                     let last = -1;
+                    setTimeout(() => resolve(samples), 2000);
                     function sample() {
                         const tick = Number(
                             document
@@ -79,6 +80,7 @@ export default async function verify({ page, guests, display, output }) {
                 new Promise((resolve) => {
                     const positions = [];
                     const started = performance.now();
+                    setTimeout(() => resolve(positions), 1200);
                     function sample() {
                         const marker = document.querySelector('[data-testid="pulse-position-1"]');
                         positions.push(Number(marker?.getAttribute('data-position')));
@@ -97,47 +99,94 @@ export default async function verify({ page, guests, display, output }) {
         framePositions.some((position) => !Number.isInteger(position)),
         'Movement projects fractional tick positions',
     );
+    await player.evaluate(() => {
+        const sent = [];
+        window.__pulseInputs = sent;
+        const nativeSend = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'send').value;
+        WebSocket.prototype.send = function (data) {
+            try {
+                const message = JSON.parse(data);
+                if (message.t === 'input') sent.push(message);
+            } catch {
+                // Non-input transport frames are not part of the assertion.
+            }
+            return nativeSend.call(this, data);
+        };
+    });
     const pointer = player.getByTestId('pulse-steer-0');
     await pointer.hover();
-    const steering = player.waitForResponse(
-        (response) => response.request().method() === 'POST' && response.url().endsWith('/0') && response.ok(),
-    );
     await player.mouse.down();
-    try {
-        await steering;
-    } finally {
-        const neutral = player.waitForResponse(
-            (response) => response.request().method() === 'POST' && response.url().endsWith('/3') && response.ok(),
-        );
-        await player.mouse.up();
-        await neutral;
-    }
+    await player.mouse.up();
+    const steering = await player.evaluate(() => window.__pulseInputs.at(-2));
+    const stopped = await player.evaluate(() => window.__pulseInputs.at(-1));
+    assert.deepEqual(
+        [steering.value, stopped.value],
+        [0, 3],
+        'Primary pointer steering and release are real WebSocket input frames',
+    );
     const throttled = guests[1];
-    const inputRoute = '**/api/rooms/*/rounds/*/inputs/**';
-    let attempts = 0;
-    await throttled.route(inputRoute, async (route) => {
-        attempts++;
-        await route.fulfill({
-            status: 429,
-            headers: { 'retry-after': '1', 'content-type': 'application/json' },
-            body: '{}',
-        });
+    await throttled.evaluate(() => {
+        const sent = [];
+        window.__throttledInputs = sent;
+        window.__throttledInject = false;
+        const nativeSend = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'send').value;
+        WebSocket.prototype.send = function (data) {
+            let message;
+            try {
+                message = JSON.parse(data);
+            } catch {
+                return nativeSend.call(this, data);
+            }
+            if (message.t !== 'input') return nativeSend.call(this, data);
+            if (window.__throttledInject) {
+                window.__throttledInject = false;
+                const injected = { ...message, value: 99 };
+                sent.push({ ...injected, injected: true });
+                return nativeSend.call(this, JSON.stringify(injected));
+            }
+            sent.push({ ...message, injected: false });
+            return nativeSend.call(this, data);
+        };
     });
+    let throttledInputs = 0;
     try {
         await throttled.getByTestId('pulse-steer-0').click({ button: 'right' });
-        await delay(100);
-        assert.equal(attempts, 0, 'Secondary pointer buttons must not steer');
-        const rejected = throttled.waitForResponse(
-            (response) => response.request().method() === 'POST' && response.url().includes('/inputs/'),
+        await delay(150);
+        assert.equal(
+            await throttled.evaluate(() => window.__throttledInputs.length),
+            0,
+            'Secondary pointer buttons must not steer',
         );
+        await throttled.evaluate(() => {
+            window.__throttledInject = true;
+        });
         await throttled.getByTestId('pulse-steer-0').focus();
         await throttled.keyboard.down('Space');
-        assert.equal((await rejected).status(), 429);
+        await throttled.waitForFunction(
+            () => {
+                const injected = (window.__throttledInputs ?? []).filter((message) => message.injected);
+                const steer = document.querySelector('[data-testid="pulse-steer-0"]');
+                return injected.length === 1 && steer?.getAttribute('aria-pressed') === 'false';
+            },
+            null,
+            { timeout: 10000, polling: 100 },
+        );
         await delay(1200);
-        assert.equal(attempts, 1, 'A rejected held command must not be retried or regenerated after cooldown');
+        const inputs = await throttled.evaluate(() => window.__throttledInputs);
+        throttledInputs = inputs.length;
+        assert.equal(
+            inputs.filter((message) => message.injected).length,
+            1,
+            'Exactly one rejected command reaches the server',
+        );
+        assert.equal(inputs.length, 1, 'A rejected held command must not be retried or regenerated after cooldown');
+        assert.equal(
+            await throttled.getByTestId('pulse-score-2').textContent(),
+            '0',
+            'Rejected steering must not score',
+        );
     } finally {
-        await throttled.keyboard.up('Space');
-        await throttled.unroute(inputRoute);
+        await throttled.keyboard.up('Space').catch(() => {});
     }
     await page.getByText('Pulse results', { exact: true }).waitFor({ timeout: 20000 });
     await delay(750);
@@ -167,7 +216,7 @@ export default async function verify({ page, guests, display, output }) {
         finalAuthoritativeScore: confirmed,
         sampledRenderFrames: framePositions.length,
         distinctRenderedPositions: new Set(framePositions).size,
-        heldInputAttemptsAfterThrottle: attempts,
+        heldInputAttemptsAfterThrottle: throttledInputs,
     };
     await writeFile(join(output, 'pulse-dash-delivery.json'), JSON.stringify(metrics, null, 2) + '\n');
     console.log('Pulse Dash delivery: ' + JSON.stringify(metrics));

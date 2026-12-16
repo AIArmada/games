@@ -2,12 +2,16 @@
 
 G-05 trial requested independently of the multiplayer security and recovery work. Solo direct-play browser racing, designed as a short family-friendly 620 m time/rank challenge (55 active seconds). Three scripted rival trajectories compete on the same course; rivals are non-colliding to keep the challenge readable. Automatic acceleration, continuous lateral steering, braking and energy-limited boost. Six visible turquoise gates replenish energy when crossed in the correct lane; six orange barriers slow the player when crossed. Rank compares the player's progress/finish time to the three deterministic rival trajectories. No competitive online claim or account-backed record. Course curves and elevation are rendered relative to the authoritative longitudinal/lateral coordinates; steering is an arcade track-relative model, not a free-body vehicle physics simulator.
 
+## Progressive scenery
+
+Solo and local split use the standard WebGL2 delivery tier. The coastal track, traffic, gates and base city are available before play. From 10 m into a solo race, Standard and High import the harbour skyline. High also generates a 512 × 1024 window texture from original drawing code in a separate module. Low and split screen stay with the base city. Downgrading releases the texture. Failed downloads leave the race playable. Offline installation includes both chunks and the portable trial embeds them.
+
 ## Ownership and controls
 
-- Manifest: solo, one player, rust-wasm, three, keyboard/touch/pointer, EN/MS.
+- Manifest: solo and two-player local split screen, rust-wasm, webgl2 with Three.js, keyboard/touch/pointer, EN/MS.
 - Rules: pure Rust fixed 60 Hz steps; finite input, capped frame delta, bounded lateral position, crossing tests, deterministic rivals, finish/timeout freeze. Rust/WASM exposes geometry-independent course events and state. JS cannot write an authoritative multiplayer score.
-- Render: existing Three.js 0.187.0, procedural road strip with curves/elevation, instanced lane markings, rails, pylons, buildings, islands and lamps, coastal fog/lighting, three rival cars and original racer models, gates/barriers/checkered finish, perspective chase camera and boost effect. No third-party models, textures, sounds or network calls. Original code and thumbnail SVG created for this repository. No added dependencies.
-- Keyboard A/D or left/right; S/down brakes; Space/up boosts. Multi-pointer controls support simultaneous steering/boost, with release/cancel/blur handling. Explicit pause, visibility/blur pause, retry on WebGL loss, replay, standard/low pixel ratio, reduced-motion boost camera behavior, responsive HUD and GPU resource disposal.
+- Render: existing Three.js 0.187.0, procedural road strip with curves/elevation, instanced lane markings, rails, pylons, buildings, islands and lamps, coastal fog/lighting, three rival cars and original racer models, gates/barriers/checkered finish, perspective chase camera and boost effect. No third-party models, textures, sounds or external services. Original code and thumbnail SVG created for this repository. No added dependencies.
+- Keyboard A/D or left/right; S/down brakes; Space/up boosts. Multi-pointer controls support simultaneous steering/boost, with release/cancel/blur handling. Explicit pause, visibility/blur pause, retry on WebGL loss, replay, adaptive pixel ratio with standard/low ceilings, reduced-motion boost camera behavior, responsive HUD and GPU resource disposal.
 - Game trial route: /play/skyline-sprint through existing automatic catalog discovery. No public host has been provisioned.
 
 ## Verification

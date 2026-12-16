@@ -32,9 +32,8 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
         .equals("authenticated", true)
         .missing("account");
     assert_eq!(home.header("cache-control"), Some("private, no-store"));
-    app.get("/account")
-        .with_cookies_from(&response)
-        .await
+    let account_page = app.get("/account").with_cookies_from(&response).await;
+    account_page
         .assert_ok()
         .assert_inertia()
         .component("Account/Index")
@@ -43,14 +42,15 @@ async fn google_creates_one_account_and_signs_in_by_subject(app: Application) ->
         .equals("account.email", "first@example.com")
         .missing("account.google_subject")
         .missing("account.id");
+    assert_eq!(account_page.header("cache-control"), Some("private, no-store"));
     for path in ["/", "/party", "/play/fast-tap"] {
-        app.get(path)
-            .with_cookies_from(&response)
-            .await
+        let signed_in = app.get(path).with_cookies_from(&response).await;
+        signed_in
             .assert_ok()
             .assert_inertia()
             .equals("authenticated", true)
             .missing("account");
+        assert_eq!(signed_in.header("cache-control"), Some("private, no-store"));
         app.get(path)
             .await
             .assert_ok()

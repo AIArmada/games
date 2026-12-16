@@ -3,7 +3,7 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 #[path = "src/features/catalog/manifest.rs"]
 mod game_manifest;
 
-use game_manifest::{Manifest, Relationship};
+use game_manifest::{Manifest, Relationship, Timing};
 
 struct PartyCartridge {
     id: String,
@@ -11,6 +11,7 @@ struct PartyCartridge {
     path: PathBuf,
     player_range: (u8, u8),
     relationship: Relationship,
+    timing: Timing,
 }
 
 fn write_generated(path: PathBuf, bytes: impl AsRef<[u8]>) {
@@ -48,7 +49,7 @@ fn main() {
             .unwrap_or_else(|error| panic!("invalid game manifest {id}: {error}"));
         game.verify_files(&path)
             .unwrap_or_else(|error| panic!("invalid game files {id}: {error}"));
-        if game.supports_browser() {
+        if game.uses_wasm() {
             let module = format!("game_{}", id.replace('-', "_"));
             let rules = path.join("rules.rs").canonicalize().expect("native rule source");
             writeln!(native, "#[path = {:?}] mod {module};", rules.to_str().unwrap()).unwrap();
@@ -61,6 +62,7 @@ fn main() {
                 path: path.join("party.rs").canonicalize().expect("party source"),
                 player_range: game.party_player_range(),
                 relationship: game.party_relationship().expect("party relationship"),
+                timing: game.party_timing().expect("party timing"),
             });
         }
         games.push(game);
@@ -109,6 +111,32 @@ fn party_source(party: &[PartyCartridge]) -> String {
     source.push_str("pub fn game(&self) -> &'static str { match self {\n");
     for (index, PartyCartridge { id, .. }) in party.iter().enumerate() {
         writeln!(source, "Self::Game{index}(_) => {id:?},").unwrap();
+    }
+    source.push_str("}}\n");
+
+    for (method, field) in [("id", "id"), ("starts_at", "starts_at"), ("ends_at", "ends_at")] {
+        writeln!(
+            source,
+            "pub fn {method}(&self) -> {} {{ match self {{",
+            match field {
+                "id" => "&str",
+                _ => "i64",
+            }
+        )
+        .unwrap();
+        for index in 0..party.len() {
+            writeln!(source, "Self::Game{index}(round) => round.{method}(),").unwrap();
+        }
+        source.push_str("}}\n");
+    }
+
+    source.push_str("pub fn tick(&mut self, now: i64) { match self {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.timing == Timing::Realtime {
+            writeln!(source, "Self::Game{index}(round) => round.tick(now),").unwrap();
+        } else {
+            writeln!(source, "Self::Game{index}(_) => {{}}").unwrap();
+        }
     }
     source.push_str("}}\n");
 

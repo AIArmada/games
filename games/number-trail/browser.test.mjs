@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByRole('button', { name: 'Start challenge', exact: true });
+
 export default async function verify({ page, browser, base, output }) {
     await page.getByRole('button', { name: 'Start challenge' }).click();
     assert.equal(await page.getByRole('button', { name: /^Number \d+$/ }).count(), 16);

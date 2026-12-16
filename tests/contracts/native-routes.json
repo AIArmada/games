@@ -1,0 +1,381 @@
+[
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::approve",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/members/{id}/approval"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::close",
+        "methods": ["DELETE"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::create",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::input",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/rounds/{id}/inputs/{sequence}/{value}"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::join",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/members"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::join_display",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/displays"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::leave",
+        "methods": ["DELETE"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/admission"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::lock",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/lock"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::page",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests"
+        ],
+        "uri": "/party"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::remove",
+        "methods": ["DELETE"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/members/{id}"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::results",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/results"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::show",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::start_playlist",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/playlist/{minutes}/{break_seconds}/{games}"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::start_round",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/rounds/{game}"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::stop_playlist",
+        "methods": ["DELETE"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/playlist"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::unlock",
+        "methods": ["DELETE"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/lock"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::ws",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/rounds/{id}/ws"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::account::dashboard",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests",
+            "laravel::auth::middleware::Authenticate"
+        ],
+        "uri": "/account"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::account::google_callback",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests",
+            "laravel::auth::middleware::RedirectIfAuthenticated",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/auth/google/callback"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::account::google_redirect",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests",
+            "laravel::auth::middleware::RedirectIfAuthenticated",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/auth/google/redirect"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::account::logout",
+        "methods": ["POST"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests",
+            "laravel::auth::middleware::Authenticate"
+        ],
+        "uri": "/logout"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::account::show",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests",
+            "laravel::auth::middleware::RedirectIfAuthenticated"
+        ],
+        "uri": "/login"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::games::index",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests"
+        ],
+        "uri": "/"
+    },
+    {
+        "domain": null,
+        "handler": "app::http::handlers::games::show",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests"
+        ],
+        "uri": "/play/{slug}"
+    },
+    {
+        "domain": null,
+        "handler": "app::routes::api::routes::{{closure}}",
+        "methods": ["GET", "HEAD"],
+        "middleware": [],
+        "uri": "/api/games"
+    },
+    {
+        "domain": null,
+        "handler": "app::routes::web::routes::{{closure}}",
+        "methods": ["GET", "HEAD"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests"
+        ],
+        "uri": "/{fallback}"
+    },
+    {
+        "domain": null,
+        "handler": "laravel::broadcast::channels::Channels",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/room-broadcast/auth"
+    },
+    {
+        "domain": null,
+        "handler": "laravel::broadcast::channels::Channels",
+        "methods": ["POST"],
+        "middleware": [
+            "laravel::cookie::EncryptCookies",
+            "laravel::session::middleware::StartSession",
+            "laravel::session::forgery::PreventRequestForgery",
+            "app::http::middleware::browser_security::secure_browser",
+            "app::http::middleware::handle_inertia_requests::HandleInertiaRequests"
+        ],
+        "uri": "/broadcasting/auth"
+    },
+    {
+        "domain": null,
+        "handler": "laravel::routing::table::not_found",
+        "methods": ["GET", "HEAD"],
+        "middleware": [],
+        "uri": "/api/{fallback}"
+    },
+    {
+        "domain": null,
+        "handler": "laravel::workflow::url::accept",
+        "methods": ["GET", "POST", "HEAD"],
+        "middleware": [],
+        "uri": "/_workflow/resume"
+    }
+]

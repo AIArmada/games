@@ -1,0 +1,32 @@
+{
+    "manifest": {
+        "version": "1.0.0",
+        "modes": {
+            "solo": {
+                "minPlayers": 1,
+                "maxPlayers": 1,
+                "runtime": "typescript",
+                "renderer": "dom",
+                "inputs": ["keyboard", "touch", "pointer"],
+                "topology": "device",
+                "display": "personal",
+                "timing": "turn-based",
+                "relationship": "solo",
+                "authority": "local",
+                "resultEligibility": "practice-only"
+            }
+        },
+        "translations": {
+            "en": {
+                "title": "Reach Five",
+                "description": "Add two or three to reach exactly five.",
+                "category": "Puzzle"
+            },
+            "ms": {
+                "title": "Capai Lima",
+                "description": "Tambah dua atau tiga untuk mencapai tepat lima.",
+                "category": "Teka-teki"
+            }
+        }
+    }
+}

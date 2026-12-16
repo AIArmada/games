@@ -5,6 +5,7 @@ import { verifyNativeCoverage } from './check-native-coverage.mjs';
 const games = [
     { id: 'sample-game', modes: { solo: {}, party: {} } },
     { id: 'party-only', modes: { party: {} } },
+    { id: 'device-only', modes: { solo: { runtime: 'typescript' }, 'local-turns': { runtime: 'typescript' } } },
 ];
 const log = [
     'test game_sample_game::tests::rules ... ok',
@@ -12,7 +13,7 @@ const log = [
     'test features::rooms::rounds::game_party_only::tests::round ... ok',
 ].join('\n');
 
-await test('requires actual passing native tests for every declared mode', () => {
+await test('requires actual passing native tests for every declared native mode', () => {
     assert.doesNotThrow(() => verifyNativeCoverage(log, games));
     assert.throws(() => verifyNativeCoverage(log.replace('rules ... ok', 'rules ... ignored'), games), /sample-game/);
     assert.throws(() => verifyNativeCoverage(log.replace('round ... ok', 'round ... FAILED'), games), /sample-game/);

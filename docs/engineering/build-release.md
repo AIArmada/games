@@ -10,9 +10,10 @@ Start npm run dev; it runs native server, queue worker and Vite. Start cargo run
 |---|---|---|
 | Application Rust | Cargo rebuild/restart | No asset rebuild unless browser contract changed |
 | Browser-only UI or assets | No native rule change | Vite HMR; production bundle |
+| Browser TypeScript rules | Direct Node tests | Frontend bundle and browser journey |
 | Browser Rust rules | Native tests; server rebuild if shared by party | Scoped WASM build, frontend bundle |
 | Party Rust | Native binary | Rebuild assets if UI contract changes |
-| Manifest/new game | Native catalog/dispatch | WASM if browser-capable; frontend bundle |
+| Manifest/new game | Native catalog/dispatch | WASM for rust-wasm only; frontend bundle |
 | Runtime environment | Restart affected process | No build |
 | Docs/tests only | Applicable verification | No release needed for docs alone |
 

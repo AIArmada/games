@@ -14,7 +14,7 @@ await test('allows own browser files, dependencies and the public platform contr
             import { createHeldInput } from '@/features/games/held-input';
             import { useLocalInput } from '@/features/games/local-input';
             import type { PartyProps } from '../../resources/js/features/rooms/cartridges';
-            import { createContinuousInput } from '@/features/rooms/continuous-input';
+            import type { RealtimeControls } from '@/features/rooms/realtime-socket';
             import questions from './questions.json';
             import url from './rules.wasm?url';
             export { loadRules } from './wasm';
@@ -44,6 +44,7 @@ await test('rejects sibling cartridges, private platform internals and server as
 await test('only approved platform adapters may discover public cartridge entrypoints', () => {
     const adapter = 'resources/js/features/games/cartridges.ts';
     assert.deepEqual(violations(adapter, "import.meta.glob('../../../../games/*/Game.tsx');"), []);
+    assert.deepEqual(violations(adapter, "import.meta.glob('../../../../games/*/wasm.ts');"), []);
     assert.deepEqual(
         violations(
             'resources/js/features/games/thumbnails.ts',
@@ -64,6 +65,13 @@ await test('only approved platform adapters may discover public cartridge entryp
     );
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/Local.tsx');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../games/*/*.json');").length, 1);
+    assert.deepEqual(
+        violations(
+            'resources/js/features/games/local-cartridges.ts',
+            "import.meta.glob('../../../../games/*/wasm.ts');",
+        ),
+        [],
+    );
     assert.equal(violations(adapter, "import.meta.glob('../../../../**/*.json');").length, 1);
     assert.equal(violations(adapter, "import.meta.glob('../../../../game?/*/*.json');").length, 1);
     assert.deepEqual(violations('resources/js/app.tsx', "import.meta.glob('./pages/**/*.tsx');"), []);

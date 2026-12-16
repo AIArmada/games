@@ -1,6 +1,9 @@
 export const modeIds = (game) => Object.keys(game.modes);
 export const hasBrowser = (game) => modeIds(game).some((mode) => mode !== 'party');
 
+export const usesWasm = (game) => Object.values(game.modes).some((cap) => cap.runtime === 'rust-wasm');
+export const usesTypescript = (game) => Object.values(game.modes).some((cap) => cap?.runtime === 'typescript');
+
 const kinds = ['solo', 'party', 'local-duel', 'local-turns', 'local-split'];
 const fields = [
     'minPlayers',
@@ -51,6 +54,7 @@ export function validateModes(game) {
         }
     }
     if (!object(game.modes) || !modeIds(game).length) throw new Error('At least one gameplay capability is required');
+    const deviceRuntime = usesTypescript(game) ? 'typescript' : 'rust-wasm';
     for (const [mode, cap] of Object.entries(game.modes)) {
         const fail = () => {
             throw new Error('Invalid per-mode gameplay capability: ' + game.id + ' (' + mode + ')');
@@ -71,8 +75,9 @@ export function validateModes(game) {
                     cap.minPlayers <= cap.maxPlayers);
         if (
             !range ||
-            cap.runtime !== (browser ? 'rust-wasm' : 'rust-server') ||
-            !['dom', 'three'].includes(cap.renderer) ||
+            cap.runtime !== (browser ? deviceRuntime : 'rust-server') ||
+            (!browser && deviceRuntime === 'typescript') ||
+            !['dom', 'webgl2'].includes(cap.renderer) ||
             cap.topology !== (browser ? 'device' : 'server-room') ||
             cap.display !==
                 (solo ? 'personal' : mode === 'local-split' ? 'split' : browser ? 'shared' : 'shared-and-personal') ||

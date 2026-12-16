@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { hasBrowser, modeIds, validateModes } from './mode-contract.mjs';
+import { usesWasm, usesTypescript, modeIds, validateModes } from './mode-contract.mjs';
 
 function isFile(path) {
     return existsSync(path) && statSync(path).isFile();
@@ -12,12 +12,20 @@ export function inspectCartridge(directory, id) {
     validateModes(manifest);
     const solo = Boolean(manifest.modes.solo);
     const local = modeIds(manifest).some((mode) => mode.startsWith('local-'));
-    const browser = hasBrowser(manifest);
-    for (const name of browser ? ['thumbnail.svg', 'rules.rs'] : ['thumbnail.svg']) {
+    const wasm = usesWasm(manifest);
+    const typescript = usesTypescript(manifest);
+    for (const name of wasm ? ['thumbnail.svg', 'rules.rs'] : ['thumbnail.svg']) {
         if (!isFile(join(directory, name))) throw new Error('Missing ' + name + ': ' + id);
     }
+    for (const name of ['rules.ts', 'rules.test.mjs']) {
+        if (isFile(join(directory, name)) !== typescript) {
+            throw new Error('TypeScript rules entrypoint does not match manifest: ' + name + ': ' + id);
+        }
+    }
+    if (typescript && isFile(join(directory, 'rules.rs'))) throw new Error('Unexpected rules.rs: ' + id);
+    if (!wasm && isFile(join(directory, 'rules.wasm'))) throw new Error('Unexpected rules.wasm: ' + id);
     for (const name of ['wasm.rs', 'wasm.ts', 'wasm.test.mjs']) {
-        if (isFile(join(directory, name)) !== browser) {
+        if (isFile(join(directory, name)) !== wasm) {
             throw new Error('Browser rules entrypoint does not match manifest: ' + name + ': ' + id);
         }
     }
@@ -36,7 +44,7 @@ export function inspectCartridge(directory, id) {
             throw new Error('Party entrypoint does not match manifest: ' + name + ': ' + id);
         }
     }
-    return { directory, manifest, source: join(directory, 'wasm.rs'), test: join(directory, 'wasm.test.mjs') };
+    return { directory, manifest, test: join(directory, typescript ? 'rules.test.mjs' : 'wasm.test.mjs') };
 }
 
 export function cartridges(id) {

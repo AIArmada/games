@@ -15,7 +15,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inspectCartridge } from './cartridges.mjs';
-import { hasBrowser, validateModes } from './mode-contract.mjs';
+import { usesWasm, validateModes } from './mode-contract.mjs';
 
 function inside(parent, child) {
     const path = relative(parent, child);
@@ -45,6 +45,7 @@ function wasmAdapter(names) {
     return (
         "import { loadWasm } from '../../resources/js/features/games/loadWasm';\n" +
         "import url from './rules.wasm?url';\n\n" +
+        'export const wasmUrl = url;\n\n' +
         'export async function loadRules() {\n' +
         '    const exported = await loadWasm(url);\n' +
         '    return {\n' +
@@ -101,10 +102,9 @@ export function createCartridge({ root, id, source, dryRun = false }) {
     }
     const manifest = { id, ...metadata };
     validateModes(manifest);
-    const browser = hasBrowser(manifest);
-    if (!browser && Object.hasOwn(spec, 'wasmExports'))
-        throw new Error('Party-only games must not declare WASM exports');
-    const adapter = browser ? wasmAdapter(spec.wasmExports) : null;
+    const wasm = usesWasm(manifest);
+    if (!wasm && Object.hasOwn(spec, 'wasmExports')) throw new Error('Only rust-wasm games may declare WASM exports');
+    const adapter = wasm ? wasmAdapter(spec.wasmExports) : null;
     const stage = mkdtempSync(join(root, '.cartridge-'));
     try {
         copySources(source, stage);
@@ -123,7 +123,7 @@ export function createCartridge({ root, id, source, dryRun = false }) {
         return {
             id,
             directory: destination,
-            generated: browser ? ['game.json', 'wasm.ts'] : ['game.json'],
+            generated: wasm ? ['game.json', 'wasm.ts'] : ['game.json'],
             created: !dryRun,
         };
     } finally {
