@@ -214,9 +214,11 @@ async function verifyPresentationFullscreenLifecycle(page, presentation) {
         await page.evaluate(() => window.presentationFullscreenProbe.resolveExit());
         await page.waitForFunction(() => document.fullscreenElement === null);
         assert.equal(await presentation.getAttribute('data-presenting'), 'true');
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 4);
         assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeDelayedExit + 1);
         await exit.click();
         await enter.waitFor();
+        assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 4);
         assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), exitsBeforeDelayedExit + 1);
         await page.evaluate(() => {
             window.presentationFullscreenProbe.delayExit = false;
@@ -1114,6 +1116,7 @@ try {
             for (const player of guests) {
                 await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
             }
+            await page.getByRole('heading', { name: 'Host lobby' }).waitFor({ state: 'detached' });
             assert.equal(
                 await page.evaluate(() =>
                     [...window.presentationFullscreenProbe.screens].every((screen) => !screen.isConnected),
@@ -1144,11 +1147,21 @@ try {
             await page.waitForFunction(
                 () => window.presentationFullscreenProbe.exits === 1 && document.fullscreenElement === null,
             );
+            assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 1);
             assert.equal(await secondPresentation.getAttribute('data-presenting'), 'true');
             await secondExit.click();
             await secondEnter.waitFor();
+            assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.requests), 1);
             assert.equal(await page.evaluate(() => window.presentationFullscreenProbe.exits), 1);
+            const secondClose = page.waitForResponse(
+                (response) =>
+                    response.url() === base + '/api/rooms/' + secondAdmission.code &&
+                    response.request().method() === 'DELETE',
+            );
             await page.getByRole('button', { name: 'Close room' }).click();
+            const closedSecondRoom = await secondClose;
+            assert.ok(closedSecondRoom.ok(), 'Second room close failed');
+            await page.getByRole('button', { name: 'Create a room' }).waitFor();
             createdRoom = null;
         } finally {
             await restorePresentationFullscreenProbe(page).catch(() => {});

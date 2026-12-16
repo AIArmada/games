@@ -138,7 +138,8 @@ export default function Index({
                 captured &&
                 screen &&
                 current === screen &&
-                presentationIntent.current === captured &&
+                presentationRef.current === screen &&
+                screen.isConnected &&
                 !fullscreenExiting.current
             ) {
                 fullscreenOwned.current = { intent: captured, screen };
