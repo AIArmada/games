@@ -21,8 +21,10 @@ async function installPresentationWakeProbe(page) {
             requests: 0,
             releases: 0,
             delay: false,
+            delayRelease: false,
             deny: false,
             resolve: null,
+            resolveRelease: null,
             setVisibility(value) {
                 visibility = value;
                 document.dispatchEvent(new Event('visibilitychange'));
@@ -39,10 +41,13 @@ async function installPresentationWakeProbe(page) {
                     const sentinel = {
                         released: false,
                         async release() {
-                            if (!this.released) {
-                                this.released = true;
-                                probe.releases++;
-                            }
+                            if (this.released) return;
+                            this.released = true;
+                            probe.releases++;
+                            if (probe.delayRelease)
+                                return new Promise((resolveRelease) => {
+                                    probe.resolveRelease = resolveRelease;
+                                });
                         },
                     };
                     if (probe.delay)
@@ -329,6 +334,31 @@ try {
         await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
         await page.waitForFunction(() => window.presentationWakeProbe.requests === 4);
         await presentation.getByRole('button', { name: 'Exit presentation' }).click();
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = true;
+            window.presentationWakeProbe.delayRelease = true;
+            window.presentationWakeProbe.deny = false;
+        });
+        await presentation.getByRole('button', { name: 'Present on big screen' }).click();
+        await presentation.getByRole('button', { name: 'Exit presentation' }).waitFor();
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 5);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('hidden'));
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 5);
+        await page.evaluate(() => window.presentationWakeProbe.resolve());
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 4);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('visible'));
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 5);
+        await page.evaluate(() => {
+            window.presentationWakeProbe.delay = false;
+            window.presentationWakeProbe.delayRelease = false;
+        });
+        await page.evaluate(() => window.presentationWakeProbe.resolveRelease());
+        await page.waitForFunction(() => window.presentationWakeProbe.requests === 6);
+        await page.evaluate(() => window.presentationWakeProbe.setVisibility('visible'));
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 6);
+        await presentation.getByRole('button', { name: 'Exit presentation' }).click();
+        await page.waitForFunction(() => window.presentationWakeProbe.releases === 5);
+        assert.equal(await page.evaluate(() => window.presentationWakeProbe.requests), 6);
         await page.evaluate(() => {
             Reflect.deleteProperty(document, 'fullscreenEnabled');
             Reflect.deleteProperty(document, 'visibilityState');

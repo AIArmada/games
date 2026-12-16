@@ -95,6 +95,7 @@ export default function Index({
         let disposed = false;
         let pending = false;
         let lock: WakeLockSentinel | null = null;
+        let retryAfterPending = false;
 
         function release() {
             const current = lock;
@@ -103,23 +104,38 @@ export default function Index({
         }
 
         function update() {
+            if (disposed) return;
             if (document.visibilityState !== 'visible') {
                 release();
                 return;
             }
-            if (disposed || pending || (lock && !lock.released)) return;
+            if (pending) {
+                retryAfterPending = true;
+                return;
+            }
+            if (lock && !lock.released) return;
             pending = true;
+            retryAfterPending = false;
             void wakeLock
                 .request('screen')
                 .then((acquired) => {
                     if (disposed || document.visibilityState !== 'visible') {
-                        return acquired.release();
+                        return acquired.released ? undefined : acquired.release();
                     }
                     lock = acquired;
                 })
                 .catch(() => {})
                 .finally(() => {
                     pending = false;
+                    const retry = retryAfterPending;
+                    retryAfterPending = false;
+                    if (
+                        retry &&
+                        !disposed &&
+                        document.visibilityState === 'visible' &&
+                        (!lock || lock.released)
+                    )
+                        update();
                 });
         }
 
