@@ -671,7 +671,16 @@ jobs:
                           sleep 2
                       done
                       curl --fail --silent "$APP_URL/up" >/dev/null
-                      BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
+                      original_status=0
+                      BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs || original_status=$?
+                      if [[ "$original_status" -ne 0 ]]; then
+                          if node tools/browser-performance-profile.mjs check-sudoku-dom-floor browser-artifacts/sudoku-solo-performance.json; then
+                              diagnostic_status=0
+                              timeout 120 env BROWSER_TEST_SUITE=solo-local BROWSER_PROFILE_GAME=sudoku BROWSER_PROFILE_SHA="${{ github.event.pull_request.head.sha || github.sha }}" BROWSER_ARTIFACTS=browser-artifacts/diagnostic-sudoku node tools/browser-smoke.mjs sudoku || diagnostic_status=$?
+                              echo "Diagnostic Sudoku profile exit status: $diagnostic_status (non-qualifying; preserving original status $original_status)"
+                          fi
+                          exit "$original_status"
+                      fi
                       node tools/offline-smoke.mjs verification-typescript-fixture
                       exit 0
                   fi
@@ -1067,7 +1076,7 @@ jobs:
 
             - name: Verify offline cache isolation, integrity and browser performance gates
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs
+              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs tools/browser-performance-profile.test.mjs
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'

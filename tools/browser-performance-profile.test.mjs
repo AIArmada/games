@@ -1,0 +1,339 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import {
+    collectHostProfile,
+    collectTestRevision,
+    diagnosticDecision,
+    isSudokuDomFloorFailure,
+    parseCgroupCpuMax,
+    parseCpuInfo,
+    parseLoadavg,
+    parsePerformanceReport,
+    resolveProfileSlug,
+    runWithBrowserTrace,
+    sudokuDomFloorFailureFromText,
+    summarizeTrace,
+    TRACE_CATEGORIES,
+} from './browser-performance-profile.mjs';
+import { MIN_FRAME_INTERVALS } from './browser-performance.mjs';
+
+const execFileAsync = promisify(execFile);
+
+const passingReport = {
+    id: 'sudoku',
+    mode: 'solo',
+    playableMs: 500,
+    frames: MIN_FRAME_INTERVALS,
+    medianFrameMs: 17,
+    p95FrameMs: 34,
+    peakHeapBytes: 2 ** 26,
+    chromium: 'fake',
+    width: 1280,
+    height: 900,
+};
+
+function fakeCdp({ chunks = [], startError = null, readError = null } = {}) {
+    const handlers = {};
+    const calls = [];
+    const remaining = [...chunks];
+    return {
+        calls,
+        on(event, callback) {
+            (handlers[event] ??= []).push(callback);
+            calls.push(['on', event]);
+        },
+        async send(method, params) {
+            calls.push(['send', method, params]);
+            if (method === 'Tracing.start') {
+                if (startError) throw startError;
+                return {};
+            }
+            if (method === 'Tracing.end') {
+                for (const callback of handlers['Tracing.dataCollected'] ?? []) callback({ stream: 'handle-1' });
+                for (const callback of handlers['Tracing.tracingComplete'] ?? []) callback({ streamSize: 123 });
+                return {};
+            }
+            if (method === 'IO.read') {
+                if (readError) throw readError;
+                return remaining.shift() ?? { data: '', eof: true };
+            }
+            if (method === 'IO.close') return {};
+            throw new Error(`Unexpected CDP method: ${method}`);
+        },
+        async detach() {
+            calls.push(['detach']);
+        },
+    };
+}
+
+function traceChunks(trace) {
+    const text = JSON.stringify(trace);
+    const midpoint = Math.ceil(text.length / 2);
+    return [
+        { data: text.slice(0, midpoint), eof: false },
+        { data: text.slice(midpoint), eof: false },
+        { data: '', eof: true },
+    ];
+}
+
+await test('profile slug is opt-in, matches the selected cartridge and stays local', () => {
+    assert.equal(resolveProfileSlug(undefined, 'sudoku', 'http://127.0.0.1:8000/play/sudoku'), null);
+    assert.equal(resolveProfileSlug('', 'sudoku', 'http://127.0.0.1:8000/play/sudoku'), null);
+    assert.equal(resolveProfileSlug('sudoku', 'sudoku', 'http://127.0.0.1:8000/play/sudoku'), 'sudoku');
+    assert.equal(resolveProfileSlug('sudoku', 'sudoku', 'http://localhost:8000/play/sudoku'), 'sudoku');
+    assert.throws(() => resolveProfileSlug('sudoku', 'treasure-island', 'http://127.0.0.1:8000/play/treasure-island'));
+    assert.throws(() => resolveProfileSlug('sudoku', 'sudoku', 'https://example.com/play/sudoku'));
+    assert.throws(() => resolveProfileSlug('sudoku', 'sudoku', 'not a url'));
+});
+
+await test('trace summary aggregates only watched events by name and thread', () => {
+    const summary = summarizeTrace({
+        traceEvents: [
+            { name: 'RunTask', pid: 1, tid: 2, dur: 2000 },
+            { name: 'RunTask', pid: 1, tid: 2, dur: 1000 },
+            { name: 'Paint', pid: 1, tid: 3, dur: 500 },
+            { name: 'Layout', pid: 1, tid: 2 },
+            { name: 'Other', pid: 1, tid: 2, dur: 9999 },
+        ],
+    });
+    assert.equal(summary.totalEvents, 5);
+    assert.deepEqual(
+        summary.watched.map((event) => event.name),
+        ['Layout', 'Paint', 'RunTask'],
+    );
+    assert.deepEqual(summary.watched.find((event) => event.name === 'RunTask'), {
+        name: 'RunTask',
+        count: 2,
+        totalDurationMs: 3,
+        threads: { '1:2': { count: 2, totalDurationMs: 3 } },
+    });
+    assert.deepEqual(summary.watched.find((event) => event.name === 'Layout'), {
+        name: 'Layout',
+        count: 1,
+        totalDurationMs: 0,
+        threads: { '1:2': { count: 1, totalDurationMs: 0 } },
+    });
+    assert.throws(() => summarizeTrace({}), TypeError);
+    assert.equal(
+        TRACE_CATEGORIES,
+        'devtools.timeline,disabled-by-default-devtools.timeline.frame,blink.user_timing,cc,gpu,v8',
+    );
+});
+
+await test('host profile parsers stay bounded and tolerate unreadable files', async () => {
+    assert.deepEqual(parseCpuInfo('processor\t: 0\nmodel name\t: Fake CPU\nprocessor\t: 1\nmodel name\t: Fake CPU\n'), {
+        model: 'Fake CPU',
+        models: ['Fake CPU'],
+        processorCount: 2,
+    });
+    assert.deepEqual(parseLoadavg('1.00 1.50 2.00 3/400 999'), {
+        load1: 1,
+        load5: 1.5,
+        load15: 2,
+        runningTasks: 3,
+        totalTasks: 400,
+    });
+    assert.equal(parseLoadavg('garbage'), null);
+    assert.deepEqual(parseCgroupCpuMax('max 100000'), { quota: 'max', periodUs: 100000 });
+    assert.deepEqual(parseCgroupCpuMax('50000 100000'), { quota: 50000, periodUs: 100000 });
+    const missing = await collectHostProfile(async (path) => {
+        throw new Error(`missing ${path}`);
+    });
+    assert.equal(missing.cpuinfo, null);
+    assert.equal(missing.loadavg, null);
+    assert.equal(missing.cgroupCpu, null);
+    assert.equal(missing.errors.length, 5);
+    const host = await collectHostProfile(async (path) => {
+        const files = {
+            '/proc/cpuinfo': 'processor\t: 0\nmodel name\t: Fake CPU\n',
+            '/proc/loadavg': '0.50 0.25 0.10 1/100 42\n',
+            '/sys/fs/cgroup/cpu.max': 'max 100000\n',
+        };
+        if (path in files) return files[path];
+        throw new Error(`missing ${path}`);
+    });
+    assert.equal(host.cpuinfo.model, 'Fake CPU');
+    assert.equal(host.loadavg.load1, 0.5);
+    assert.deepEqual(host.cgroupCpu, { quota: 'max', periodUs: 100000 });
+});
+
+await test('test revision prefers the diagnostic env, then CI, then git', async () => {
+    assert.deepEqual(
+        await collectTestRevision({ env: { BROWSER_PROFILE_SHA: 'a'.repeat(40), GITHUB_SHA: 'b'.repeat(40) } }),
+        {
+            sha: 'a'.repeat(40),
+            source: 'BROWSER_PROFILE_SHA',
+            error: null,
+        },
+    );
+    assert.deepEqual(await collectTestRevision({ env: { GITHUB_SHA: 'b'.repeat(40) } }), {
+        sha: 'b'.repeat(40),
+        source: 'GITHUB_SHA',
+        error: null,
+    });
+    assert.deepEqual(await collectTestRevision({ env: {}, execGit: async () => `${'c'.repeat(40)}\n` }), {
+        sha: 'c'.repeat(40),
+        source: 'git rev-parse HEAD',
+        error: null,
+    });
+    const failed = await collectTestRevision({
+        env: {},
+        execGit: async () => {
+            throw new Error('no git');
+        },
+    });
+    assert.equal(failed.sha, null);
+    assert.match(failed.error, /no git/);
+});
+
+await test('Sudoku DOM floor detection requires the median to be the sole gate failure', () => {
+    assert.equal(isSudokuDomFloorFailure(passingReport), false);
+    assert.equal(isSudokuDomFloorFailure({ ...passingReport, medianFrameMs: 50 }), true);
+    assert.equal(isSudokuDomFloorFailure({ ...passingReport, medianFrameMs: 50, playableMs: 30001 }), false);
+    assert.equal(isSudokuDomFloorFailure({ ...passingReport, id: 'treasure-island', medianFrameMs: 50 }), false);
+    assert.equal(isSudokuDomFloorFailure({ ...passingReport, mode: 'local-duel', medianFrameMs: 50 }), false);
+    assert.equal(isSudokuDomFloorFailure(null), false);
+    assert.equal(parsePerformanceReport('not json'), null);
+    assert.equal(parsePerformanceReport('[]'), null);
+    assert.equal(sudokuDomFloorFailureFromText(JSON.stringify({ ...passingReport, medianFrameMs: 50 })), true);
+    assert.equal(sudokuDomFloorFailureFromText('not json'), false);
+    assert.equal(sudokuDomFloorFailureFromText(undefined), false);
+});
+
+await test('diagnostic decision preserves the original outcome and never runs on success', () => {
+    const floorText = JSON.stringify({ ...passingReport, medianFrameMs: 50 });
+    assert.deepEqual(diagnosticDecision({ originalExitCode: 0, reportText: floorText }), {
+        runDiagnostic: false,
+        reason: 'original-success',
+    });
+    assert.deepEqual(diagnosticDecision({ originalExitCode: 1, reportText: floorText }), {
+        runDiagnostic: true,
+        reason: 'sudoku-dom-floor',
+    });
+    assert.deepEqual(diagnosticDecision({ originalExitCode: 1, reportText: JSON.stringify(passingReport) }), {
+        runDiagnostic: false,
+        reason: 'not-sudoku-dom-floor',
+    });
+    assert.deepEqual(diagnosticDecision({ originalExitCode: 1, reportText: undefined }), {
+        runDiagnostic: false,
+        reason: 'not-sudoku-dom-floor',
+    });
+});
+
+await test('floor-check CLI exits zero only for a Sudoku DOM floor failure', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'browser-profile-'));
+    const script = join(process.cwd(), 'tools/browser-performance-profile.mjs');
+    const floorPath = join(directory, 'sudoku-solo-performance.json');
+    await writeFile(floorPath, JSON.stringify({ ...passingReport, medianFrameMs: 50 }));
+    const detected = await execFileAsync(process.execPath, [script, 'check-sudoku-dom-floor', floorPath]);
+    assert.match(detected.stdout, /"diagnostic":true/);
+    const passingPath = join(directory, 'passing.json');
+    await writeFile(passingPath, JSON.stringify(passingReport));
+    await assert.rejects(execFileAsync(process.execPath, [script, 'check-sudoku-dom-floor', passingPath]), (error) => {
+        assert.equal(error.code, 1);
+        assert.match(error.stdout, /"diagnostic":false/);
+        assert.match(error.stdout, /not-sudoku-dom-floor/);
+        return true;
+    });
+    await assert.rejects(
+        execFileAsync(process.execPath, [script, 'check-sudoku-dom-floor', join(directory, 'missing.json')]),
+        (error) => {
+            assert.equal(error.code, 1);
+            assert.match(error.stdout, /missing-artifact/);
+            return true;
+        },
+    );
+});
+
+await test('trace runner drains a bounded stream and always closes handles and detaches', async () => {
+    const trace = {
+        traceEvents: [
+            { name: 'RunTask', pid: 1, tid: 2, dur: 1500 },
+            { name: 'Paint', pid: 1, tid: 3, dur: 500 },
+        ],
+    };
+    const cdp = fakeCdp({ chunks: traceChunks(trace) });
+    const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
+    assert.equal(outcome.result, 'journey');
+    assert.equal(outcome.error, null);
+    assert.deepEqual(outcome.errors, []);
+    assert.equal(outcome.trace.rawText, JSON.stringify(trace));
+    assert.equal(outcome.trace.truncated, false);
+    assert.deepEqual(outcome.trace.summary.watched.find((event) => event.name === 'RunTask'), {
+        name: 'RunTask',
+        count: 1,
+        totalDurationMs: 1.5,
+        threads: { '1:2': { count: 1, totalDurationMs: 1.5 } },
+    });
+    const start = cdp.calls.find((call) => call[1] === 'Tracing.start');
+    assert.equal(start[2].transferMode, 'ReturnAsStream');
+    assert.equal(start[2].categories, TRACE_CATEGORIES);
+    const closeIndex = cdp.calls.findIndex(
+        (call) => call[0] === 'send' && call[1] === 'IO.close' && call[2].handle === 'handle-1',
+    );
+    const detachIndex = cdp.calls.findIndex((call) => call[0] === 'detach');
+    assert.ok(closeIndex >= 0 && detachIndex > closeIndex);
+});
+
+await test('trace runner preserves the journey error and detaches after a journey failure', async () => {
+    const failure = new Error('journey failed');
+    const cdp = fakeCdp({ chunks: traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }) });
+    const outcome = await runWithBrowserTrace({
+        page: {},
+        run: async () => {
+            throw failure;
+        },
+        createSession: async () => cdp,
+    });
+    assert.equal(outcome.error, failure);
+    assert.equal(outcome.result, null);
+    assert.equal(outcome.trace.summary.watched[0].name, 'RunTask');
+    assert.ok(cdp.calls.some((call) => call[0] === 'detach'));
+    assert.ok(cdp.calls.some((call) => call[1] === 'IO.close'));
+});
+
+await test('trace runner reports start, truncation and drain failures without inventing a summary', async () => {
+    const startCdp = fakeCdp({ startError: new Error('cannot start') });
+    const started = await runWithBrowserTrace({ page: {}, run: async () => 42, createSession: async () => startCdp });
+    assert.equal(started.result, 42);
+    assert.equal(started.error, null);
+    assert.match(started.errors[0], /Tracing start failed/);
+    assert.equal(started.trace.summary, null);
+    assert.equal(started.trace.rawText, null);
+    assert.ok(startCdp.calls.some((call) => call[0] === 'detach'));
+    assert.ok(!startCdp.calls.some((call) => call[1] === 'Tracing.end'));
+
+    const truncatedCdp = fakeCdp({
+        chunks: [
+            { data: '12345678901', eof: false },
+            { data: '', eof: true },
+        ],
+    });
+    const truncated = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => truncatedCdp,
+        maxTraceBytes: 10,
+    });
+    assert.equal(truncated.trace.truncated, true);
+    assert.equal(truncated.trace.streamedBytes, 11);
+    assert.equal(truncated.trace.rawText, null);
+    assert.equal(truncated.trace.summary, null);
+    assert.ok(truncatedCdp.calls.some((call) => call[0] === 'detach'));
+
+    const readCdp = fakeCdp({ readError: new Error('stream broke') });
+    const drained = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => readCdp,
+    });
+    assert.match(drained.errors.join('\n'), /IO\.read failed: stream broke/);
+    assert.equal(drained.trace.summary, null);
+    assert.equal(drained.trace.rawText, null);
+    assert.ok(readCdp.calls.some((call) => call[0] === 'detach'));
+});
