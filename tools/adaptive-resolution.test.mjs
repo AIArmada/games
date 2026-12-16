@@ -23,3 +23,30 @@ await test('idle draws, isolated stalls, pauses and normal 30 Hz cadence do not 
         assert.equal(ratio(dt, 2), 1.5);
     }
 });
+
+await test('a 0.5 minimum stops at 0.5 while the default still stops at 0.75', () => {
+    const fallback = adaptiveResolution(0.5);
+    assert.equal(fallback(0, 3), 1.5);
+    assert.equal(fallback(0, 3, true), 1);
+    for (let i = 0; i < 29; i++) assert.equal(fallback(50, 2), 1.5);
+    assert.equal(fallback(50, 2), 1);
+    for (let i = 0; i < 29; i++) assert.equal(fallback(50, 2), 1);
+    assert.equal(fallback(50, 2), 0.75);
+    for (let i = 0; i < 29; i++) assert.equal(fallback(50, 2), 0.75);
+    assert.equal(fallback(50, 2), 0.5);
+    assert.equal(fallback(0, 2, true), 0.5);
+    for (let i = 0; i < 29; i++) assert.equal(fallback(50, 2), 0.5);
+    assert.equal(fallback(50, 2), 0.5);
+    for (const dt of [0, NaN, -1, 5000]) assert.equal(fallback(dt, 2), 0.5);
+    for (let i = 0; i < 399; i++) assert.equal(fallback(15, 2), 0.5);
+    assert.equal(fallback(15, 2), 0.75);
+    for (let i = 0; i < 399; i++) assert.equal(fallback(15, 2), 0.75);
+    assert.equal(fallback(15, 2), 1);
+    assert.equal(fallback(0, 2, true), 1);
+
+    const standard = adaptiveResolution();
+    for (let i = 0; i < 90; i++) standard(50, 2);
+    assert.equal(standard(0, 2), 0.75);
+    for (let i = 0; i < 30; i++) standard(50, 2);
+    assert.equal(standard(0, 2), 0.75);
+});
