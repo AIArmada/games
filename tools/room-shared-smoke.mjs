@@ -498,25 +498,26 @@ async function displayAdmissionContracts() {
         );
 
         await closeRound(displayState);
-        let reconnected = null;
-        let lastError = null;
-        for (let attempt = 0; attempt < 20 && !reconnected; attempt++) {
-            try {
-                reconnected = await connectRound(peer, host.code, round, display.auth, 'display', 0);
-            } catch (error) {
-                lastError = error;
-                if (attempt < 19) await delay(50);
-            }
-        }
-        assert.ok(reconnected, 'Display must reconnect on the other server: ' + lastError?.message);
-        displayState = reconnected;
+        const hostFramesAfterClose = hostState.frames.length;
+        await until(
+            hostState,
+            () => hostState.frames.length > hostFramesAfterClose,
+            'Host live frame after display close',
+        );
+        displayState = await connectRound(peer, host.code, round, display.auth, 'display');
         states.push(displayState);
 
-        const canonical = await request(peer, path, 'GET', host.auth);
-        const canonicalScore = canonical.round.scores.find((entry) => entry.id === player.room.own_id);
-        assert.equal(canonicalScore.sequence, 1);
-        assert.equal(canonicalScore.score, 1);
-        assert.deepEqual(displayState.snapshot.round.scores, canonical.round.scores);
+        const reconnectedScore = await until(
+            displayState,
+            () => {
+                const score = displayState.snapshot?.round.scores.find((entry) => entry.id === player.room.own_id);
+                return score && score.sequence === 1 && score.score === 1 ? score : null;
+            },
+            'Reconnected display receives the live player score',
+        );
+        assert.equal(reconnectedScore.score, 1);
+        assert.deepEqual(displayState.snapshot.round.scores, hostState.snapshot.round.scores);
+        assert.deepEqual(displayState.snapshot.round.scores, playerState.snapshot.round.scores);
         assert.equal(displayState.snapshot.role, 'display');
         assert.equal(displayState.snapshot.own_id, null);
         assert.deepEqual(displayState.snapshot.pending, []);
@@ -544,7 +545,11 @@ async function displayAdmissionContracts() {
 
         const finals = await Promise.all([terminalFrame(hostState, round), terminalFrame(playerState, round)]);
         const final = await request(peer, path, 'GET', host.auth);
-        for (const terminal of finals) assert.deepEqual(terminal.round.scores, final.round.scores);
+        assert.ok(final.completed_round, 'Canonical terminal result must exist');
+        for (const terminal of finals) {
+            assert.deepEqual(terminal.round.scores, final.round.scores);
+            assert.deepEqual(terminal.completed_round, final.completed_round);
+        }
         const finalScore = final.round.scores.find((entry) => entry.id === player.room.own_id);
         assert.equal(finalScore.sequence, 2);
         assert.equal(finalScore.score, 2);
@@ -553,6 +558,9 @@ async function displayAdmissionContracts() {
         assert.deepEqual(playerFinal.pending, []);
         assert.deepEqual(playerFinal.displays, []);
         assert.deepEqual(playerFinal.round.scores, final.round.scores);
+        assert.deepEqual(playerFinal.completed_round, final.completed_round);
+        const results = await request(primary, path + '/results', 'GET', host.auth);
+        assert.deepEqual(results.at(-1), final.completed_round);
         console.log(
             'Read-only display admission passed: cross-process Fast Tap, reconnect, revocation 4403 and terminal convergence',
         );
