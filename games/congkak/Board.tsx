@@ -152,9 +152,7 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
     function renderStore(player: Player) {
         const index = storeIndex(player);
         const placement =
-            player === 1
-                ? 'col-start-1 row-start-1 sm:col-start-1'
-                : 'col-start-2 row-start-1 sm:col-start-3';
+            player === 1 ? 'col-start-1 row-start-1 sm:col-start-1' : 'col-start-2 row-start-1 sm:col-start-3';
         return (
             <div
                 className={

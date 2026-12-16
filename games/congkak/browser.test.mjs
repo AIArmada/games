@@ -68,10 +68,7 @@ export default async function verify({ page, output, browser, base }) {
     assert.equal(await page.getByTestId('congkak-pit-14').isDisabled(), true);
 
     await page.getByTestId('congkak-pit-0').focus();
-    assert.equal(
-        await page.evaluate(() => document.activeElement?.getAttribute('data-testid')),
-        'congkak-pit-0',
-    );
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'congkak-pit-0');
     await page.getByTestId('congkak-pit-0').press('Enter');
     assert.match(await page.getByTestId('congkak-move').textContent(), /sowed from pit 1/);
     assert.equal(await page.getByTestId('congkak-pit-0').isDisabled(), true);

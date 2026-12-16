@@ -135,7 +135,20 @@ await test('non-integer and out-of-range pit indexes are rejected', () => {
 });
 
 await test('negative, NaN, fractional and infinite counts are not playable', () => {
-    const board = boardWith({ 0: 2, 2: -3, 3: NaN, 4: 1.5, 5: Infinity, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1 });
+    const board = boardWith({
+        0: 2,
+        2: -3,
+        3: NaN,
+        4: 1.5,
+        5: Infinity,
+        8: 1,
+        9: 1,
+        10: 1,
+        11: 1,
+        12: 1,
+        13: 1,
+        14: 1,
+    });
     const state = createState(board, 0);
     assert.deepEqual(legalMoves(state), [0]);
     assert.equal(applyMove(state, 2), state);
