@@ -11,8 +11,11 @@ pub async fn show() -> Page {
     inertia::render("Auth/Login", props! {})
 }
 
-pub async fn dashboard() -> Page {
-    inertia::render("Account/Index", props! {})
+pub async fn dashboard(Authenticated(user): Authenticated<User>) -> Page {
+    inertia::render(
+        "Account/Index",
+        props! { account => serde_json::json!({ "name": user.name, "email": user.email }) },
+    )
 }
 
 pub async fn google_redirect() -> laravel::Result<Redirect> {
