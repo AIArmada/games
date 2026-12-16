@@ -367,11 +367,11 @@ const SCENE_CSS = `
 @keyframes sg-pop { 0% { transform: scale(.4); opacity: .2; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
 @keyframes sg-ignite { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes sg-bloom { 0% { transform: scale(.92); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
-@keyframes sg-unitwave { 0% { transform: scale(1); filter: brightness(1); } 40% { transform: scale(1.16) translateY(-4px); filter: brightness(1.9); } 100% { transform: scale(1); filter: brightness(1); } }
+@keyframes sg-unitwave { 0% { transform: scale(1); } 40% { transform: scale(1.16) translateY(-4px); } 100% { transform: scale(1); } }
 @keyframes sg-banner { 0% { opacity: 0; transform: scale(.55) translateY(14px); } 16% { opacity: 1; transform: scale(1.1); } 28% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02) translateY(-10px); } }
 @keyframes sg-burst { 0% { transform: translate(-50%,-50%) scale(1); opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.15); opacity: 0; } }
 @keyframes sg-ring { 0% { opacity: .95; transform: scale(.65); } 100% { opacity: 0; transform: scale(1.4); } }
-@keyframes sg-cascadebar { from { width: 100%; } to { width: 0%; } }
+@keyframes sg-cascadebar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes sg-heartbeat { 0%,100% { transform: scale(1); } 12% { transform: scale(1.08); } 24% { transform: scale(1); } 36% { transform: scale(1.05); } }
 [data-sg-reduced="true"] *, [data-sg-reduced="true"] *::before, [data-sg-reduced="true"] *::after {
   animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
@@ -1334,9 +1334,8 @@ export default function Game({ locale }: GameProps) {
                     >
                         <div
                             key={cascadeSeq}
-                            className="h-full bg-amber-300"
+                            className="h-full w-full origin-left bg-amber-300"
                             style={{
-                                width: '100%',
                                 animation: `sg-cascadebar ${mode === 'rush' ? CASCADE_WINDOW_RUSH : CASCADE_WINDOW_RESTORE}ms linear forwards`,
                             }}
                         />
@@ -1475,7 +1474,9 @@ export default function Game({ locale }: GameProps) {
                                                       ? 'border-rose-300/70 bg-linear-to-b from-rose-300 to-rose-500 text-rose-950'
                                                       : 'border-amber-200/60 bg-linear-to-b from-amber-200 to-amber-400 text-teal-950 shadow-[inset_0_2px_0_rgba(255,255,255,.5),0_4px_10px_rgba(0,0,0,.35)]'
                                                   : 'border-white/10 bg-white/8 text-teal-50 hover:bg-white/15') +
-                                            (isPeer && !cell?.given ? ' brightness-125' : '') +
+                                            (isPeer && !cell?.given && !invalid
+                                                ? ' before:pointer-events-none before:absolute before:inset-0 before:bg-white/10'
+                                                : '') +
                                             (isHighlighted && !isSelected
                                                 ? ' ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,.65)]'
                                                 : '') +
@@ -1484,7 +1485,7 @@ export default function Game({ locale }: GameProps) {
                                             (inVision ? ' ring-2 ring-cyan-300' : '') +
                                             (invalid ? ' brightness-75 saturate-50' : '') +
                                             (isSelected
-                                                ? ' z-10 -translate-y-1 scale-[1.06] brightness-110 shadow-[0_0_18px_rgba(251,191,36,.55),0_10px_22px_rgba(0,0,0,.5)]'
+                                                ? ' z-10 -translate-y-1 scale-[1.06] shadow-[0_0_18px_rgba(251,191,36,.55),0_10px_22px_rgba(0,0,0,.5)]'
                                                 : '') +
                                             (colOf(index) < 8
                                                 ? colOf(index) === 2 || colOf(index) === 5
@@ -1570,7 +1571,7 @@ export default function Game({ locale }: GameProps) {
                                         ) : isIgnited ? (
                                             <span
                                                 aria-hidden="true"
-                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(251,191,36,.8)] [animation:sg-ignite_1.6s_ease-in-out_infinite]"
+                                                className="size-2 rounded-full bg-amber-300 shadow-[0_0_4px_rgba(251,191,36,.8)] [animation:sg-ignite_1.6s_ease-in-out_infinite]"
                                             />
                                         ) : null}
                                         {invalid && (
@@ -1632,7 +1633,7 @@ export default function Game({ locale }: GameProps) {
                                     />
                                 );
                             })}
-                            <p className="relative rounded-2xl bg-black/50 px-6 py-3 text-center text-3xl font-black tracking-wide text-amber-200 shadow-[0_0_44px_rgba(251,191,36,.5)] backdrop-blur-sm [animation:sg-banner_1.6s_ease-out_both] sm:text-5xl">
+                            <p className="relative rounded-2xl bg-[#121a20]/95 px-6 py-3 text-center text-3xl font-black tracking-wide text-amber-200 shadow-[0_0_44px_rgba(251,191,36,.5)] [animation:sg-banner_1.6s_ease-out_both] sm:text-5xl">
                                 {celebration.kind === 'garden'
                                     ? copy.unitGardenDone
                                     : celebration.kind === 'row'
