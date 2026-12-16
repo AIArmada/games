@@ -82,8 +82,8 @@ export default function Index({
         presentationIntent.current = null;
         fullscreenOwned.current = null;
         setPresentation(null);
-        if (owned && (!intent || owned.screen !== intent.screen)) releaseFullscreen(owned.screen);
-        if (intent?.screen) releaseFullscreen(intent.screen);
+        if (owned && (!intent || owned.screen !== intent.screen)) void releaseFullscreen(owned.screen);
+        if (intent?.screen) void releaseFullscreen(intent.screen);
     }, [releaseFullscreen]);
 
     function enterPresentation() {
@@ -132,6 +132,7 @@ export default function Index({
             if (event.key === 'Escape' && presentationIntent.current === captured) exitPresentation();
         }
         function fullscreenChanged() {
+            if (presentationIntent.current !== captured) return;
             const current = document.fullscreenElement;
             if (
                 captured &&
@@ -173,7 +174,7 @@ export default function Index({
                 return;
             }
             if (owned && owned.intent === captured) fullscreenOwned.current = null;
-            if (screen) releaseFullscreen(screen);
+            if (screen) void releaseFullscreen(screen);
         };
     }, [presenting, presentation, exitPresentation, releaseFullscreen]);
 
