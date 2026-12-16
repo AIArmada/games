@@ -202,9 +202,7 @@ function App() {
                             const item = library[game.id];
                             const title = game.translations[locale].title;
                             const action = item?.installed ? (ms ? 'Padam' : 'Remove') : ms ? 'Muat turun' : 'Download';
-                            const unsupportedModes = browserModes(game).filter(
-                                (mode) => !supportsGameMode(game, mode),
-                            );
+                            const unsupportedModes = browserModes(game).filter((mode) => !supportsGameMode(game, mode));
                             const supportedModes = browserModes(game).length - unsupportedModes.length;
                             const reasons = [
                                 ...new Set(

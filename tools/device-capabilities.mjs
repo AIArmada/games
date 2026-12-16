@@ -29,7 +29,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
         }
     }
 
-    async function verifyBlocked(context, id, message, localLabel = undefined) {
+    async function verifyBlocked(context, id, message, localLabel) {
         const page = await context.newPage();
         const requests = [];
         page.on('request', (request) => requests.push(new URL(request.url()).pathname));

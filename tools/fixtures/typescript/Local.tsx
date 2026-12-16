@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { WebGLRenderer } from 'three';
-import type { LocalGameProps } from '../../resources/js/features/games/contracts';
+import type { LocalGameProps } from '@/features/games/contracts';
 import { advance } from './rules';
 
 const copy = {
