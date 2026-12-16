@@ -1478,7 +1478,6 @@ export default function Game({ locale }: GameProps) {
                                                 : '') +
                                             (inHint && !isSelected ? ' ring-2 ring-sky-300/80' : '') +
                                             (inTechnique && !isSelected ? ' ring-2 ring-violet-300' : '') +
-                                            (inVision ? ' ring-2 ring-cyan-300' : '') +
                                             (invalid ? ' brightness-75 saturate-50' : '') +
                                             (colOf(index) < 8
                                                 ? colOf(index) === 2 || colOf(index) === 5
@@ -1528,9 +1527,7 @@ export default function Game({ locale }: GameProps) {
                                                 ? {
                                                       boxShadow: isIgnited
                                                           ? 'inset 0 0 0 2px rgba(251,191,36,.95), inset 0 0 0 4px rgba(103,232,249,.95)'
-                                                          : completed[garden + 18]
-                                                            ? 'inset 0 0 0 2px rgba(103,232,249,.95), inset 0 0 0 4px rgba(251,191,36,.45)'
-                                                            : 'inset 0 0 0 2px rgba(103,232,249,.95)',
+                                                          : 'inset 0 0 0 2px rgba(103,232,249,.95)',
                                                   }
                                                 : {}),
                                             ...(isSelected

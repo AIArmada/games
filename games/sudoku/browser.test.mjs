@@ -246,6 +246,22 @@ export async function playPuzzle(page, output, prefix) {
     assert.ok(conflictPair, 'two peer blanks share a digit that conflicts with a given peer');
     await cell(page, conflictPair.first).click();
     await page.keyboard.press(String(conflictPair.digit));
+    assert.equal(
+        await cell(page, conflictPair.first).getAttribute('data-conflict'),
+        'true',
+        'first wrong placement conflicts with the given peer',
+    );
+    const conflictStyleBefore = await cell(page, conflictPair.first).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { backgroundImage: style.backgroundImage, color: style.color };
+    });
+    assert.ok(
+        conflictStyleBefore.backgroundImage !== '' && conflictStyleBefore.backgroundImage !== 'none',
+        'conflicting tile has a nonempty gradient before the second placement',
+    );
+    const conflictHatchBefore = cell(page, conflictPair.first).locator('svg');
+    assert.equal(await conflictHatchBefore.count(), 1, 'conflicting tile has its hatch before the second placement');
+    assert.equal(await conflictHatchBefore.getAttribute('aria-hidden'), 'true');
     await cell(page, conflictPair.second).click();
     await page.keyboard.press(String(conflictPair.digit));
     assert.equal(await cell(page, conflictPair.first).getAttribute('data-value'), String(conflictPair.digit));
@@ -262,12 +278,22 @@ export async function playPuzzle(page, output, prefix) {
         'rgba(251, 191, 36, 0.95) 0px 0px 0px 2px inset',
         'nonselected conflicting highlighted tile keeps its exact crisp amber inset accent',
     );
-    assert.ok(
-        conflictCue.backgroundImage.includes('rgb(253, 164, 175)') &&
-            conflictCue.backgroundImage.includes('rgb(244, 63, 94)'),
-        'conflicting highlighted tile keeps the rose gradient',
+    assert.equal(
+        conflictCue.backgroundImage,
+        conflictStyleBefore.backgroundImage,
+        'nonselected conflicting highlighted tile retains exactly the conflict gradient',
     );
-    assert.equal(conflictCue.color, 'rgb(80, 7, 36)', 'conflicting highlighted tile keeps rose text');
+    assert.equal(conflictCue.color, conflictStyleBefore.color, 'conflicting highlighted tile retains its text color');
+    assert.notEqual(
+        conflictCue.backgroundImage,
+        highlightedCue.backgroundImage,
+        'conflict gradient is distinct from the highlighted amber gradient',
+    );
+    assert.notEqual(
+        conflictCue.backgroundImage,
+        ordinaryCue.backgroundImage,
+        'conflict gradient is distinct from the ordinary given gradient',
+    );
     const conflictHatch = cell(page, conflictPair.first).locator('svg');
     assert.equal(await conflictHatch.count(), 1, 'conflicting highlighted tile keeps its hatch');
     assert.equal(await conflictHatch.getAttribute('aria-hidden'), 'true');
@@ -372,19 +398,12 @@ async function verifyRushAndVision(page) {
         );
         assert.equal(await cell(page, second).getAttribute('data-selected'), 'false');
         assert.equal(await cell(page, second).getAttribute('data-value'), '0');
-        const gardenOf = (index) => Math.floor(index / 27) * 3 + Math.floor((index % 9) / 3);
-        const gardenComplete = Array.from({ length: 9 }, (_, offset) => {
-            const garden = gardenOf(second);
-            return (Math.floor(garden / 3) * 3 + Math.floor(offset / 3)) * 9 + (garden % 3) * 3 + (offset % 3);
-        }).every((member) => board[member] === solution[member]);
         const secondIgnited = (await cell(page, second).getAttribute('data-ignited')) === 'true';
         assert.equal(
             await cell(page, second).evaluate((element) => getComputedStyle(element).boxShadow),
             secondIgnited
                 ? 'rgba(251, 191, 36, 0.95) 0px 0px 0px 2px inset, rgba(103, 232, 249, 0.95) 0px 0px 0px 4px inset'
-                : gardenComplete
-                  ? 'rgba(103, 232, 249, 0.95) 0px 0px 0px 2px inset, rgba(251, 191, 36, 0.45) 0px 0px 0px 4px inset'
-                  : 'rgba(103, 232, 249, 0.95) 0px 0px 0px 2px inset',
+                : 'rgba(103, 232, 249, 0.95) 0px 0px 0px 2px inset',
             'nonselected vision home keeps its exact cyan inset cue',
         );
     } finally {
