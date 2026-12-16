@@ -31,6 +31,7 @@ async function installPresentationWakeProbe(page) {
             },
         };
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => visibility !== 'visible' });
         Object.defineProperty(navigator, 'wakeLock', {
             configurable: true,
             value: {
@@ -456,6 +457,7 @@ try {
         await page.evaluate(() => {
             Reflect.deleteProperty(document, 'fullscreenEnabled');
             Reflect.deleteProperty(document, 'visibilityState');
+            Reflect.deleteProperty(document, 'hidden');
             Reflect.deleteProperty(navigator, 'wakeLock');
             Reflect.deleteProperty(window, 'presentationWakeProbe');
         });
@@ -873,6 +875,12 @@ try {
         await display.screenshot({ path: output + '/party-independent-display.png' });
         await display.getByRole('button', { name: 'Exit presentation' }).click();
         await display.waitForFunction(() => window.presentationWakeProbe.releases === 1);
+        await display.evaluate(() => {
+            Reflect.deleteProperty(document, 'visibilityState');
+            Reflect.deleteProperty(document, 'hidden');
+            Reflect.deleteProperty(navigator, 'wakeLock');
+            Reflect.deleteProperty(window, 'presentationWakeProbe');
+        });
         await display.getByRole('button', { name: 'Leave room' }).click();
         await display.getByRole('button', { name: 'Create a room' }).waitFor();
         await page.getByText('Display 1', { exact: true }).waitFor({ state: 'hidden' });

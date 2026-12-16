@@ -191,12 +191,7 @@ export default function Index({
                     pending = false;
                     const retry = retryAfterPending;
                     retryAfterPending = false;
-                    if (
-                        retry &&
-                        !disposed &&
-                        document.visibilityState === 'visible' &&
-                        (!lock || lock.released)
-                    )
+                    if (retry && !disposed && document.visibilityState === 'visible' && (!lock || lock.released))
                         update();
                 });
         }
