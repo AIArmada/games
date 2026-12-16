@@ -1,5 +1,5 @@
-export function adaptiveResolution() {
-    const caps = [1.5, 1, 0.75];
+export function adaptiveResolution(minimum: 0.75 | 0.5 = 0.75) {
+    const caps = minimum === 0.5 ? [1.5, 1, 0.75, 0.5] : [1.5, 1, 0.75];
     let level = 0;
     let elapsed = 0;
     let frames = 0;

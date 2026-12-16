@@ -174,6 +174,47 @@ export async function playPuzzle(page, output, prefix) {
     );
     assert.ok(Number(await page.getByTestId('sudoku-harmony').textContent()) > 0, 'a correct placement raises harmony');
     assert.equal(await cell(page, target.peer).getAttribute('data-ignited'), 'true');
+    assert.equal(await cell(page, target.blank).getAttribute('data-selected'), 'true');
+    const selectedCue = await cell(page, target.blank).evaluate((element) => getComputedStyle(element).boxShadow);
+    assert.equal(
+        selectedCue,
+        'rgba(69, 26, 3, 0.95) 0px 0px 0px 3px inset, rgba(251, 191, 36, 0.95) 0px 0px 0px 5px inset',
+        'selected tile keeps its exact crisp 3px/5px inset ring while highlighted',
+    );
+    const highlightedCue = await cell(page, sameGiven).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { boxShadow: style.boxShadow, backgroundImage: style.backgroundImage };
+    });
+    assert.equal(
+        highlightedCue.boxShadow,
+        'rgba(146, 64, 14, 0.9) 0px 0px 0px 2px inset',
+        'highlighted given tile keeps its exact crisp 2px dark-amber inset ring',
+    );
+    assert.ok(
+        highlightedCue.backgroundImage.includes('rgb(251, 191, 36)') &&
+            highlightedCue.backgroundImage.includes('rgb(249, 115, 22)'),
+        'highlighted given tile keeps the amber-to-orange background',
+    );
+    const ordinaryGiven = board.findIndex((value) => Boolean(value) && value !== solution[target.blank]);
+    assert.ok(ordinaryGiven >= 0, 'an ordinary given tile exists for comparison');
+    assert.equal(await cell(page, ordinaryGiven).getAttribute('data-highlighted'), 'false');
+    const ordinaryCue = await cell(page, ordinaryGiven).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { boxShadow: style.boxShadow, backgroundImage: style.backgroundImage };
+    });
+    assert.notEqual(ordinaryCue.boxShadow, highlightedCue.boxShadow, 'ordinary given shadow differs from highlighted');
+    assert.notEqual(
+        ordinaryCue.backgroundImage,
+        highlightedCue.backgroundImage,
+        'ordinary given background differs from highlighted',
+    );
+    assert.equal(
+        await page
+            .getByTestId('sudoku-ignited-marker-' + target.peer)
+            .evaluate((element) => getComputedStyle(element).animationName),
+        'none',
+        'persistent ignited marker is static',
+    );
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     assert.equal(await cell(page, target.blank).getAttribute('data-value'), '0');
     assert.equal(
@@ -181,6 +222,84 @@ export async function playPuzzle(page, output, prefix) {
         peerNote,
         'one undo restores the pruned peer note',
     );
+    const liveBeforeConflict = await boardValues(page);
+    const conflictBlanks = liveBeforeConflict.flatMap((value, index) =>
+        !value && index !== target.blank && index !== target.peer ? [index] : [],
+    );
+    let conflictPair = null;
+    for (const first of conflictBlanks) {
+        for (const second of conflictBlanks) {
+            if (second <= first || !peers(first, second)) continue;
+            for (let digitValue = 1; digitValue <= 9 && !conflictPair; digitValue++) {
+                if (
+                    digitValue !== solution[first] &&
+                    digitValue !== solution[second] &&
+                    liveBeforeConflict.some((value, index) => value === digitValue && peers(first, index))
+                ) {
+                    conflictPair = { first, second, digit: digitValue };
+                }
+            }
+            if (conflictPair) break;
+        }
+        if (conflictPair) break;
+    }
+    assert.ok(conflictPair, 'two peer blanks share a digit that conflicts with a given peer');
+    await cell(page, conflictPair.first).click();
+    await page.keyboard.press(String(conflictPair.digit));
+    assert.equal(
+        await cell(page, conflictPair.first).getAttribute('data-conflict'),
+        'true',
+        'first wrong placement conflicts with the given peer',
+    );
+    const conflictStyleBefore = await cell(page, conflictPair.first).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { backgroundImage: style.backgroundImage, color: style.color };
+    });
+    assert.ok(
+        conflictStyleBefore.backgroundImage !== '' && conflictStyleBefore.backgroundImage !== 'none',
+        'conflicting tile has a nonempty gradient before the second placement',
+    );
+    const conflictHatchBefore = cell(page, conflictPair.first).locator('svg');
+    assert.equal(await conflictHatchBefore.count(), 1, 'conflicting tile has its hatch before the second placement');
+    assert.equal(await conflictHatchBefore.getAttribute('aria-hidden'), 'true');
+    await cell(page, conflictPair.second).click();
+    await page.keyboard.press(String(conflictPair.digit));
+    assert.equal(await cell(page, conflictPair.first).getAttribute('data-value'), String(conflictPair.digit));
+    assert.equal(await cell(page, conflictPair.first).getAttribute('data-conflict'), 'true');
+    assert.equal(await cell(page, conflictPair.first).getAttribute('data-highlighted'), 'true');
+    assert.equal(await cell(page, conflictPair.first).getAttribute('data-selected'), 'false');
+    assert.equal(await cell(page, conflictPair.second).getAttribute('data-conflict'), 'true');
+    const conflictCue = await cell(page, conflictPair.first).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { boxShadow: style.boxShadow, backgroundImage: style.backgroundImage, color: style.color };
+    });
+    assert.equal(
+        conflictCue.boxShadow,
+        'rgba(251, 191, 36, 0.95) 0px 0px 0px 2px inset',
+        'nonselected conflicting highlighted tile keeps its exact crisp amber inset accent',
+    );
+    assert.equal(
+        conflictCue.backgroundImage,
+        conflictStyleBefore.backgroundImage,
+        'nonselected conflicting highlighted tile retains exactly the conflict gradient',
+    );
+    assert.equal(conflictCue.color, conflictStyleBefore.color, 'conflicting highlighted tile retains its text color');
+    assert.notEqual(
+        conflictCue.backgroundImage,
+        highlightedCue.backgroundImage,
+        'conflict gradient is distinct from the highlighted amber gradient',
+    );
+    assert.notEqual(
+        conflictCue.backgroundImage,
+        ordinaryCue.backgroundImage,
+        'conflict gradient is distinct from the ordinary given gradient',
+    );
+    const conflictHatch = cell(page, conflictPair.first).locator('svg');
+    assert.equal(await conflictHatch.count(), 1, 'conflicting highlighted tile keeps its hatch');
+    assert.equal(await conflictHatch.getAttribute('aria-hidden'), 'true');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    assert.deepEqual(await boardValues(page), liveBeforeConflict, 'undo restores both conflicting placements');
     await cell(page, target.blank).click();
     await page.keyboard.press('Shift+Digit2');
     await page.getByText('Showing homes for 2. Tap or sweep the glowing tiles.', { exact: true }).waitFor();
@@ -270,6 +389,23 @@ async function verifyRushAndVision(page) {
     try {
         const instruction = 'Showing homes for ' + number + '. Tap or sweep the glowing tiles.';
         await page.getByText(instruction, { exact: true }).waitFor();
+        assert.equal(await cell(page, first).getAttribute('data-selected'), 'true');
+        assert.equal(await cell(page, first).getAttribute('data-value'), '0');
+        assert.equal(
+            await cell(page, first).evaluate((element) => getComputedStyle(element).boxShadow),
+            'rgba(69, 26, 3, 0.95) 0px 0px 0px 3px inset, rgba(251, 191, 36, 0.95) 0px 0px 0px 5px inset, rgba(103, 232, 249, 0.95) 0px 0px 0px 7px inset',
+            'selected vision home keeps the selected ring plus the exact 7px cyan layer',
+        );
+        assert.equal(await cell(page, second).getAttribute('data-selected'), 'false');
+        assert.equal(await cell(page, second).getAttribute('data-value'), '0');
+        const secondIgnited = (await cell(page, second).getAttribute('data-ignited')) === 'true';
+        assert.equal(
+            await cell(page, second).evaluate((element) => getComputedStyle(element).boxShadow),
+            secondIgnited
+                ? 'rgba(251, 191, 36, 0.95) 0px 0px 0px 2px inset, rgba(103, 232, 249, 0.95) 0px 0px 0px 4px inset'
+                : 'rgba(103, 232, 249, 0.95) 0px 0px 0px 2px inset',
+            'nonselected vision home keeps its exact cyan inset cue',
+        );
     } finally {
         await page.mouse.up();
     }
