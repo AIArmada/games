@@ -1,0 +1,76 @@
+Laravel for Rust 0.4.0
+
+Usage: games [OPTIONS] <COMMAND>
+
+Options:
+  -q, --quiet           Show errors only
+  -v, --verbose...      Increase output detail (-v, -vv, -vvv)
+  -n, --no-interaction  Use prompt defaults without asking questions
+  -h, --help            Print help
+  -V, --version         Print version
+
+Commands:
+  help                  Display help for a command
+  list                  List the available commands
+  migrate               Run the pending migrations
+  serve                 Serve the application
+
+ cache
+  cache:clear           Clear the application cache
+  cache:prune           Prune expired cache entries
+
+ db
+  db:seed               Seed the database
+
+ event
+  event:list            List the application's events and their listeners
+
+ feature
+  feature:purge         Delete stored feature values
+
+ key
+  key:generate          Generate an application key
+
+ make
+  make:migration        Create a migration
+
+ migrate
+  migrate:fresh         Drop all tables and run every migration
+  migrate:status        List migrations and their status
+
+ queue
+  queue:clear           Delete all jobs on a queue
+  queue:continue        Continue a paused queue
+  queue:failed          List failed queue jobs
+  queue:flush           Delete failed queue jobs
+  queue:forget          Delete a failed queue job
+  queue:pause           Pause a queue
+  queue:prune-batches   Delete old batches
+  queue:restart         Restart the queue workers
+  queue:retry           Retry failed queue jobs
+  queue:retry-batch     Retry the failed jobs of batches
+  queue:work            Process jobs on the queue
+
+ reverb
+  reverb:start          Start the Reverb server
+
+ route
+  route:list            List registered routes
+
+ schedule
+  schedule:clear-cache  Clear scheduled task overlap locks
+  schedule:interrupt    Interrupt the current scheduler run
+  schedule:list         List scheduled tasks
+  schedule:run          Run due scheduled tasks
+  schedule:work         Run the scheduler every minute
+
+ schema
+  schema:dump           Dump the database schema to a file
+
+ workflow
+  workflow:cancel       Cancel workflow runs, by ID or by a filter
+  workflow:list         List workflow runs, newest first
+  workflow:prune        Delete old workflow runs
+  workflow:recover      Wake overdue workflow runs
+  workflow:retry        Continue failed workflow runs from the step that failed
+  workflow:show         Show a workflow run with its steps
