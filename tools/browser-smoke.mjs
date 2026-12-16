@@ -987,8 +987,7 @@ try {
             await pendingEnter.waitFor();
             const firstClose = page.waitForResponse(
                 (response) =>
-                    response.url() === base + '/api/rooms/' + roomCode &&
-                    response.request().method() === 'DELETE',
+                    response.url() === base + '/api/rooms/' + roomCode && response.request().method() === 'DELETE',
             );
             await page.getByRole('button', { name: 'Close room' }).click();
             const closedFirstRoom = await firstClose;
