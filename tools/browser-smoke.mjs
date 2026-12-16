@@ -1112,10 +1112,7 @@ try {
             await pendingEnter.waitFor();
             await page.getByRole('button', { name: 'Close room' }).click();
             for (const player of guests) {
-                await player
-                    .getByRole('alert')
-                    .filter({ hasText: 'This room or your access has expired.' })
-                    .waitFor();
+                await player.getByRole('alert').filter({ hasText: 'This room or your access has expired.' }).waitFor();
             }
             assert.equal(
                 await page.evaluate(() =>
