@@ -6,8 +6,8 @@ export type GameMode = 'solo' | 'party' | LocalMode;
 export interface ModeCapability {
     minPlayers: number;
     maxPlayers: number;
-    runtime: 'rust-wasm' | 'rust-server';
-    renderer: 'dom' | 'three';
+    runtime: 'rust-wasm' | 'typescript' | 'rust-server';
+    renderer: 'dom' | 'webgl2';
     inputs: ('pointer' | 'keyboard' | 'touch' | 'gamepad')[];
     topology: 'device' | 'server-room';
     display: 'personal' | 'shared' | 'shared-and-personal' | 'split';

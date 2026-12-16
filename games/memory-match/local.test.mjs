@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByRole('button', { name: /^Card \d+:/ }).first();
+
 export default async function verify({ page, context, output, mode }) {
     assert.equal(mode, 'local-turns');
     const cards = page.getByRole('button', { name: /^Card \d+:/ });

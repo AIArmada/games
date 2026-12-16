@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const shared = new Set([
+    'resources/js/features/games/adaptive-resolution',
     'resources/js/features/games/contracts',
     'resources/js/features/games/loadWasm',
     'resources/js/features/games/held-input',
@@ -11,14 +12,14 @@ const shared = new Set([
     'resources/js/features/games/local-input',
     'resources/js/features/games/SplitScreen',
     'resources/js/features/rooms/cartridges',
-    'resources/js/features/rooms/continuous-input',
+    'resources/js/features/rooms/realtime-socket',
 ]);
 
 const discovery = new Map([
-    ['resources/js/features/games/cartridges.ts', 'games/*/Game.tsx'],
-    ['resources/js/features/games/local-cartridges.ts', 'games/*/Local.tsx'],
-    ['resources/js/features/games/thumbnails.ts', 'games/*/thumbnail.svg'],
-    ['resources/js/features/rooms/cartridges.ts', 'games/*/Party.tsx'],
+    ['resources/js/features/games/cartridges.ts', new Set(['games/*/Game.tsx', 'games/*/wasm.ts'])],
+    ['resources/js/features/games/local-cartridges.ts', new Set(['games/*/Local.tsx', 'games/*/wasm.ts'])],
+    ['resources/js/features/games/thumbnails.ts', new Set(['games/*/thumbnail.svg'])],
+    ['resources/js/features/rooms/cartridges.ts', new Set(['games/*/Party.tsx'])],
 ]);
 
 function targetPath(importer, specifier, glob = false) {
@@ -64,7 +65,7 @@ export function violations(importer, content) {
         if (glob) {
             if (owner) {
                 reject(node, 'Cartridges cannot use module globs');
-            } else if (!target?.startsWith('resources/js/') && discovery.get(importer) !== target) {
+            } else if (!target?.startsWith('resources/js/') && !discovery.get(importer)?.has(target)) {
                 reject(node, 'Only the catalog adapters may discover cartridge entrypoints');
             }
             return;

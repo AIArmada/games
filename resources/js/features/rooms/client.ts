@@ -146,8 +146,4 @@ export function remember(credentials: Credentials | null) {
     }
 }
 
-export function newestSnapshot(previous: Snapshot | null, next: Snapshot): Snapshot {
-    if (!previous || next.revision > previous.revision) return next;
-    if (next.revision === previous.revision && next.server_now_ms >= previous.server_now_ms) return next;
-    return previous;
-}
+export { newestSnapshot } from './snapshot-order';

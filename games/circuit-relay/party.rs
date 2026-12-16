@@ -30,6 +30,18 @@ struct RelayView {
 }
 
 impl PartyRound {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn starts_at(&self) -> i64 {
+        self.starts_at
+    }
+
+    pub fn ends_at(&self) -> i64 {
+        self.ends_at
+    }
+
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
         Self {
             id,

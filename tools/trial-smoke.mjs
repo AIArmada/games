@@ -38,7 +38,6 @@ try {
     const notices = await page.locator('#third-party-notices pre').textContent();
     assert.ok(notices);
     const packages = ['react', 'react-dom', 'scheduler', 'tailwindcss', '@ui-sdk/core', '@ui-sdk/react'];
-    if (manifest.modes.solo.renderer === 'three') packages.push('three');
     for (const name of packages) {
         assert.ok(notices.includes(name + '@'), 'Missing notice for ' + name);
     }
@@ -50,6 +49,10 @@ try {
             manifest.translations.en.title +
             ' played and finished with Chromium offline, no external requests',
     );
+} catch (error) {
+    await page.screenshot({ path: output + '/' + id + '-failure.png', fullPage: true }).catch(() => {});
+    console.error('Portable viewport:', await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
+    throw error;
 } finally {
     await browser.close();
 }

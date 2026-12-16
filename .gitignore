@@ -24,6 +24,7 @@
 /browser-artifacts/
 
 /benchmark-artifacts/
+/benchmarks/multiplayer-load/target/
 /benchmarks/engine-comparison/bevy/pkg/
 /benchmarks/engine-comparison/bevy/target/
 /benchmarks/engine-comparison/three/node_modules/

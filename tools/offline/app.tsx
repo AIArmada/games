@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import { createRoot } from 'react-dom/client';
 import BrowserGame from '../../resources/js/features/games/BrowserGame';
 import GameMenuButton from '../../resources/js/features/games/GameMenuButton';
@@ -13,8 +14,33 @@ declare const __OFFLINE_CATALOG__: GameManifest[];
 
 type InstallState = 'preparing' | 'ready' | 'failed';
 
+type Library = Record<string, { installed: boolean; bytes: number }>;
+
+function libraryRequest(action: 'status' | 'install' | 'remove', id?: string): Promise<Library> {
+    return new Promise((resolve, reject) => {
+        const worker = navigator.serviceWorker.controller;
+        if (!worker) return reject();
+        const { port1, port2 } = new MessageChannel();
+        const timer = window.setTimeout(
+            () => {
+                port1.close();
+                reject();
+            },
+            action === 'status' ? 15000 : 1800000,
+        );
+        port1.onmessage = ({ data }) => {
+            window.clearTimeout(timer);
+            port1.close();
+            if (data && __OFFLINE_CATALOG__.every((game) => data[game.id])) resolve(data);
+            else reject();
+        };
+        worker.postMessage({ action, id }, [port2]);
+    });
+}
+
 function useOfflineInstallation() {
     const [state, setState] = useState<InstallState>('preparing');
+    const [library, setLibrary] = useState<Library>({});
     const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
@@ -29,7 +55,16 @@ function useOfflineInstallation() {
 
         function ready() {
             if (!disposed && workers.controller?.scriptURL === new URL('/offline/sw.js', location.origin).href) {
-                setState('ready');
+                void libraryRequest('status').then(
+                    (result) => {
+                        if (disposed) return;
+                        setLibrary(result);
+                        setState('ready');
+                    },
+                    () => {
+                        if (!disposed) setState('failed');
+                    },
+                );
             }
         }
 
@@ -72,6 +107,8 @@ function useOfflineInstallation() {
 
     return {
         state,
+        library,
+        setLibrary,
         retry: () => {
             setState('preparing');
             setAttempt((value) => value + 1);
@@ -82,7 +119,20 @@ function useOfflineInstallation() {
 function App() {
     const [locale, setLocale] = useLocale();
     const copy = messages[locale];
-    const { state, retry } = useOfflineInstallation();
+    const { state, retry, library, setLibrary } = useOfflineInstallation();
+    const [busy, setBusy] = useState<string>();
+    const [failed, setFailed] = useState<string>();
+    async function updateGame(id: string) {
+        setBusy(id);
+        setFailed(undefined);
+        try {
+            setLibrary(await libraryRequest(library[id].installed ? 'remove' : 'install', id));
+        } catch {
+            setFailed(id);
+        } finally {
+            setBusy(undefined);
+        }
+    }
     const [selected, setSelected] = useState<GameManifest>();
     const ms = locale === 'ms';
 
@@ -93,10 +143,7 @@ function App() {
                 <a href="/" className="text-xl font-black text-[#196f62]">
                     {copy.brand}
                 </a>
-                <GameMenuButton
-                    locale={locale}
-                    className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20 lg:hidden"
-                />
+                <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20" />
                 <label className="flex items-center gap-2 font-semibold">
                     {copy.language}
                     <select
@@ -114,20 +161,20 @@ function App() {
                 <p role="status" data-testid="offline-status" className="mt-3 font-bold text-[#196f62]">
                     {state === 'ready'
                         ? ms
-                            ? 'Sedia dimainkan luar talian'
-                            : 'Ready offline'
+                            ? 'Pustaka sedia'
+                            : 'Library ready'
                         : state === 'failed'
                           ? ms
                               ? 'Penyediaan tidak berjaya'
                               : 'Offline preparation failed'
                           : ms
-                            ? 'Menyediakan permainan…'
-                            : 'Preparing offline games…'}
+                            ? 'Menyediakan pustaka…'
+                            : 'Preparing library…'}
                 </p>
                 <p className="my-4 text-[#51645e]">
                     {ms
-                        ? 'Main solo atau bersama pada peranti ini. Tiada bilik dalam talian atau penghantaran keputusan. Simpan halaman ini atau tambah ke skrin utama melalui pelayar anda.'
-                        : 'Play solo or together on this device. No online rooms or result submission. Bookmark this page or add it to your home screen using your browser.'}
+                        ? 'Muat turun permainan pilihan anda untuk bermain tanpa internet. Kemas kini mungkin memerlukan muat turun semula. Tiada bilik dalam talian atau penghantaran keputusan. Simpan halaman ini atau tambah ke skrin utama melalui pelayar anda.'
+                        : 'Download games here to play without internet. Updates may require a new download. No online rooms or result submission. Bookmark this page or add it to your home screen using your browser.'}
                 </p>
                 {state === 'failed' && (
                     <button type="button" onClick={retry} className="rounded-xl bg-[#196f62] p-3 font-bold text-white">
@@ -148,22 +195,57 @@ function App() {
                     </>
                 ) : (
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {__OFFLINE_CATALOG__.map((game) => (
-                            <button
-                                key={game.id}
-                                type="button"
-                                data-testid={'offline-game-' + game.id}
-                                onClick={() => setSelected(game)}
-                                className="rounded-2xl border border-[#e5ddcd] bg-white p-5 text-left"
-                            >
-                                <span className="block text-xl font-black">{game.translations[locale].title}</span>
-                                <span className="mt-2 block text-sm">
-                                    {browserModes(game)
-                                        .map((mode) => modeLabel(mode, locale))
-                                        .join(' · ')}
-                                </span>
-                            </button>
-                        ))}
+                        {__OFFLINE_CATALOG__.map((game) => {
+                            const item = library[game.id];
+                            const title = game.translations[locale].title;
+                            const action = item?.installed ? (ms ? 'Padam' : 'Remove') : ms ? 'Muat turun' : 'Download';
+                            return (
+                                <article key={game.id} className="rounded-2xl border border-[#e5ddcd] bg-white p-5">
+                                    <h2 className="text-xl font-black">{title}</h2>
+                                    <p className="mt-2 text-sm">
+                                        {browserModes(game)
+                                            .map((mode) => modeLabel(mode, locale))
+                                            .join(' · ')}
+                                    </p>
+                                    {state === 'ready' && item && (
+                                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                                            {item.installed && (
+                                                <button
+                                                    type="button"
+                                                    data-testid={'offline-game-' + game.id}
+                                                    disabled={busy === game.id}
+                                                    onClick={() => setSelected(game)}
+                                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white"
+                                                >
+                                                    {ms ? 'Main' : 'Play'} · {title}
+                                                </button>
+                                            )}
+                                            <Button
+                                                data-testid={'offline-manage-' + game.id}
+                                                aria-label={action + ' ' + title}
+                                                disabled={Boolean(busy)}
+                                                className="rounded-xl bg-[#196f62]/10 px-4 py-3 font-bold text-[#196f62] disabled:opacity-60"
+                                                onClick={() => updateGame(game.id)}
+                                            >
+                                                {busy === game.id ? (ms ? 'Sila tunggu…' : 'Please wait…') : action}
+                                                {!item.installed &&
+                                                    ' · ' +
+                                                        (item.bytes < 1024 ** 2
+                                                            ? Math.ceil(item.bytes / 1024) + ' KiB'
+                                                            : (item.bytes / 1024 ** 2).toFixed(1) + ' MiB')}
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {failed === game.id && (
+                                        <p role="alert" className="mt-3">
+                                            {ms
+                                                ? 'Semak sambungan dan ruang storan, kemudian cuba lagi.'
+                                                : 'Check your connection and free storage, then try again.'}
+                                        </p>
+                                    )}
+                                </article>
+                            );
+                        })}
                     </div>
                 )}
                 <a href="/offline/notices.txt" className="mt-8 inline-block text-sm underline">

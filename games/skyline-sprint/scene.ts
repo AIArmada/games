@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { adaptiveResolution } from '../../resources/js/features/games/adaptive-resolution';
 import type { Rules } from './wasm';
 
 const WIDTH = 6;
@@ -10,7 +11,7 @@ const point = (distance: number, offset = 0, height = 0) =>
     new THREE.Vector3(center(distance) + offset, elevation(distance) + height, -distance);
 
 type Placement = { distance: number; offset: number; height: number; scale?: THREE.Vector3; rotation?: number };
-type Quality = 'standard' | 'low';
+export type Quality = 'standard' | 'low' | 'high';
 
 export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
@@ -88,6 +89,7 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
         batch.computeBoundingSphere();
         scene.add(batch);
         geometries.add(geometry);
+        return batch;
     }
 
     function strip(left: number, right: number, lift: number, color: string) {
@@ -282,9 +284,58 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     const rivals = ['#e55d58', '#39c7d6', '#9c7de9'].map((color) => car(color));
     let previousLateral = 0;
 
-    function draw(now: number) {
+    const resolution = adaptiveResolution();
+
+    let district: ReturnType<typeof instances>[] = [];
+    let loading = false;
+    let failed = false;
+    const glass = surface('#c5dce4');
+    function releaseFacade() {
+        if (!glass.map) return;
+        glass.map.dispose();
+        glass.map = null;
+        glass.needsUpdate = true;
+        delete canvas.dataset.facade;
+    }
+
+    async function loadDistrict() {
+        loading = true;
+        try {
+            if (!district.length) {
+                const { harbour } = await import('./harbour');
+                if (disposed || quality === 'low') return;
+                const { towers, roofs } = harbour(elevation);
+                district = [instances(cube, '#c5dce4', towers), instances(cube, '#eead75', roofs)];
+                canvas.dataset.district = 'ready';
+            }
+            if (quality === 'high' && !glass.map) {
+                const { facade } = await import('./facade');
+                if (disposed || quality !== 'high') return;
+                glass.map = facade();
+                glass.needsUpdate = true;
+                canvas.dataset.facade = 'ready';
+            }
+        } catch {
+            failed = true;
+        } finally {
+            loading = false;
+        }
+    }
+
+    function draw(now: number, frameMs = 0) {
         if (disposed) return;
+        const ratio = resolution(frameMs, window.devicePixelRatio, quality === 'low');
+        if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
         const distance = rules.distance();
+        if (
+            distance >= 10 &&
+            distance < 425 &&
+            quality !== 'low' &&
+            !loading &&
+            !failed &&
+            (!district.length || (quality === 'high' && !glass.map))
+        )
+            void loadDistrict();
         const lateral = rules.lateral();
         player.group.position.copy(point(distance, lateral, 0.05));
         const steer = THREE.MathUtils.clamp((lateral - previousLateral) * 0.8, -0.18, 0.18);
@@ -324,7 +375,6 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
     function resize() {
         const width = Math.max(canvas.clientWidth, 1);
         const height = Math.max(canvas.clientHeight, 1);
-        renderer.setPixelRatio(quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
@@ -339,10 +389,15 @@ export function createScene(canvas: HTMLCanvasElement, rules: Rules) {
         draw,
         quality(value: Quality) {
             quality = value;
+            failed = false;
+            for (const batch of district) batch.visible = value !== 'low';
+            if (value !== 'high') releaseFacade();
             resize();
         },
         dispose() {
             disposed = true;
+            releaseFacade();
+            delete canvas.dataset.district;
             observer.disconnect();
             scene.traverse((object) => {
                 if (object instanceof THREE.InstancedMesh) object.dispose();

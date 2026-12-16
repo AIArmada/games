@@ -58,14 +58,10 @@ impl Player {
             && self.target <= NEUTRAL
             && self.score <= self.tick
             && self.sequence <= MAX_SEQUENCE
-            && self.lease_until
-                == if self.target == NEUTRAL {
-                    0
-                } else {
-                    (self.tick + LEASE_TICKS).min(TICKS)
-                }
+            && self.lease_until <= (self.tick + LEASE_TICKS).min(TICKS)
+            && (self.target == NEUTRAL) == (self.lease_until == 0)
             && (self.sequence != 0
-                || (self.tick == 0 && self.position == 100 && self.target == NEUTRAL && self.score == 0))
+                || (self.position == 100 && self.target == NEUTRAL && self.score == 0 && self.lease_until == 0))
     }
 }
 
@@ -103,6 +99,30 @@ impl<'de> Deserialize<'de> for PartyRound {
 }
 
 impl PartyRound {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn starts_at(&self) -> i64 {
+        self.starts_at
+    }
+
+    pub fn ends_at(&self) -> i64 {
+        self.ends_at
+    }
+
+    /// Advance every participant to the fixed tick containing `now`.
+    ///
+    /// The room actor calls this once per fixed step so stored state and projected views
+    /// describe the same authoritative tick. It is idempotent for an unchanged tick.
+    pub fn tick(&mut self, now: i64) {
+        let until = self.tick_at(now);
+        let offset = self.offset;
+        for player in &mut self.players {
+            player.advance(until, offset);
+        }
+    }
+
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
         let starts_at = now + COUNTDOWN_MS;
         Self {
@@ -130,7 +150,7 @@ impl PartyRound {
         now < self.ends_at
     }
 
-    fn tick(&self, now: i64) -> u32 {
+    fn tick_at(&self, now: i64) -> u32 {
         (now.saturating_sub(self.starts_at).clamp(0, TICK_MS * i64::from(TICKS)) / TICK_MS) as u32
     }
 
@@ -144,7 +164,7 @@ impl PartyRound {
         {
             return false;
         }
-        let tick = self.tick(now);
+        let tick = self.tick_at(now);
         let Some(player) = self.players.iter_mut().find(|p| p.id == player_id) else {
             return false;
         };
@@ -163,7 +183,7 @@ impl PartyRound {
     }
 
     pub fn view(&self, game: &'static str, now: i64, _viewer: Option<&str>) -> RoundView {
-        let tick = self.tick(now);
+        let tick = self.tick_at(now);
         let mut players = self.players.clone();
         for player in &mut players {
             player.advance(tick, self.offset);
@@ -241,6 +261,37 @@ mod tests {
             serde_json::to_value(restored.view("pulse-dash", i64::MAX, None)).unwrap(),
             serde_json::to_value(round.view("pulse-dash", 16_000, None)).unwrap()
         );
+    }
+
+    #[test]
+    fn explicit_fixed_ticks_round_trip_and_match_projection_without_input() {
+        let mut round = round();
+        round.tick(4_000);
+        let encoded = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(encoded.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), encoded);
+        assert_eq!(round.view("pulse-dash", 4_000, None).scores[0].score, 0);
+        let before = serde_json::to_value(&round).unwrap();
+        round.tick(4_000);
+        assert_eq!(serde_json::to_value(&round).unwrap(), before, "ticks are idempotent");
+
+        assert!(round.input("round", "a", 1, 1, 4_000));
+        round.tick(4_200);
+        let held = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(held.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), held);
+        let projected = restored.view("pulse-dash", 4_200, None);
+        let ticked = round.view("pulse-dash", 4_200, None);
+        assert_eq!(
+            serde_json::to_value(&projected).unwrap(),
+            serde_json::to_value(&ticked).unwrap()
+        );
+
+        round.tick(4_500);
+        let expired = serde_json::to_value(&round).unwrap();
+        let restored: PartyRound = serde_json::from_value(expired.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), expired);
+        assert_eq!(restored.view("pulse-dash", 16_000, None).scores[0].score, 8);
     }
 
     #[test]
