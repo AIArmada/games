@@ -666,6 +666,14 @@ async fn private_room_endpoints_bound_request_bodies(app: Application) {
         .body(format!("{{\"channel_name\":\"{}\"}}", "x".repeat(4_096)))
         .await
         .assert_status(413);
+    app.post("/api/rooms")
+        .header("content-type", "multipart/form-data; boundary=parts")
+        .body(format!(
+            "--parts\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{}\r\n--parts--\r\n",
+            "x".repeat(4_096)
+        ))
+        .await
+        .assert_status(413);
 }
 
 #[laravel::test(app = app::testing::create_without_database)]
