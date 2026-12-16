@@ -1,6 +1,6 @@
 # Building Three.js games
 
-Use this guide for cartridges declaring `renderer: "three"`. The [cartridge contract](../games/cartridge.md), [submission checklist](../games/submission.md) and executable checks are authoritative. Start with the [quick start](../games/quick-start.md).
+Use this guide for Three.js cartridges declaring `renderer: "webgl2"`. The [cartridge contract](../games/cartridge.md), [submission checklist](../games/submission.md) and executable checks are authoritative. Start with the [quick start](../games/quick-start.md).
 
 ## Choose the renderer
 
@@ -17,9 +17,9 @@ The manifest and shared capability gate own device requirements. Use actual WebG
 | Exploration | [Treasure Island](../games/treasure-island.md) | Continuous movement and camera updates |
 | Competitive party | [Cartridge contract](../games/cartridge.md) | Server-authoritative rules and shared room protocol |
 
-Keep the scene private to its cartridge. Rust owns deterministic solo rules; JS owns input acquisition, presentation and audio; React owns accessible controls and lifecycle. Browser WASM is untrusted for competitive outcomes. Party games follow server-authoritative contracts rather than inventing a second transport or rules authority.
+Keep the scene private to its cartridge. TypeScript or Rust/WASM owns deterministic device rules. JS owns input acquisition, presentation and audio. React owns accessible controls and lifecycle. Browser outcomes are untrusted for competition. Party games follow server-authoritative contracts rather than inventing a second transport or rules authority.
 
-Scene APIs are local, not a mandatory shared interface: Sudoku uses `update(cells, selection, checked, finished)`, racing uses `draw(now)`, and exploration need not expose a quality setter. Every scene must have explicit teardown. Do not introduce a shared abstraction until real consumers require it.
+Scene APIs are local, not a mandatory shared interface: Sudoku uses `update(cells, selection, checked, finished)`, racing uses `draw(now, frameMs)`, and exploration need not expose a quality setter. Every scene must have explicit teardown. Do not introduce a shared abstraction until real consumers require it.
 
 - Event-driven: invalidate on state, viewport or preference change; animate for a bounded window, then stop. Keep saves and clocks independent of drawing.
 - Continuous: use deterministic fixed-step rules, capped elapsed time and bounded catch-up; interpolate render-only transforms. Never feed interpolation back into rules.
@@ -34,7 +34,7 @@ Make a coherent scene before adding effects. Inspect the actual frame at the int
 - Prefer shared geometry/materials, readable silhouettes, deliberate bevels, one coherent lighting rig and appropriate roughness. Environment lighting can improve reflective materials without a per-frame environment pass; dispose of owned PMREM resources and measure the one-time cost.
 - Start with procedural assets and inexpensive contact shading where suitable. Shadow maps, transmission and post-processing require a measured visual benefit and a low-quality alternative when needed. Bloom is threshold-dependent, not inherently restricted to values above 1.0; use a high threshold to isolate HDR highlights and avoid double tone mapping.
 - Instance or merge repeated geometry when measured draw cost warrants it. A mesh is not necessarily one draw (groups, materials, culling and passes affect the count). Use atlases for repeated glyphs or sprites where appropriate; projected size can change even with an orthographic camera. Clamp anisotropy to the renderer's supported limit and measure the cost.
-- Cap DPR based on actual device performance. Changing antialiasing can require renderer recreation; quality changes must preserve gameplay and accessibility. Do not force puzzle-specific materials, camera positions or effects onto unrelated games.
+- Continuous scenes adapt rendering cost. The shared [adaptive resolution helper](../../resources/js/features/games/adaptive-resolution.ts) takes active frame intervals in milliseconds and device pixel ratio. Skyline Sprint and Treasure Island reduce the cap from 1.5 to 1 to 0.75 after slow 1.5 s windows averaging above 35 ms. Four consecutive windows below 19 ms restore one step. Low graphics caps the ratio at 1. These are tuning choices awaiting hardware trials. Pass zero during idle draws and preserve CSS coordinates and camera aspect. Changing antialiasing can require renderer recreation; quality changes must preserve gameplay and accessibility. Do not force puzzle-specific materials, camera positions or effects onto unrelated games.
 
 ## Interaction and accessibility
 

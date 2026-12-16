@@ -2,6 +2,7 @@
 @import 'tailwindcss';
 
 @source '../js';
+@source '../../games/**/*.tsx';
 
 @source not '../../src';
 @source not '../../storage';

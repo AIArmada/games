@@ -30,7 +30,7 @@ await test('release package has only verified runtime files and rejects tamperin
         write('public/build/manifest.json', JSON.stringify({ rules: { file: 'assets/rules.wasm' } }));
         const entries = ['index.html', 'notices.txt', 'icon.svg', 'manifest.webmanifest'].map((path) => {
             write('public/offline/' + path, path);
-            return ['/offline/' + path, digest(path)];
+            return ['/offline/' + path, { digest: digest(path), bytes: Buffer.byteLength(path), games: [] }];
         });
         write('public/offline/sw.js', offlineWorker(entries, digest(offlineWorker(entries, 'revision'))));
         const metadata = {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const playable = (page) => page.getByRole('button', { name: 'Explore island', exact: true });
+
 export default async function verify({ page, browser, base, output, errors }) {
     await page.getByRole('button', { name: 'Explore island' }).click();
     const island = page.getByTestId('island-canvas');

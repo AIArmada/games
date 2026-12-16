@@ -151,7 +151,7 @@ The default is **core Three.js plus small, local code**. A dependency must earn 
 | Draco / meshopt / KTX2 | Worker configurations may violate trial CSP; reported Sudoku probe overhead outweighed its small asset. Re-evaluate for larger assets with an actual offline build. |
 | Forma WASM / GLB base | Tool licence requires review; output licensing depends on actual assets/code and provenance. Base is only ~8% of estimated draws. |
 | TSL shader packs / Hero Effects | WebGPU-only or licence-complex; not drop-in for WebGLRenderer |
-| Third-party HDRIs | Offline trial and 5 MiB budget; `RoomEnvironment` is enough |
+| Third-party HDRIs | Offline trial and startup budget; `RoomEnvironment` is enough |
 
 ### Dev-only
 

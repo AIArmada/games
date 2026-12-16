@@ -13,6 +13,7 @@ This handbook is the persistent, agent-independent source of project intent and 
 | [Decisions](architecture/decisions.md) | Adopted decisions and unresolved tradeoffs |
 | [Game platform capabilities](games/platform-capabilities.md) | Mandatory technical capability selection before any game design; actual ownership, examples and limitations |
 | [Game developer quick start](games/quick-start.md) | Ordered independent-agent workflow, commands, references and handoff prompt |
+| [Playtesting](games/playtesting.md) | Design a representative round, tune feedback and record human observations |
 | [Game submission checklist](games/submission.md) | Definition of done and evidence fields |
 | [Game development](games/cartridge.md) | End-to-end cartridge implementation and asset/content contract |
 | [Brain Battle](games/brain-battle.md) | Trivia cartridge contract and evidence |

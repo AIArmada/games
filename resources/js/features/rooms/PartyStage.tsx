@@ -4,10 +4,11 @@ import CartridgeBoundary, { CartridgeFailure } from '../games/CartridgeBoundary'
 import DeviceCapabilityGate from '../games/DeviceCapabilityGate';
 import type { GameManifest, Locale } from '../games/contracts';
 import { messages } from '../games/localization';
-import { findPartyCartridge } from './cartridges';
+import { findPartyCartridge, prefetchCartridge } from './cartridges';
 import type { PartyProps } from './cartridges';
 import type { Playlist, Snapshot } from './client';
 import { partyCopy } from './copy';
+import type { RealtimeControls } from './realtime-socket';
 import PlaylistHistory from './PlaylistHistory';
 import RoundScoreboard from './RoundScoreboard';
 import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
@@ -22,21 +23,24 @@ interface FrameProps extends PartyProps {
     cartridge: ComponentType<PartyProps>;
     clock: RefObject<ClockAnchor>;
     endsAt: number;
+    realtime: RealtimeControls | null;
 }
 
-function RealtimeFrame({ cartridge: Cartridge, clock, endsAt, now, ...props }: FrameProps) {
+function RealtimeFrame({ cartridge: Cartridge, clock, endsAt, now, realtime, ...props }: FrameProps) {
     const [frameNow, setFrameNow] = useState(now);
     useEffect(() => {
         let frame: number;
         function update() {
-            const estimated = clock.current.server + performance.now() - clock.current.local;
+            const estimated = realtime
+                ? realtime.serverNow()
+                : clock.current.server + performance.now() - clock.current.local;
             setFrameNow(Math.min(endsAt, estimated));
             if (estimated < endsAt) frame = window.requestAnimationFrame(update);
         }
         frame = window.requestAnimationFrame(update);
         return () => window.cancelAnimationFrame(frame);
-    }, [clock, endsAt]);
-    return <Cartridge {...props} now={frameNow} />;
+    }, [clock, endsAt, realtime]);
+    return <Cartridge {...props} now={frameNow} realtime={realtime} />;
 }
 
 interface Props {
@@ -49,6 +53,7 @@ interface Props {
     onPlaylist: (minutes: number, breakSeconds: number, games: string[]) => void;
     onStop: () => void;
     onInput: PartyProps['onInput'];
+    realtime: RealtimeControls | null;
 }
 
 export default function PartyStage({
@@ -61,6 +66,7 @@ export default function PartyStage({
     onPlaylist,
     onStop,
     onInput,
+    realtime,
 }: Props) {
     const copy = partyCopy[locale];
     const [now, setNow] = useState(room.server_now_ms);
@@ -103,6 +109,11 @@ export default function PartyStage({
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
     const roundGame = round ? games.find((game) => game.id === round.game) : undefined;
+    useEffect(() => {
+        if (!playlist || playlist.finished || playlist.cancelled) return;
+        const next = playlist.games[playlist.current];
+        if (next) void prefetchCartridge(next);
+    }, [playlist]);
     return (
         <div className="grid gap-4">
             {playlist && (
@@ -230,6 +241,7 @@ export default function PartyStage({
                                         locale={locale}
                                         now={now}
                                         onInput={onInput}
+                                        realtime={realtime}
                                     />
                                 ) : (
                                     <Cartridge room={room} locale={locale} now={now} onInput={onInput} />
@@ -349,6 +361,8 @@ export default function PartyStage({
                                 busy || !eligible.includes(game) || !(playlistLimits.durationsMs[game.id] < remainingMs)
                             }
                             onClick={() => onStart(game.id)}
+                            onMouseEnter={() => void prefetchCartridge(game.id)}
+                            onFocus={() => void prefetchCartridge(game.id)}
                             className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                         >
                             {copy.startGame} {game.translations[locale].title}

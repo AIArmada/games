@@ -1,3 +1,4 @@
+use axum::extract::ws::WebSocketUpgrade;
 use laravel::config::cache::StoreConfig;
 use laravel::http::{Next, middleware};
 use laravel::inertia::{self, Page, props};
@@ -132,14 +133,6 @@ pub async fn results(Params(code): Params<String>, request: Request) -> laravel:
     Ok(Json(json!(rooms::results(&code, &credential).await?)))
 }
 
-pub async fn frames(
-    Params((code, id)): Params<(String, String)>,
-    request: Request,
-) -> laravel::Result<laravel::http::sse::EventStream> {
-    let credential = Credential::from_request(&request).ok_or_else(|| laravel::abort(404))?;
-    rooms::stream::open(&code, id, credential).await
-}
-
 pub async fn approve(Params((code, id)): Params<(String, String)>, request: Request) -> laravel::Result<Json<Value>> {
     manage(&code, &request, HostAction::Approve(id)).await
 }
@@ -188,6 +181,20 @@ pub async fn start_playlist(
 
 pub async fn stop_playlist(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
     manage(&code, &request, HostAction::StopPlaylist).await
+}
+
+pub async fn ws(
+    Params((code, id)): Params<(String, String)>,
+    upgrade: WebSocketUpgrade,
+    request: Request,
+) -> laravel::Result<Response> {
+    super::ws::open(Params((code, id)), upgrade, request).await
+}
+
+/// Start due realtime actors and reconcile rounds after a replacement owner is promoted. The
+/// application tick calls this once per server process; tests call it directly.
+pub async fn realtime_sweep() -> laravel::Result<()> {
+    super::actor::sweep().await
 }
 
 pub async fn input(

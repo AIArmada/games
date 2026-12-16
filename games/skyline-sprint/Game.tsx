@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GameProps, Locale } from '../../resources/js/features/games/contracts';
 import { createHeldInput } from '../../resources/js/features/games/held-input';
 import { createScene } from './scene';
-import type { RaceScene } from './scene';
+import type { RaceScene, Quality } from './scene';
 import { loadRules } from './wasm';
 import type { Rules } from './wasm';
 
@@ -38,6 +38,7 @@ const translations = {
         quality: 'Graphics',
         standard: 'Standard',
         low: 'Low',
+        high: 'High',
         arena: 'Skyline Sprint 3D circuit',
         rank: 'Final position',
     },
@@ -72,6 +73,7 @@ const translations = {
         quality: 'Grafik',
         standard: 'Standard',
         low: 'Rendah',
+        high: 'Tinggi',
         arena: 'Litar 3D Skyline Sprint',
         rank: 'Kedudukan akhir',
     },
@@ -79,7 +81,7 @@ const translations = {
 
 type Action = 'left' | 'right' | 'brake' | 'boost';
 type Status = 'loading' | 'ready' | 'playing' | 'paused' | 'finished' | 'timeout' | 'error';
-type Quality = 'standard' | 'low';
+
 const actions: Record<string, Action> = {
     ArrowLeft: 'left',
     KeyA: 'left',
@@ -204,16 +206,12 @@ export default function Game({ locale }: GameProps) {
 
         function tick(now: number) {
             if (!current) return;
+            const frameMs = now - previous;
             const active = input.active();
             const steer = Number(active.has('right')) - Number(active.has('left'));
-            current.rules.advance(
-                steer,
-                Number(active.has('brake')),
-                Number(active.has('boost')),
-                (now - previous) / 1000,
-            );
+            current.rules.advance(steer, Number(active.has('brake')), Number(active.has('boost')), frameMs / 1000);
             previous = now;
-            current.scene.draw(now);
+            current.scene.draw(now, frameMs);
             const done = Boolean(current.rules.finished());
             if (done || now - lastStats >= 100) {
                 lastStats = now;
@@ -267,9 +265,10 @@ export default function Game({ locale }: GameProps) {
                     {copy.quality}
                     <select
                         value={quality}
-                        onChange={(event) => setQuality(event.target.value === 'low' ? 'low' : 'standard')}
+                        onChange={(event) => setQuality(event.target.value as Quality)}
                         className="rounded-xl border border-[#9cb4c2] bg-white px-3 py-2"
                     >
+                        <option value="high">{copy.high}</option>
                         <option value="standard">{copy.standard}</option>
                         <option value="low">{copy.low}</option>
                     </select>

@@ -73,8 +73,7 @@ export function offlineFiles(root) {
     const entries = JSON.parse(match[1]);
     assert.ok(Array.isArray(entries) && entries.length > 0);
     const paths = new Set();
-    let total = 0;
-    for (const [url, hash] of entries) {
+    for (const [url, asset] of entries) {
         assert.ok(typeof url === 'string' && url.startsWith('/offline/'));
         const path = 'public' + url;
         assert.ok(
@@ -85,11 +84,15 @@ export function offlineFiles(root) {
         );
         assert.ok(!paths.has(path), 'Duplicate offline path: ' + path);
         const bytes = readFileSync(checkedFile(root, path));
-        assert.equal(digest(bytes), hash, 'Offline asset integrity mismatch: ' + path);
+        assert.equal(bytes.length, asset.bytes);
+        assert.ok(
+            Array.isArray(asset.games) &&
+                asset.games.every((id) => typeof id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)),
+        );
+        assert.ok(path.startsWith('public/offline/assets/') || !asset.games.length);
+        assert.equal(digest(bytes), asset.digest, 'Offline asset integrity mismatch: ' + path);
         paths.add(path);
-        total += bytes.length;
     }
-    assert.ok(total <= 32 * 1024 * 1024);
     for (const name of ['index.html', 'notices.txt', 'icon.svg', 'manifest.webmanifest']) {
         assert.ok(paths.has('public/offline/' + name), 'Missing offline entry: ' + name);
     }
@@ -121,7 +124,7 @@ export function createPackage(root, binary, destination, metadata) {
     }
     assert.ok(lstatSync(binary).isFile() && !lstatSync(binary).isSymbolicLink(), 'Expected a native executable file');
     const manifest = JSON.parse(readFileSync(checkedFile(root, 'public/build/manifest.json'), 'utf8'));
-    assert.ok(!Object.keys(manifest).some((key) => key.startsWith('games/verification-party-fixture/')));
+    verifyFixtureIsolation([], manifest);
     const sources = runtimeFiles(root);
     const expected = [...sources, binaryName].sort(comparePaths);
     mkdirSync(destination, { recursive: true });

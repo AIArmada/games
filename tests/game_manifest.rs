@@ -185,3 +185,23 @@ fn validates_actual_cartridges_and_rejects_mismatched_entrypoints() {
     let party = Manifest::parse("memory-match", &manifest.to_string()).unwrap();
     assert!(party.verify_files(&directory.join("memory-match")).is_err());
 }
+
+#[test]
+fn typescript_rules_are_exclusive_to_device_only_cartridges() {
+    let mut game = valid();
+    game["modes"]["solo"]["runtime"] = json!("typescript");
+    game["modes"]["solo"]["renderer"] = json!("webgl2");
+    let parse = |game: &Value| Manifest::parse("test-game", &game.to_string());
+    assert_eq!(serde_json::to_value(parse(&game).unwrap()).unwrap(), game);
+    game["modes"]["local-turns"] = capability("local-turns");
+    assert!(parse(&game).is_err());
+    game["modes"]["local-turns"]["runtime"] = json!("typescript");
+    assert!(parse(&game).unwrap().supports_browser());
+    game["modes"]["party"] = capability("party");
+    assert!(parse(&game).is_err());
+    game["modes"]["party"]["runtime"] = json!("typescript");
+    assert!(parse(&game).is_err());
+    game["modes"].as_object_mut().unwrap().remove("party");
+    game["modes"]["solo"]["renderer"] = json!("three");
+    assert!(parse(&game).is_err());
+}

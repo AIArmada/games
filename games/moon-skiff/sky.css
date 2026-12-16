@@ -1,0 +1,161 @@
+.moon-skiff {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(16px, 3vw, 36px);
+    flex-wrap: wrap;
+    color: #f7f8ff;
+    background: radial-gradient(ellipse at bottom left, #403471, transparent 60%), #11162e;
+    padding: clamp(12px, 2vw, 28px);
+    border-radius: 24px;
+    container-type: inline-size;
+}
+.ms-sky {
+    position: relative;
+    isolation: isolate;
+    width: min(100%, 52cqw, 58vh, 480px);
+    aspect-ratio: 1;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    grid-template-rows: repeat(5, 1fr);
+    border-radius: 18px;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 20% 110%, #487cb1, transparent 62%), linear-gradient(145deg, #26225a, #111634 80%);
+    box-shadow: 0 0 0 2px #787eb3;
+}
+.ms-cell {
+    display: grid;
+    place-items: center;
+    border: 1px solid #b9c6ff26;
+    background: radial-gradient(circle at center, #d9edff50 1.5px, transparent 2px);
+}
+.ms-cell svg {
+    width: 74%;
+}
+.ms-star {
+    filter: drop-shadow(0 0 6px #ffc94366);
+}
+.ms-ship {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 20%;
+    padding: 1%;
+    filter: drop-shadow(0 0 8px #5aeedd77);
+    transition: transform 0.22s ease-out;
+}
+.ms-panel {
+    width: min(100%, 300px);
+    display: grid;
+    gap: 14px;
+    line-height: 1.4;
+}
+.ms-top,
+.ms-score,
+.ms-actions,
+.ms-top > span {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.ms-top strong,
+.ms-end strong {
+    font-size: 1.3rem;
+    font-weight: 800;
+}
+.ms-top svg {
+    width: 26px;
+}
+.ms-panel p,
+.ms-panel small {
+    color: #d3d7f1;
+}
+.ms-panel small {
+    text-align: center;
+    font-size: 0.875rem;
+}
+.ms-score {
+    padding: 10px 16px;
+    background: #ffffff0d;
+    border-radius: 12px;
+}
+.ms-score b {
+    color: #70f2dc;
+    margin-inline-start: 4px;
+    font-size: 1.2rem;
+}
+.moon-skiff button {
+    cursor: pointer;
+    background: #273359;
+    border-radius: 12px;
+    min-height: 44px;
+    font-weight: 700;
+    touch-action: manipulation;
+    flex: 1;
+}
+.moon-skiff button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.moon-skiff :focus-visible {
+    outline: 3px solid #ffdc66;
+    outline-offset: 3px;
+}
+.ms-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 60px);
+    gap: 7px;
+    justify-content: center;
+}
+.ms-pad button,
+.ms-end button {
+    display: grid;
+    place-items: center;
+    background: #6debd5;
+    color: #11233a;
+    box-shadow: 0 3px #268890;
+}
+.ms-pad button:first-child {
+    grid-column: 2;
+}
+.ms-pad button:nth-child(2) {
+    grid-area: 2/3;
+}
+.ms-pad button:nth-child(3) {
+    grid-area: 2/2;
+}
+.ms-pad button:last-child {
+    grid-area: 2/1;
+}
+.moon-skiff button:enabled:hover {
+    filter: brightness(1.15);
+}
+.moon-skiff button:enabled:active {
+    transform: translateY(2px);
+}
+.ms-end {
+    display: grid;
+    text-align: center;
+    gap: 14px;
+    color: #ffe18a;
+}
+@container (max-width:720px) {
+    .ms-sky {
+        width: min(100%, 40vh, 350px);
+    }
+    .ms-panel {
+        width: min(100%, 350px);
+        gap: 8px;
+        font-size: 0.92rem;
+    }
+    .ms-score {
+        padding: 4px 12px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ms-ship {
+        transition: none;
+    }
+}

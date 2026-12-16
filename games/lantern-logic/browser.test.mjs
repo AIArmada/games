@@ -20,6 +20,8 @@ function solve(lights) {
     throw new Error('Unsolvable board');
 }
 
+export const playable = (page) => page.getByRole('button', { name: 'Start puzzle', exact: true });
+
 export default async function verify({ page, browser, base, output }) {
     await page.getByRole('button', { name: 'Start puzzle' }).click();
     const tiles = page.getByRole('button', { name: /^Lantern \d+$/ });
