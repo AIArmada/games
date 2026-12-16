@@ -124,6 +124,9 @@ export function applyMove(state: GameState, pit: number): GameState {
         break;
     }
 
+    // Oversized hands can exceed the drop cap; reject the move instead of losing seeds.
+    if (hand > 0) return state;
+
     const lastMove: MoveInfo = { player, from: pit, lastIndex: pos, captured, freeTurn, relays };
 
     if (sideIsEmpty(board, 0) || sideIsEmpty(board, 1)) {

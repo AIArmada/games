@@ -104,8 +104,13 @@ export default async function verify({ page, output, mode }) {
     await page.getByTestId('congkak-pit-0').click();
     assert.match(await page.getByTestId('congkak-move').textContent(), /menabur dari/);
 
+    await page.setViewportSize({ width: 320, height: 568 });
     await page.reload();
     await page.getByRole('heading', { name: 'Congkak' }).waitFor();
+    const narration = page.getByTestId('congkak-move');
+    await narration.scrollIntoViewIfNeeded();
+    const narrationBox = await narration.boundingBox();
+    assert.ok(narrationBox.y >= 0 && narrationBox.y + narrationBox.height <= 568);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTestId('congkak-new-game').waitFor();
     const boxes = await page.evaluate(() =>

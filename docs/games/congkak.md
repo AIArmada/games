@@ -68,8 +68,11 @@ deterministic functions (`createGame`, `legalMoves`, `applyMove`,
   bar above the pits and each row of seven pits wraps four-plus-three, so
   every pit keeps a touch target of at least 44px at 320px wide and stays
   visible without horizontal scrolling; instructions start collapsed on
-  small screens and the cartridge scrolls internally inside the fixed
-  mobile shell. Pit order and labels are unchanged.
+  small screens. The fixed mobile shell clips its `main` region, so the
+  cartridge's own stylesheet (`board.css`, scoped with
+  `main:has(> [data-congak-board])`, inert when the board is unmounted)
+  lets that region scroll on small screens instead — no shared layout
+  change and no effect on other games. Pit order and labels are unchanged.
 - `New game` resets instantly at any point, including during the computer's
   pending move (its timer is cleared on state change/unmount). There is no
   pause because there is no clock; a turn-based board needs none.

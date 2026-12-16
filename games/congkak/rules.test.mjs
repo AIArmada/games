@@ -157,6 +157,13 @@ await test('negative, NaN, fractional and infinite counts are not playable', () 
     assert.equal(applyMove(state, 5), state);
 });
 
+await test('oversized hands exceeding the drop cap lose no seeds', () => {
+    const state = createState(fullSideBoard({ 0: 20001 }), 0);
+    const next = applyMove(state, 0);
+    assert.equal(next, state);
+    assert.equal(total(next), total(state));
+});
+
 await test('best move is deterministic and respects the only legal move', () => {
     const state = createGame();
     const first = bestMove(state);

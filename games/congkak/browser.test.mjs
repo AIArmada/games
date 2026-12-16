@@ -74,16 +74,23 @@ export default async function verify({ page, output, browser, base }) {
     assert.equal(await page.getByTestId('congkak-pit-0').isDisabled(), true);
     assert.match(await page.getByTestId('congkak-pit-0').getAttribute('aria-label'), /0 seeds/);
 
-    await page.evaluate(() => {
-        document.querySelector('[data-testid="congkak-pit-1"]')?.click();
-        document.querySelector('[data-testid="congkak-new-game"]')?.click();
-    });
-    await page.waitForTimeout(900);
-    assert.equal(await page.getByTestId('congkak-store-7').textContent(), '0');
-    assert.equal(await page.getByTestId('congkak-store-15').textContent(), '0');
-    assert.equal(await page.getByTestId('congkak-turn').getAttribute('data-player'), '0');
-    assert.match(await page.getByTestId('congkak-pit-1').getAttribute('aria-label'), /7 seeds/);
-    assert.equal(await page.getByTestId('congkak-pit-0').isEnabled(), true);
+    const clockContext = await browser.newContext({ locale: 'en-US' });
+    const clockPage = await clockContext.newPage();
+    await clockPage.clock.install();
+    await clockPage.clock.pauseAt(new Date('2026-12-16T00:00:00Z'));
+    await clockPage.goto(base + '/play/congkak');
+    await clockPage.getByTestId('congkak-pit-1').waitFor();
+    await clockPage.getByTestId('congkak-pit-1').click();
+    assert.equal(await clockPage.getByTestId('congkak-turn').getAttribute('data-player'), '1');
+    assert.match(await clockPage.getByTestId('congkak-turn').textContent(), /thinking/);
+    await clockPage.getByTestId('congkak-new-game').click();
+    await clockPage.clock.fastForward(1000);
+    assert.equal(await clockPage.getByTestId('congkak-store-7').textContent(), '0');
+    assert.equal(await clockPage.getByTestId('congkak-store-15').textContent(), '0');
+    assert.equal(await clockPage.getByTestId('congkak-turn').getAttribute('data-player'), '0');
+    assert.match(await clockPage.getByTestId('congkak-pit-1').getAttribute('aria-label'), /7 seeds/);
+    assert.match(await clockPage.getByTestId('congkak-pit-9').getAttribute('aria-label'), /7 seeds/);
+    await clockContext.close();
 
     const touchContext = await browser.newContext({
         locale: 'en-US',
@@ -122,6 +129,19 @@ export default async function verify({ page, output, browser, base }) {
     assert.match(resultMs, /menang!|Seri!/);
     await assertResultAndStores(page, resultMs, 'Pemain 1 menang!', 'Komputer menang!', 'Seri!');
     await page.screenshot({ path: output + '/congkak-solo-ms.png', fullPage: true });
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    const resultBox = page.getByTestId('congkak-result');
+    const beforeScroll = await resultBox.boundingBox();
+    assert.ok(beforeScroll.y + beforeScroll.height > 568);
+    await resultBox.scrollIntoViewIfNeeded();
+    const afterScroll = await resultBox.boundingBox();
+    assert.ok(afterScroll.y >= 0 && afterScroll.y + afterScroll.height <= 568);
+    await page.setViewportSize({ width: 360, height: 640 });
+    const narration = page.getByTestId('congkak-move');
+    await narration.scrollIntoViewIfNeeded();
+    const narrationBox = await narration.boundingBox();
+    assert.ok(narrationBox.y >= 0 && narrationBox.y + narrationBox.height <= 640);
 
     await page.reload();
     await page.getByRole('heading', { name: 'Congkak' }).waitFor();
