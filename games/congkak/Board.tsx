@@ -183,7 +183,7 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
             : null;
 
     return (
-        <section data-congak-board="" className="rounded-[2rem] bg-[#6e421e] p-4 text-amber-50 sm:p-8">
+        <section data-congkak-board="" className="rounded-[2rem] bg-[#6e421e] p-4 text-amber-50 sm:p-8">
             <div className="mx-auto max-w-2xl">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p data-testid="congkak-turn" data-player={state.turn} role="status" className="text-lg font-bold">

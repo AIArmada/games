@@ -1,5 +1,5 @@
 @media (max-width: 767px) {
-    main:has(> [data-congak-board]) {
+    main:has(> [data-congkak-board]) {
         overflow-y: auto;
     }
 }

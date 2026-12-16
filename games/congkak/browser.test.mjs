@@ -74,40 +74,6 @@ export default async function verify({ page, output, browser, base }) {
     assert.equal(await page.getByTestId('congkak-pit-0').isDisabled(), true);
     assert.match(await page.getByTestId('congkak-pit-0').getAttribute('aria-label'), /0 seeds/);
 
-    const clockContext = await browser.newContext({ locale: 'en-US' });
-    const clockPage = await clockContext.newPage();
-    await clockPage.clock.install();
-    await clockPage.clock.pauseAt(new Date('2026-12-16T00:00:00Z'));
-    await clockPage.goto(base + '/play/congkak');
-    await clockPage.getByTestId('congkak-pit-1').waitFor();
-    await clockPage.getByTestId('congkak-pit-1').click();
-    assert.equal(await clockPage.getByTestId('congkak-turn').getAttribute('data-player'), '1');
-    assert.match(await clockPage.getByTestId('congkak-turn').textContent(), /thinking/);
-    await clockPage.getByTestId('congkak-new-game').click();
-    await clockPage.clock.fastForward(1000);
-    assert.equal(await clockPage.getByTestId('congkak-store-7').textContent(), '0');
-    assert.equal(await clockPage.getByTestId('congkak-store-15').textContent(), '0');
-    assert.equal(await clockPage.getByTestId('congkak-turn').getAttribute('data-player'), '0');
-    assert.match(await clockPage.getByTestId('congkak-pit-1').getAttribute('aria-label'), /7 seeds/);
-    assert.match(await clockPage.getByTestId('congkak-pit-9').getAttribute('aria-label'), /7 seeds/);
-    await clockContext.close();
-
-    const touchContext = await browser.newContext({
-        locale: 'en-US',
-        hasTouch: true,
-        viewport: { width: 390, height: 844 },
-    });
-    try {
-        const touch = await touchContext.newPage();
-        await touch.goto(base + '/play/congkak');
-        await touch.getByTestId('congkak-pit-0').waitFor();
-        await touch.getByTestId('congkak-pit-0').tap();
-        assert.match(await touch.getByTestId('congkak-pit-0').getAttribute('aria-label'), /0 seeds/);
-        assert.equal(await touch.getByTestId('congkak-store-7').textContent(), '1');
-    } finally {
-        await touchContext.close();
-    }
-
     const resultEn = await playToResult(page);
     assert.match(resultEn, /wins!|Draw!/);
     await assertResultAndStores(page, resultEn, 'Player 1 wins!', 'Computer wins!', 'Draw!');
@@ -157,6 +123,44 @@ export default async function verify({ page, output, browser, base }) {
     assert.equal(await page.getByTestId('congkak-pit-0').isVisible(), true);
     assert.equal(await page.getByTestId('congkak-pit-14').isVisible(), true);
     await page.screenshot({ path: output + '/congkak-landscape-ms.png', fullPage: true });
+
+    const touchContext = await browser.newContext({
+        locale: 'en-US',
+        hasTouch: true,
+        viewport: { width: 390, height: 844 },
+    });
+    try {
+        const touch = await touchContext.newPage();
+        await touch.goto(base + '/play/congkak');
+        await touch.getByTestId('congkak-pit-0').waitFor();
+        await touch.getByTestId('congkak-pit-0').tap();
+        assert.match(await touch.getByTestId('congkak-pit-0').getAttribute('aria-label'), /0 seeds/);
+        assert.equal(await touch.getByTestId('congkak-store-7').textContent(), '1');
+    } finally {
+        await touchContext.close();
+    }
+
+    const clockContext = await browser.newContext({ locale: 'en-US' });
+    try {
+        const clockPage = await clockContext.newPage();
+        await clockPage.clock.install({ time: new Date('2024-01-01T08:00:00Z') });
+        await clockPage.goto(base + '/play/congkak');
+        await clockPage.getByTestId('congkak-pit-1').waitFor();
+        await clockPage.clock.pauseAt(new Date('2024-01-01T10:00:00Z'));
+        await clockPage.getByTestId('congkak-pit-1').click();
+        assert.equal(await clockPage.getByTestId('congkak-turn').getAttribute('data-player'), '1');
+        assert.match(await clockPage.getByTestId('congkak-turn').textContent(), /thinking/);
+        await clockPage.getByTestId('congkak-new-game').click();
+        await clockPage.clock.fastForward(1000);
+        assert.equal(await clockPage.getByTestId('congkak-store-7').textContent(), '0');
+        assert.equal(await clockPage.getByTestId('congkak-store-15').textContent(), '0');
+        assert.equal(await clockPage.getByTestId('congkak-turn').getAttribute('data-player'), '0');
+        assert.match(await clockPage.getByTestId('congkak-pit-1').getAttribute('aria-label'), /7 seeds/);
+        assert.match(await clockPage.getByTestId('congkak-pit-9').getAttribute('aria-label'), /7 seeds/);
+    } finally {
+        await clockContext.close();
+    }
+
     await page.getByTestId('appbar-account').click();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
     await page.getByTestId('app-sheet-close').click();

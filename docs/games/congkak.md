@@ -70,7 +70,7 @@ deterministic functions (`createGame`, `legalMoves`, `applyMove`,
   visible without horizontal scrolling; instructions start collapsed on
   small screens. The fixed mobile shell clips its `main` region, so the
   cartridge's own stylesheet (`board.css`, scoped with
-  `main:has(> [data-congak-board])`, inert when the board is unmounted)
+  `main:has(> [data-congkak-board])`, inert when the board is unmounted)
   lets that region scroll on small screens instead — no shared layout
   change and no effect on other games. Pit order and labels are unchanged.
 - `New game` resets instantly at any point, including during the computer's
