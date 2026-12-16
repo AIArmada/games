@@ -1067,7 +1067,7 @@ jobs:
 
             - name: Verify offline cache isolation, integrity and browser performance gates
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs
+              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs tools/offline/pack-action.test.mjs
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'

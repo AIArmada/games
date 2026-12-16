@@ -124,10 +124,7 @@ try {
             assert.equal(await manage.isDisabled(), true, 'Unsupported offline pack must not be downloadable: ' + id);
             await card.getByText(reason, { exact: true }).waitFor();
             await card.getByText(fullPack, { exact: true }).waitFor();
-            await manage.evaluate((element) => {
-                element.removeAttribute('disabled');
-                element.click();
-            });
+            await manage.click({ force: true });
             await scenarioPage.waitForLoadState('networkidle');
             assert.deepEqual(await offlineCacheInventory(scenarioPage), baseline);
             assert.deepEqual(

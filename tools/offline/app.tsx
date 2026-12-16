@@ -9,6 +9,7 @@ import type { GameManifest } from '../../resources/js/features/games/contracts';
 import { browserModes } from '../../resources/js/features/games/contracts';
 import { messages, modeLabel, useLocale } from '../../resources/js/features/games/localization';
 import SkipToContent from '../../resources/js/features/games/SkipToContent';
+import { offlinePackAction } from './pack-action';
 import '../../resources/css/app.css';
 
 declare const __OFFLINE_CATALOG__: GameManifest[];
@@ -125,11 +126,15 @@ function App() {
     const [failed, setFailed] = useState<string>();
     async function updateGame(id: string) {
         const game = __OFFLINE_CATALOG__.find((candidate) => candidate.id === id);
-        if (game && !library[id]?.installed && browserModes(game).some((mode) => !supportsGameMode(game, mode))) return;
+        const action = offlinePackAction(
+            Boolean(library[id]?.installed),
+            game ? browserModes(game).map((mode) => supportsGameMode(game, mode)) : [],
+        );
+        if (!action) return;
         setBusy(id);
         setFailed(undefined);
         try {
-            setLibrary(await libraryRequest(library[id].installed ? 'remove' : 'install', id));
+            setLibrary(await libraryRequest(action, id));
         } catch {
             setFailed(id);
         } finally {
@@ -202,8 +207,11 @@ function App() {
                             const item = library[game.id];
                             const title = game.translations[locale].title;
                             const action = item?.installed ? (ms ? 'Padam' : 'Remove') : ms ? 'Muat turun' : 'Download';
-                            const unsupportedModes = browserModes(game).filter((mode) => !supportsGameMode(game, mode));
-                            const supportedModes = browserModes(game).length - unsupportedModes.length;
+                            const modes = browserModes(game);
+                            const supported = modes.map((mode) => supportsGameMode(game, mode));
+                            const unsupportedModes = modes.filter((mode, index) => !supported[index]);
+                            const supportedModes = supported.filter(Boolean).length;
+                            const packAction = offlinePackAction(Boolean(item?.installed), supported);
                             const reasons = [
                                 ...new Set(
                                     unsupportedModes.flatMap((mode) => {
@@ -241,9 +249,7 @@ function App() {
                                                         ? 'offline-requirement-' + game.id
                                                         : undefined
                                                 }
-                                                disabled={
-                                                    Boolean(busy) || (!item.installed && unsupportedModes.length > 0)
-                                                }
+                                                disabled={Boolean(busy) || packAction === null}
                                                 className="rounded-xl bg-[#196f62]/10 px-4 py-3 font-bold text-[#196f62] disabled:opacity-60"
                                                 onClick={() => updateGame(game.id)}
                                             >
