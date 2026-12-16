@@ -27,7 +27,6 @@ const INDEX_MEDIA_TYPES = new Set([
 const MANIFEST_MEDIA_TYPES = new Set([
     'application/vnd.oci.image.manifest.v1+json',
     'application/vnd.docker.distribution.manifest.v2+json',
-    'application/vnd.docker.distribution.manifest.v1+prettyjws',
 ]);
 const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const TEMP_PREFIX = 'games-ci-service-mirror-';
@@ -115,7 +114,10 @@ export function parseImageIndex(bytes, expectedDigest) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('malformed image index: expected an object');
     }
-    if (parsed.mediaType !== undefined && !INDEX_MEDIA_TYPES.has(parsed.mediaType)) {
+    if (parsed.schemaVersion !== 2) {
+        throw new Error('malformed image index: invalid schemaVersion');
+    }
+    if (!INDEX_MEDIA_TYPES.has(parsed.mediaType)) {
         throw new Error('malformed image index: unsupported mediaType');
     }
     if (!Array.isArray(parsed.manifests) || parsed.manifests.length === 0) {
@@ -134,8 +136,11 @@ export function parseImageIndex(bytes, expectedDigest) {
     if (typeof descriptor.digest !== 'string' || !SHA256_DIGEST.test(descriptor.digest)) {
         throw new Error('malformed image index: invalid linux/amd64 descriptor digest');
     }
-    if (descriptor.mediaType !== undefined && !MANIFEST_MEDIA_TYPES.has(descriptor.mediaType)) {
+    if (!MANIFEST_MEDIA_TYPES.has(descriptor.mediaType)) {
         throw new Error('malformed image index: unsupported linux/amd64 mediaType');
+    }
+    if (!Number.isSafeInteger(descriptor.size) || descriptor.size <= 0) {
+        throw new Error('malformed image index: invalid linux/amd64 descriptor size');
     }
     return { digest, mediaType: parsed.mediaType ?? null, manifests: parsed.manifests, linuxAmd64: descriptor };
 }
@@ -167,11 +172,15 @@ function commandText(result) {
     return stdout + '\n' + String(result?.stderr ?? '') + '\n' + String(result?.error ?? '');
 }
 
+const AUTH_FAILURE = /denied|unauthorized|forbidden|\b401\b|\b403\b/i;
+
 export function isExplicitManifestMissing(result) {
     if (!result || result.code === 0) return false;
-    return /manifest unknown|manifest_unknown|name unknown|name_unknown|not found|404|no such image|image not found/i.test(
-        commandText(result),
-    );
+    if (result.timedOut || result.overflow || result.error) return false;
+    const text = commandText(result);
+    if (AUTH_FAILURE.test(text)) return false;
+    if (/manifest unknown|manifest_unknown|name unknown|name_unknown/i.test(text)) return true;
+    return /\b404\b/i.test(text) && /manifest|repository|registry|name unknown|docker|fetch|inspect|pull/i.test(text);
 }
 
 export function isSourceUnavailable(result) {
@@ -336,11 +345,11 @@ export async function seedMirror({
                 { timeoutMs: 120000, maxOutputBytes: 4 * 1024 * 1024 },
             );
 
-        const checkPackageMetadata = async (entry) => {
+        const checkPackageMetadata = async (entry, allowAbsent) => {
             const parts = entry.destination.split('/');
             const organization = parts[1];
             const packageName = parts[2];
-            let metadata = null;
+            let metadata;
             try {
                 if (packageMetadata) {
                     metadata = await packageMetadata({ name: entry.name, organization, packageName, token });
@@ -348,12 +357,18 @@ export async function seedMirror({
                     metadata = await fetchGitHubPackageMetadata({ organization, packageName, token });
                 }
             } catch {
-                log('package metadata unavailable for ' + entry.name + ' ' + entry.destination);
-                return;
+                throw new Error('package metadata check failed for ' + entry.name + '; blocked');
             }
-            if (metadata && typeof metadata.visibility === 'string' && metadata.visibility !== 'private') {
+            if (metadata === null) {
+                if (allowAbsent) return;
+                throw new Error('package metadata missing for ' + entry.name + '; blocked');
+            }
+            if (!metadata || typeof metadata.visibility !== 'string') {
+                throw new Error('package metadata unreadable for ' + entry.name + '; blocked');
+            }
+            if (metadata.visibility !== 'private') {
                 throw new Error(
-                    'refusing to copy over non-private package ' + entry.destination + ' (' + metadata.visibility + ')',
+                    'refusing non-private package ' + entry.destination + ' (' + metadata.visibility + ')',
                 );
             }
         };
@@ -363,6 +378,8 @@ export async function seedMirror({
             const tagRef = destinationTagRef(entry);
             const destinationDigest = await inspectRaw(digestRef, true);
             let needsCopy = false;
+            let genuinelyAbsent = false;
+            let presentResult = null;
             if (destinationDigest.code === 0) {
                 parseImageIndex(destinationDigest.stdout, entry.digest);
                 const destinationTag = await inspectRaw(tagRef, true);
@@ -373,32 +390,27 @@ export async function seedMirror({
                     } catch {
                         throw new Error('destination tag conflict for ' + entry.name + ': ' + tagRef);
                     }
-                    return {
+                    presentResult = {
                         name: entry.name,
                         status: 'present',
                         destination: entry.destination,
                         digest: entry.digest,
                         linuxAmd64: byTag.linuxAmd64.digest,
                     };
-                }
-                if (!isExplicitManifestMissing(destinationTag)) {
+                } else if (!isExplicitManifestMissing(destinationTag)) {
                     throw new Error(
                         'destination tag inspection failed for ' + entry.name + ' (' + describeResult(destinationTag) + ')',
                     );
+                } else {
+                    needsCopy = true;
                 }
-                needsCopy = true;
             } else if (isExplicitManifestMissing(destinationDigest)) {
                 const destinationTag = await inspectRaw(tagRef, true);
                 if (destinationTag.code === 0) {
                     if (sha256Digest(destinationTag.stdout) === entry.digest) {
-                        const byTag = parseImageIndex(destinationTag.stdout, entry.digest);
-                        return {
-                            name: entry.name,
-                            status: 'present',
-                            destination: entry.destination,
-                            digest: entry.digest,
-                            linuxAmd64: byTag.linuxAmd64.digest,
-                        };
+                        throw new Error(
+                            'destination verification inconsistent for ' + entry.name + ': tag matches but digest inspection is missing',
+                        );
                     }
                     throw new Error('destination tag conflict for ' + entry.name + ': ' + tagRef);
                 }
@@ -408,16 +420,21 @@ export async function seedMirror({
                     );
                 }
                 needsCopy = true;
+                genuinelyAbsent = true;
             } else {
                 throw new Error(
                     'destination inspection failed for ' + entry.name + ' (' + describeResult(destinationDigest) + ')',
                 );
             }
+            if (presentResult) {
+                await checkPackageMetadata(entry, false);
+                return presentResult;
+            }
             if (!needsCopy) {
                 throw new Error('destination state is unresolved for ' + entry.name);
             }
 
-            await checkPackageMetadata(entry);
+            await checkPackageMetadata(entry, genuinelyAbsent);
             log('seeding ' + entry.name + ' ' + digestRef);
 
             let copiedFrom = null;
@@ -452,7 +469,6 @@ export async function seedMirror({
                     sourceIndex = verifiedSource;
                     break;
                 }
-                if (index === 0 && isSourceUnavailable(copy)) continue;
                 throw new Error('copy failed for ' + entry.name + ' (' + describeResult(copy) + ')');
             }
             if (!copiedFrom || !sourceIndex) {
@@ -474,6 +490,7 @@ export async function seedMirror({
             };
             await verifyRef(digestRef, 'by digest');
             const byTag = await verifyRef(tagRef, 'by tag');
+            await checkPackageMetadata(entry, false);
             const result = {
                 name: entry.name,
                 status: 'copied',

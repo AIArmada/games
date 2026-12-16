@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
     assertSeedGuard,
+    fetchGitHubPackageMetadata,
     isExplicitManifestMissing,
     isSourceUnavailable,
     parseImageIndex,
@@ -20,6 +21,7 @@ const realLock = JSON.parse(readFileSync(new URL('../.github/ci-service-images.j
 function indexBytes(descriptorCharacter, overrides = {}) {
     return Buffer.from(
         JSON.stringify({
+            schemaVersion: 2,
             mediaType: 'application/vnd.oci.image.index.v1+json',
             manifests: [
                 {
@@ -80,6 +82,7 @@ function createHarness(options = {}) {
                 if (options.destination === 'digestOther') return ref.includes('@') ? ok(otherIndex) : ok(indexes[name]);
                 if (options.destination === 'tagConflict') return ref.includes('@') ? missing() : ok(otherIndex);
                 if (options.destination === 'tagExact') return ref.includes('@') ? missing() : ok(indexes[name]);
+                if (options.destination === 'genericNotFound') return fail('image not found');
                 return missing();
             }
             const repository = ref.match(/^([^:]+):/)[1];
@@ -114,9 +117,13 @@ function createHarness(options = {}) {
         RUNNER_TEMP: runnerTemp,
         PATH: process.env.PATH,
     };
+    const metadataCounts = new Map();
     const packageMetadata = async (args) => {
         state.metadataCalls += 1;
-        return options.packageMetadata ? options.packageMetadata(args) : null;
+        if (options.packageMetadata) return options.packageMetadata(args);
+        const count = (metadataCounts.get(args.packageName) ?? 0) + 1;
+        metadataCounts.set(args.packageName, count);
+        return count === 1 ? null : { visibility: 'private' };
     };
 
     return {
@@ -214,6 +221,51 @@ test('image index parsing verifies raw hash, media type and linux/amd64 descript
         ],
     });
     assert.throws(() => parseImageIndex(armOnly, sha256Digest(armOnly)), /missing linux\/amd64/);
+
+    for (const [label, bytes] of [
+        ['missing schemaVersion', indexBytes('c', { schemaVersion: undefined })],
+        ['schemaVersion 1', indexBytes('c', { schemaVersion: 1 })],
+        ['missing index mediaType', indexBytes('c', { mediaType: undefined })],
+    ]) {
+        assert.throws(() => parseImageIndex(bytes, sha256Digest(bytes)), /malformed image index/, label);
+    }
+
+    const descriptorBytes = (descriptor) =>
+        indexBytes('c', {
+            manifests: [{ platform: { architecture: 'amd64', os: 'linux' }, ...descriptor }],
+        });
+    const validDigest = 'sha256:' + 'c'.repeat(64);
+    for (const [label, descriptor] of [
+        ['missing descriptor mediaType', { digest: validDigest, size: 1 }],
+        [
+            'v1 prettyjws descriptor mediaType',
+            { mediaType: 'application/vnd.docker.distribution.manifest.v1+prettyjws', digest: validDigest, size: 1 },
+        ],
+        [
+            'oci descriptor mediaType with zero size',
+            { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: 0 },
+        ],
+        [
+            'docker descriptor mediaType with negative size',
+            { mediaType: 'application/vnd.docker.distribution.manifest.v2+json', digest: validDigest, size: -1 },
+        ],
+        [
+            'fractional size',
+            { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: 1.5 },
+        ],
+        [
+            'string size',
+            { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: '123' },
+        ],
+        [
+            'unsafe size',
+            { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: 9007199254740992 },
+        ],
+        ['missing size', { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest }],
+    ]) {
+        const bytes = descriptorBytes(descriptor);
+        assert.throws(() => parseImageIndex(bytes, sha256Digest(bytes)), /malformed image index/, label);
+    }
 });
 
 test('seed guard accepts only workflow_dispatch on main for this repository', () => {
@@ -239,11 +291,56 @@ test('seed guard accepts only workflow_dispatch on main for this repository', ()
 
 test('missing classifications distinguish manifest absence from auth and quota failures', () => {
     assert.equal(isExplicitManifestMissing(fail('manifest unknown')), true);
-    assert.equal(isExplicitManifestMissing(fail('404 Not Found')), true);
+    assert.equal(isExplicitManifestMissing(fail('NAME_UNKNOWN')), true);
+    assert.equal(isExplicitManifestMissing(fail('Error fetching manifest: 404 Not Found')), true);
     assert.equal(isExplicitManifestMissing(fail('401 Unauthorized')), false);
+    assert.equal(isExplicitManifestMissing(fail('401 manifest unknown')), false);
+    assert.equal(isExplicitManifestMissing(fail('403 Forbidden: name unknown')), false);
+    assert.equal(isExplicitManifestMissing(fail('permission denied')), false);
+    assert.equal(isExplicitManifestMissing(fail('404')), false);
+    assert.equal(isExplicitManifestMissing(fail('image not found')), false);
+    assert.equal(isExplicitManifestMissing(fail('repository not found')), false);
+    assert.equal(
+        isExplicitManifestMissing({ code: 1, stdout: Buffer.alloc(0), stderr: 'manifest unknown', timedOut: true }),
+        false,
+    );
+    assert.equal(
+        isExplicitManifestMissing({ code: 1, stdout: Buffer.alloc(0), stderr: 'manifest unknown', overflow: true }),
+        false,
+    );
+    assert.equal(
+        isExplicitManifestMissing({ code: null, stdout: Buffer.alloc(0), stderr: 'manifest unknown', error: 'spawn failed' }),
+        false,
+    );
     assert.equal(isSourceUnavailable(fail('toomanyrequests: Data limit exceeded')), true);
     assert.equal(isSourceUnavailable(fail('401 Unauthorized')), false);
     assert.equal(isSourceUnavailable({ code: 1, stdout: Buffer.alloc(0), stderr: '', timedOut: true }), true);
+});
+
+test('package metadata API treats only explicit 404 as absent and hides error bodies', async () => {
+    const base = { organization: 'AIArmada', packageName: 'games-ci-redis', token: TOKEN };
+    assert.equal(
+        await fetchGitHubPackageMetadata({ ...base, fetchImpl: async () => ({ status: 404, ok: false }) }),
+        null,
+    );
+    assert.deepEqual(
+        await fetchGitHubPackageMetadata({
+            ...base,
+            fetchImpl: async () => ({ status: 200, ok: true, json: async () => ({ visibility: 'private' }) }),
+        }),
+        { visibility: 'private' },
+    );
+    await assert.rejects(
+        fetchGitHubPackageMetadata({
+            ...base,
+            fetchImpl: async () => ({ status: 403, ok: false, json: async () => ({ message: 'secret-body' }) }),
+        }),
+        (error) => {
+            assert.match(error.message, /HTTP 403/);
+            assert.equal(error.message.includes('secret-body'), false);
+            return true;
+        },
+    );
 });
 
 test('child environment strips registry tokens', () => {
@@ -276,7 +373,7 @@ test('seed requires a token before running any command', async () => {
 });
 
 test('existing exact destination is idempotent and needs no copy or source inspection', async () => {
-    const harness = createHarness({ destination: 'present' });
+    const harness = createHarness({ destination: 'present', packageMetadata: async () => ({ visibility: 'private' }) });
     try {
         const results = await seed(harness);
         assert.deepEqual(
@@ -285,15 +382,35 @@ test('existing exact destination is idempotent and needs no copy or source inspe
         );
         assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
         assert.equal(harness.calls.some((call) => call.args[0] === 'inspect' && !call.args.at(-1).includes('ghcr.io')), false);
-        assert.equal(harness.state.metadataCalls, 0);
+        assert.equal(harness.state.metadataCalls, 2);
         assert.deepEqual(harness.remainingTempEntries(), []);
     } finally {
         harness.cleanup();
     }
 });
 
+test('existing exact destination refuses a non-private package on the present path', async () => {
+    const harness = createHarness({ destination: 'present', packageMetadata: async () => ({ visibility: 'public' }) });
+    try {
+        await assert.rejects(seed(harness), /non-private package/);
+        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('existing exact destination is blocked when package metadata is missing', async () => {
+    const harness = createHarness({ destination: 'present', packageMetadata: async () => null });
+    try {
+        await assert.rejects(seed(harness), /package metadata missing/);
+        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+    } finally {
+        harness.cleanup();
+    }
+});
+
 test('digest present but tag absent copies the same digest after proving the tag absent', async () => {
-    const harness = createHarness({ destination: 'digestOnly' });
+    const harness = createHarness({ destination: 'digestOnly', packageMetadata: async () => ({ visibility: 'private' }) });
     try {
         const results = await seed(harness);
         assert.deepEqual(
@@ -301,6 +418,36 @@ test('digest present but tag absent copies the same digest after proving the tag
             ['copied', 'copied'],
         );
         assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 2);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('digest present but tag absent is blocked when package metadata is missing', async () => {
+    const harness = createHarness({ destination: 'digestOnly' });
+    try {
+        await assert.rejects(seed(harness), /package metadata missing/);
+        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('tag alone matching the digest is not present success without digest verification', async () => {
+    const harness = createHarness({ destination: 'tagExact' });
+    try {
+        await assert.rejects(seed(harness), /inconsistent/);
+        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('generic not found destination output fails closed instead of counting as absence', async () => {
+    const harness = createHarness({ destination: 'genericNotFound' });
+    try {
+        await assert.rejects(seed(harness), /destination inspection failed/);
+        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
     } finally {
         harness.cleanup();
     }
@@ -352,15 +499,13 @@ test('primary source quota failure falls back to Docker Hub at the same digest',
     }
 });
 
-test('primary copy quota failure falls back to Docker Hub at the same digest', async () => {
+test('copy failure never falls back to another source', async () => {
     const harness = createHarness({ primaryCopyUnavailable: true });
     try {
-        const results = await seed(harness);
-        assert.deepEqual(
-            results.map((result) => result.source),
-            ['docker.io/library/postgres', 'docker.io/library/redis'],
-        );
-        assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 4);
+        await assert.rejects(seed(harness), /copy failed/);
+        assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 1);
+        assert.equal(harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')), false);
+        assert.deepEqual(harness.remainingTempEntries(), []);
     } finally {
         harness.cleanup();
     }
@@ -459,7 +604,47 @@ test('existing private package metadata allows copying', async () => {
             results.map((result) => result.status),
             ['copied', 'copied'],
         );
-        assert.equal(harness.state.metadataCalls, 2);
+        assert.equal(harness.state.metadataCalls, 4);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('package metadata errors other than explicit absence fail closed before copying', async () => {
+    const harness = createHarness({
+        packageMetadata: async () => {
+            throw new Error('HTTP 500');
+        },
+    });
+    try {
+        await assert.rejects(seed(harness), /package metadata check failed/);
+        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('unreadable package metadata after copying is blocked', async () => {
+    let sequence = 0;
+    const harness = createHarness({
+        packageMetadata: async () => (++sequence === 1 ? { visibility: 'private' } : null),
+    });
+    try {
+        await assert.rejects(seed(harness), /package metadata missing/);
+        assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 1);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('non-private package metadata after copying is blocked', async () => {
+    let sequence = 0;
+    const harness = createHarness({
+        packageMetadata: async () => (++sequence === 1 ? { visibility: 'private' } : { visibility: 'public' }),
+    });
+    try {
+        await assert.rejects(seed(harness), /non-private package/);
+        assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 1);
     } finally {
         harness.cleanup();
     }
