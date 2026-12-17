@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import {
     assertSeedGuard,
+    createBoundedRunner,
     fetchGitHubPackageMetadata,
     isExplicitManifestMissing,
     isSourceUnavailable,
@@ -81,8 +82,22 @@ function createHarness(options = {}) {
             return fail('parsing image name: Docker references with both a tag and digest are currently not supported');
         }
         if (args[0] === '--version') return ok('skopeo version 1.0.0');
-        if (args[0] === 'login') return ok('Login Succeeded!');
+        if (args[0] === 'login') {
+            const authfileIndex = args.indexOf('--authfile');
+            if (authfileIndex >= 0) {
+                state.authfilePath = args[authfileIndex + 1];
+                writeFileSync(state.authfilePath, '{"auth":{}}', { mode: 0o644 });
+            }
+            if (options.loginFails) return fail('login denied');
+            return ok('Login Succeeded!');
+        }
         if (args[0] === 'inspect') {
+            const authfileIndex = args.indexOf('--authfile');
+            if (authfileIndex >= 0) {
+                const authfilePath = args[authfileIndex + 1];
+                state.authfileMode = statSync(authfilePath).mode & 0o777;
+                state.tempDirMode = statSync(dirname(authfilePath)).mode & 0o777;
+            }
             const ref = args.at(-1).replace(/^docker:\/\//, '');
             if (ref.startsWith('ghcr.io/')) {
                 const name = ref.includes('games-ci-postgres') ? 'postgres' : 'redis';
@@ -777,6 +792,63 @@ test('per-command timeouts are capped by the remaining seed budget', async () =>
         assert.ok(copy.timeoutMs > 0 && copy.timeoutMs <= 70000, String(copy.timeoutMs));
         const inspect = harness.calls.find((call) => call.args[0] === 'inspect');
         assert.ok(inspect.timeoutMs > 0 && inspect.timeoutMs <= 70000, String(inspect.timeoutMs));
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('bounded runner terminates children on timeout and output overflow', async () => {
+    const run = createBoundedRunner();
+
+    const okResult = await run(process.execPath, ['-e', "process.stdout.write('ok')"], {
+        timeoutMs: 10000,
+        maxOutputBytes: 1024,
+        env: process.env,
+    });
+    assert.equal(okResult.code, 0);
+    assert.equal(okResult.stdout.toString(), 'ok');
+
+    const timeoutStarted = Date.now();
+    const timeoutResult = await run(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+        timeoutMs: 100,
+        maxOutputBytes: 1024,
+        env: process.env,
+    });
+    assert.equal(timeoutResult.timedOut, true);
+    assert.equal(timeoutResult.code, null);
+    assert.ok(Date.now() - timeoutStarted < 10000);
+
+    const overflowStarted = Date.now();
+    const overflowResult = await run(
+        process.execPath,
+        ['-e', "process.stdout.write('x'.repeat(100000)); setTimeout(() => {}, 30000)"],
+        { timeoutMs: 10000, maxOutputBytes: 4096, env: process.env },
+    );
+    assert.equal(overflowResult.overflow, true);
+    assert.equal(overflowResult.code, null);
+    assert.ok(Date.now() - overflowStarted < 10000);
+});
+
+test('login authfile and temp directory modes are restricted during seeding', async () => {
+    const harness = createHarness();
+    try {
+        await seed(harness);
+        assert.equal(harness.state.tempDirMode, 0o700);
+        assert.equal(harness.state.authfileMode, 0o600);
+        assert.deepEqual(harness.remainingTempEntries(), []);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('failed login removes the temporary auth directory and runs no further commands', async () => {
+    const harness = createHarness({ loginFails: true });
+    try {
+        await assert.rejects(seed(harness), /ghcr\.io login failed/);
+        assert.equal(harness.calls.length, 2);
+        assert.equal(harness.calls[1].args[0], 'login');
+        assert.ok(harness.state.authfilePath);
+        assert.deepEqual(harness.remainingTempEntries(), []);
     } finally {
         harness.cleanup();
     }
