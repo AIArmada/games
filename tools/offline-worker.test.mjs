@@ -66,14 +66,18 @@ function chunkedResponse(
         },
     });
     if (signal) {
-        signal.addEventListener('abort', () => {
-            if (state) state.signalAborted = true;
-            try {
-                sourceController.error(new Error('body aborted'));
-            } catch (error) {
-                if (state) state.bodyError = error;
-            }
-        }, { once: true });
+        signal.addEventListener(
+            'abort',
+            () => {
+                if (state) state.signalAborted = true;
+                try {
+                    sourceController.error(new Error('body aborted'));
+                } catch (error) {
+                    if (state) state.bodyError = error;
+                }
+            },
+            { once: true },
+        );
     }
     return observedState
         ? observedResponse(source, observedState, { headers, status })
@@ -119,60 +123,51 @@ function harness({ contents = body, manifest = {}, extra = [], fetch: fetchImpl 
         delete: async (name) => store.delete(name),
     };
     let claimed = false;
-    const entries = [
-        [path, []],
-        [common, ['a', 'b']],
-        [first, ['a']],
-        [second, ['b']],
-        ...extra,
-    ].map(([url, games]) => {
-        const override = manifest[url] ?? {};
-        return [url, { games, digest: override.digest ?? digest, bytes: override.bytes ?? body.length }];
-    });
-    runInNewContext(
-        offlineWorker(entries, 'test'),
-        {
-            self: {
-                location: { origin },
-                clients: {
-                    claim: async () => {
-                        claimed = true;
-                    },
-                },
-                addEventListener: (name, handler) => listeners.set(name, handler),
-            },
-            caches,
-            fetch: async (url, options) => {
-                requests.push(url);
-                fetchCalls.push({ url, options });
-                for (const waiter of [...fetchWaiters]) {
-                    if (waiter.url === url) {
-                        fetchWaiters.splice(fetchWaiters.indexOf(waiter), 1);
-                        waiter.resolve();
-                    }
-                }
-                assert.equal(options.credentials, 'omit');
-                assert.equal(options.cache, 'reload');
-                assert.equal(options.redirect, 'error');
-                assert.ok(options.signal instanceof AbortSignal);
-                if (fetchImpl) return fetchImpl(url, options);
-                return new Response(typeof contents === 'function' ? contents(url) : contents);
-            },
-            crypto: webcrypto,
-            URL,
-            Uint8Array,
-            Response,
-            AbortController,
-            setTimeout: (callback, delay) => {
-                const id = ++nextTimer;
-                pendingTimers.set(id, { callback, delay });
-                return id;
-            },
-            clearTimeout: (id) => {
-                pendingTimers.delete(id);
-            },
+    const entries = [[path, []], [common, ['a', 'b']], [first, ['a']], [second, ['b']], ...extra].map(
+        ([url, games]) => {
+            const override = manifest[url] ?? {};
+            return [url, { games, digest: override.digest ?? digest, bytes: override.bytes ?? body.length }];
         },
     );
+    runInNewContext(offlineWorker(entries, 'test'), {
+        self: {
+            location: { origin },
+            clients: {
+                claim: async () => {
+                    claimed = true;
+                },
+            },
+            addEventListener: (name, handler) => listeners.set(name, handler),
+        },
+        caches,
+        fetch: async (url, options) => {
+            requests.push(url);
+            fetchCalls.push({ url, options });
+            for (const waiter of fetchWaiters.filter((waiter) => waiter.url === url)) {
+                fetchWaiters.splice(fetchWaiters.indexOf(waiter), 1);
+                waiter.resolve();
+            }
+            assert.equal(options.credentials, 'omit');
+            assert.equal(options.cache, 'reload');
+            assert.equal(options.redirect, 'error');
+            assert.ok(options.signal instanceof AbortSignal);
+            if (fetchImpl) return fetchImpl(url, options);
+            return new Response(typeof contents === 'function' ? contents(url) : contents);
+        },
+        crypto: webcrypto,
+        URL,
+        Uint8Array,
+        Response,
+        AbortController,
+        setTimeout: (callback, delay) => {
+            const id = ++nextTimer;
+            pendingTimers.set(id, { callback, delay });
+            return id;
+        },
+        clearTimeout: (id) => {
+            pendingTimers.delete(id);
+        },
+    });
     function dispatch(name, request) {
         /** @type {Promise<Response | void> | undefined} */
         let result;
@@ -439,11 +434,9 @@ await test('timeout after a new asset rolls back only that asset, preserving pee
             if (url !== extraA || !stallExtra) return new Response(body);
             extraSignal = options.signal;
             return new Promise((_resolve, reject) => {
-                options.signal.addEventListener(
-                    'abort',
-                    () => reject(new Error('extra headers aborted')),
-                    { once: true },
-                );
+                options.signal.addEventListener('abort', () => reject(new Error('extra headers aborted')), {
+                    once: true,
+                });
             });
         },
     });
