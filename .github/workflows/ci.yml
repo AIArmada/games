@@ -55,7 +55,7 @@ jobs:
               with:
                   node-version: 24
             - name: Test impact and execution contracts
-              run: node --test tools/ci-impact.test.mjs tools/ci-native.test.mjs tools/ci-receipts.test.mjs tools/ci-cartridge-checks.test.mjs
+              run: node --test tools/ci-impact.test.mjs tools/ci-native.test.mjs tools/ci-receipts.test.mjs tools/ci-cartridge-checks.test.mjs tools/ci-service-consumers.test.mjs
             - name: Plan exact tested revision
               id: plan
               env:
@@ -79,9 +79,15 @@ jobs:
         needs: impact
         if: always()
         runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: read
         services:
             postgres:
-                image: ${{ needs.impact.outputs.full == 'true' && 'public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7' || '' }}
+                image: ${{ needs.impact.outputs.full == 'true' && 'ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7' || '' }}
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -93,7 +99,10 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ needs.impact.outputs.full == 'true' && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                image: ${{ needs.impact.outputs.full == 'true' && 'ghcr.io/aiarmada/games-ci-redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -199,9 +208,15 @@ jobs:
         needs: impact
         if: needs.impact.outputs.full == 'true'
         runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: read
         services:
             postgres:
-                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                image: ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -213,7 +228,10 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+                image: ghcr.io/aiarmada/games-ci-redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -305,13 +323,19 @@ jobs:
         needs: impact
         if: needs.impact.outputs.native_apps_required == 'true'
         runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: read
         strategy:
             fail-fast: false
             matrix:
                 feature: ${{ fromJSON(needs.impact.outputs.native_apps) }}
         services:
             postgres:
-                image: ${{ matrix.feature != 'rooms' && 'public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7' || '' }}
+                image: ${{ matrix.feature != 'rooms' && 'ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7' || '' }}
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -323,7 +347,10 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ matrix.feature == 'rooms' && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                image: ${{ matrix.feature == 'rooms' && 'ghcr.io/aiarmada/games-ci-redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -509,13 +536,19 @@ jobs:
         needs: [impact, runtime_build]
         if: needs.impact.outputs.runtime_required == 'true'
         runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: read
         strategy:
             fail-fast: false
             matrix:
                 suite: ${{ fromJSON(needs.impact.outputs.runtime_suites) }}
         services:
             postgres:
-                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                image: ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -527,7 +560,10 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                image: ${{ matrix.suite != 'browser-solo-local' && matrix.suite != 'offline' && 'ghcr.io/aiarmada/games-ci-redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -671,8 +707,13 @@ jobs:
                           sleep 2
                       done
                       curl --fail --silent "$APP_URL/up" >/dev/null
-                      BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
+                      preserved_status=0
+                      node tools/browser-performance-profile.mjs run-preserved || preserved_status=$?
+                      if [[ "$preserved_status" -ne 0 ]]; then
+                          exit "$preserved_status"
+                      fi
                       node tools/offline-smoke.mjs verification-typescript-fixture
+                      timeout 45 node tools/browser-performance-profile-smoke.mjs
                       exit 0
                   fi
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
@@ -756,13 +797,19 @@ jobs:
         needs: [impact, runtime_build]
         if: needs.impact.outputs.scoped_browser_required == 'true'
         runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: read
         strategy:
             fail-fast: false
             matrix:
                 target: ${{ fromJSON(needs.impact.outputs.scoped_browser) }}
         services:
             postgres:
-                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                image: ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -774,7 +821,10 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: ${{ matrix.target.party && 'public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                image: ${{ matrix.target.party && 'ghcr.io/aiarmada/games-ci-redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2' || '' }}
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 ports:
                     - 6379:6379
                 options: >-
@@ -1067,7 +1117,7 @@ jobs:
 
             - name: Verify offline cache isolation, integrity and browser performance gates
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs
+              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs tools/browser-performance-profile.test.mjs
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'
@@ -1144,9 +1194,15 @@ jobs:
         if: always() && needs.impact.outputs.full == 'true' && needs.impact.result == 'success' && needs.dune.result == 'success' && needs.rust.result == 'success' && needs.frontend.result == 'success'
         needs: [impact, dune, rust, frontend]
         runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: read
         services:
             postgres:
-                image: public.ecr.aws/docker/library/postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                image: ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm@sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -1158,7 +1214,10 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
             redis:
-                image: public.ecr.aws/docker/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+                image: ghcr.io/aiarmada/games-ci-redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ secrets.GITHUB_TOKEN }}
                 ports:
                     - 6379:6379
                 options: >-
