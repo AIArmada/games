@@ -1229,9 +1229,7 @@ try {
                 .filter((number, index, all) => all.indexOf(number) === index && !expectedMatches[0].includes(number))
                 .map((number) => pageByNumber.get(number));
             for (const participant of allParticipants) {
-                await participant
-                    .getByRole('heading', { name: 'Tournament in progress' })
-                    .waitFor({ timeout: 15000 });
+                await participant.getByRole('heading', { name: 'Tournament in progress' }).waitFor({ timeout: 15000 });
                 await participant
                     .getByTestId('tournament-match-1')
                     .filter({ hasText: 'Player ' + winnerNumber + ' vs Player ' + loserNumber })

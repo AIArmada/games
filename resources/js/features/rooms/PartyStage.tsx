@@ -191,8 +191,8 @@ export default function PartyStage({
                                                 : 'rounded-full bg-white px-3 py-1'
                                         }
                                     >
-                                        {copy.tournamentMatch} {index + 1}: {copy.playerLabel} {pair[0]}{' '}
-                                        {copy.versus} {copy.playerLabel} {pair[1]}
+                                        {copy.tournamentMatch} {index + 1}: {copy.playerLabel} {pair[0]} {copy.versus}{' '}
+                                        {copy.playerLabel} {pair[1]}
                                     </li>
                                 ))}
                             </ol>

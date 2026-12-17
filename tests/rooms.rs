@@ -1645,7 +1645,10 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
         .await
         .assert_status(409);
     app.post(input(&round, 1, 0)).party(&players[0]).await.assert_ok();
-    app.post(input(&round, 1, 0)).party(&players[0]).await.assert_status(409);
+    app.post(input(&round, 1, 0))
+        .party(&players[0])
+        .await
+        .assert_status(409);
 
     app.delete(format!("{path}/members/{}", ids[1]))
         .party(&host)

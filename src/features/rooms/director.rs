@@ -22,8 +22,7 @@ fn tournament_pairs() -> [[usize; 2]; TOURNAMENT_MATCH_COUNT] {
 fn tournament_total_duration(game: &str) -> Option<i64> {
     if !PartyRound::eligible(2).contains(&game)
         || PartyRound::relationship(game) != Some(Relationship::Competitive)
-        || crate::features::catalog::find(game)?.party_timing()
-            != Some(crate::features::catalog::Timing::TimedRound)
+        || crate::features::catalog::find(game)?.party_timing() != Some(crate::features::catalog::Timing::TimedRound)
     {
         return None;
     }
@@ -398,8 +397,7 @@ impl Playlist {
             if scheduled.round.game() != game
                 || scheduled.ends_at.checked_sub(scheduled.starts_at) != Some(duration)
                 || (index > 0
-                    && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at)
-                        != Some(TOURNAMENT_BREAK_MS))
+                    && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at) != Some(TOURNAMENT_BREAK_MS))
             {
                 return false;
             }
