@@ -276,6 +276,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
 
         await host.getByRole('button', { name: 'Start Fast Tap', exact: true }).click();
         await guest.getByText('Fast Tap party', { exact: true }).waitFor();
+        await guest.waitForFunction(() => window.__realtimeProbe.welcomesHeld > 0, undefined, { timeout: 15000 });
         await guest.waitForFunction(
             () => {
                 const section = [...document.querySelectorAll('section')].find((candidate) =>
