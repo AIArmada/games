@@ -23,6 +23,7 @@ const END_GRACE_MS: i64 = 5_000;
 const MAX_MESSAGE_BYTES: usize = 256;
 const MAX_MESSAGES_PER_SECOND: u32 = 60;
 const MAX_RESERVATION_TTL_MS: i64 = 7_200_000;
+const MAX_STREAMS: u32 = 10_000;
 
 #[derive(Clone, Section)]
 struct StreamLimits {
@@ -32,7 +33,7 @@ struct StreamLimits {
 
 fn max_streams() -> laravel::Result<u32> {
     let maximum = laravel::config().section::<StreamLimits>().max_streams;
-    if maximum == 0 || maximum > 10_000 {
+    if maximum == 0 || maximum > MAX_STREAMS {
         return Err(laravel::abort(503));
     }
     Ok(maximum)
@@ -43,10 +44,12 @@ local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
 local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
 if score and tonumber(score) >= now then return 0 end
-if score then redis.call('ZREM', KEYS[1], ARGV[1]) end
-local expired = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now, 'LIMIT', 0, tonumber(ARGV[2]))
-for _, member in ipairs(expired) do redis.call('HDEL', KEYS[2], member) end
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+local expired = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now - 1, 'LIMIT', 0, tonumber(ARGV[6]))
+for _, member in ipairs(expired) do
+    redis.call('HDEL', KEYS[2], member)
+    redis.call('ZREM', KEYS[1], member)
+end
+if redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now - 1, 'LIMIT', 0, 1)[1] then return 0 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return 0 end
 redis.call('ZADD', KEYS[1], now + tonumber(ARGV[3]), ARGV[1])
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[4])
@@ -99,6 +102,7 @@ impl Reservation {
             .arg(RESERVATION_MS)
             .arg(&token)
             .arg(MAX_RESERVATION_TTL_MS)
+            .arg(MAX_STREAMS)
             .await?;
         if accepted != 1 {
             return Err(laravel::abort(429));
@@ -779,6 +783,60 @@ mod tests {
             .create()
     }
 
+    async fn seed_reservation(member: &str, token: &str, limit: u32) -> laravel::Result<i64> {
+        redis::default_connection()?
+            .eval(RESERVE)
+            .key(reservation_key())
+            .key(reservation_tokens())
+            .arg(member)
+            .arg(limit)
+            .arg(RESERVATION_MS)
+            .arg(token)
+            .arg(MAX_RESERVATION_TTL_MS)
+            .arg(MAX_STREAMS)
+            .await
+    }
+
+    async fn expire_reservation(member: &str) -> laravel::Result<i64> {
+        redis::default_connection()?
+            .command("ZADD")
+            .arg(reservation_key())
+            .arg("XX")
+            .arg("CH")
+            .arg(0)
+            .arg(member)
+            .await
+    }
+
+    async fn reservation_members() -> laravel::Result<Vec<String>> {
+        redis::default_connection()?
+            .command("ZRANGE")
+            .arg(reservation_key())
+            .arg(0)
+            .arg(-1)
+            .await
+    }
+
+    async fn reservation_token_fields() -> laravel::Result<Vec<String>> {
+        redis::default_connection()?
+            .command("HKEYS")
+            .arg(reservation_tokens())
+            .await
+    }
+
+    async fn reservation_token(member: &str) -> laravel::Result<Option<String>> {
+        redis::default_connection()?
+            .command("HGET")
+            .arg(reservation_tokens())
+            .arg(member)
+            .await
+    }
+
+    fn sorted(mut values: Vec<String>) -> Vec<String> {
+        values.sort();
+        values
+    }
+
     #[laravel::test(app = tiny_streams)]
     async fn duplicate_admission_round_reservations_are_denied_and_release_is_reliable() -> laravel::Result<()> {
         let first = Reservation::acquire("admission-0", "round-0").await?;
@@ -825,6 +883,115 @@ mod tests {
         stale.release().await;
         assert!(Reservation::acquire("admission-0", "round-0").await.is_ok());
         let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
+        Ok(())
+    }
+
+    #[laravel::test(app = tiny_streams)]
+    async fn expired_reservations_above_the_current_limit_are_removed_from_both_keys() -> laravel::Result<()> {
+        let mut expired: Vec<(String, String)> = Vec::new();
+        for index in 0..6 {
+            let member = format!("admission-{index}:round-0");
+            let token = format!("expired-token-{index}");
+            assert_eq!(seed_reservation(&member, &token, 6).await?, 1);
+            expired.push((member, token));
+        }
+        let seeded_members: Vec<String> = expired.iter().map(|(member, _)| member.clone()).collect();
+        assert_eq!(sorted(reservation_members().await?), sorted(seeded_members.clone()));
+        assert_eq!(sorted(reservation_token_fields().await?), sorted(seeded_members));
+        for (member, token) in &expired {
+            assert_eq!(expire_reservation(member).await?, 1);
+            assert_eq!(reservation_token(member).await?, Some(token.clone()));
+        }
+
+        let current = Reservation::acquire("admission-new", "round-0").await?;
+        let members = reservation_members().await?;
+        let fields = reservation_token_fields().await?;
+        assert_eq!(members.len(), 1);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(sorted(members.clone()), vec![current.member.clone()]);
+        assert_eq!(sorted(fields.clone()), vec![current.member.clone()]);
+        assert_eq!(sorted(members), sorted(fields));
+        let count: i64 = redis::default_connection()?
+            .command("ZCARD")
+            .arg(reservation_key())
+            .await?;
+        assert_eq!(count, 1);
+        assert_eq!(reservation_token(&current.member).await?, Some(current.token.clone()));
+        for (member, _) in &expired {
+            assert_eq!(reservation_token(member).await?, None);
+        }
+        assert!(current.renew().await?);
+        for key in [reservation_key(), reservation_tokens()] {
+            let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
+        }
+        Ok(())
+    }
+
+    #[laravel::test(app = tiny_streams)]
+    async fn denied_expired_request_is_removed_from_both_keys_without_bypassing_capacity() -> laravel::Result<()> {
+        let mut live: Vec<(String, String)> = Vec::new();
+        for index in 0..4 {
+            let member = format!("live-{index}:round-0");
+            let token = format!("live-token-{index}");
+            assert_eq!(seed_reservation(&member, &token, 5).await?, 1);
+            live.push((member, token));
+        }
+        let requested = "requested:round-0".to_string();
+        let stale_token = "requested-token".to_string();
+        assert_eq!(seed_reservation(&requested, &stale_token, 5).await?, 1);
+        assert_eq!(expire_reservation(&requested).await?, 1);
+
+        match Reservation::acquire("requested", "round-0").await {
+            Ok(_) => panic!("the current limit of four admits no replacement while four are live"),
+            Err(error) => assert_eq!(error.status(), StatusCode::TOO_MANY_REQUESTS),
+        }
+        let live_members: Vec<String> = live.iter().map(|(member, _)| member.clone()).collect();
+        let members = reservation_members().await?;
+        let fields = reservation_token_fields().await?;
+        assert_eq!(members.len(), 4);
+        assert_eq!(fields.len(), 4);
+        assert_eq!(sorted(members.clone()), sorted(live_members.clone()));
+        assert_eq!(sorted(fields.clone()), sorted(live_members.clone()));
+        assert_eq!(sorted(members), sorted(fields));
+        let count: i64 = redis::default_connection()?
+            .command("ZCARD")
+            .arg(reservation_key())
+            .await?;
+        assert_eq!(count, 4);
+        assert_eq!(reservation_token(&requested).await?, None);
+        for (member, token) in &live {
+            assert_eq!(reservation_token(member).await?, Some(token.clone()));
+        }
+
+        let released = Reservation {
+            member: live[0].0.clone(),
+            token: live[0].1.clone(),
+        };
+        assert!(released.release_inner().await?);
+        let replacement = Reservation::acquire("requested", "round-0").await?;
+        let stale = Reservation {
+            member: requested.clone(),
+            token: stale_token,
+        };
+        assert!(!stale.renew().await?, "an expired owner cannot renew its replacement");
+        assert!(
+            !stale.release_inner().await?,
+            "an expired owner cannot release its replacement"
+        );
+        assert_eq!(reservation_token(&requested).await?, Some(replacement.token.clone()));
+        assert!(replacement.renew().await?);
+        assert!(replacement.release_inner().await?);
+        assert_eq!(reservation_token(&requested).await?, None);
+
+        let remaining: Vec<String> = live[1..].iter().map(|(member, _)| member.clone()).collect();
+        assert_eq!(sorted(reservation_members().await?), sorted(remaining.clone()));
+        assert_eq!(sorted(reservation_token_fields().await?), sorted(remaining));
+        for (member, token) in &live[1..] {
+            assert_eq!(reservation_token(member).await?, Some(token.clone()));
+        }
+        for key in [reservation_key(), reservation_tokens()] {
+            let _: i64 = redis::default_connection()?.command("DEL").arg(&key).await?;
+        }
         Ok(())
     }
 
