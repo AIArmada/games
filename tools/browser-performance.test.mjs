@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkPerformance, MIN_FRAME_INTERVALS } from './browser-performance.mjs';
+import {
+    checkPerformance,
+    createTracedJourney,
+    diagnosticTraceFile,
+    MIN_FRAME_INTERVALS,
+    verifyPerformance,
+} from './browser-performance.mjs';
 
 await test('browser gates reject missing measurements, slow startup, stalls and excess heap', () => {
     const sample = {
@@ -24,4 +34,336 @@ await test('browser gates reject missing measurements, slow startup, stalls and 
         assert.throws(() => checkPerformance({ ...sample, ...invalid }, 'dom'));
     }
     assert.throws(() => checkPerformance({ ...sample, medianFrameMs: 201 }, 'webgl2'));
+});
+
+function deferred() {
+    let resolve;
+    let reject;
+    const promise = new Promise((resolvePromise, rejectPromise) => {
+        resolve = resolvePromise;
+        reject = rejectPromise;
+    });
+    return { promise, resolve, reject };
+}
+
+async function flushTicks() {
+    for (let attempt = 0; attempt < 5; attempt++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+await test('traced journey returns at sample completion while verify still runs, then preserves its late failure', async () => {
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        const sampleGate = deferred();
+        const verifyGate = deferred();
+        let verifyStarted = false;
+        const journey = createTracedJourney({
+            sampleFrames: () => sampleGate.promise,
+            verify: () => {
+                verifyStarted = true;
+                return verifyGate.promise;
+            },
+        });
+        const tracedRun = journey.runTraced();
+        assert.equal(verifyStarted, true);
+        sampleGate.resolve({ frames: MIN_FRAME_INTERVALS });
+        assert.deepEqual(await tracedRun, { frames: MIN_FRAME_INTERVALS });
+        const failure = new Error('late verify failure');
+        verifyGate.reject(failure);
+        await flushTicks();
+        assert.deepEqual(unhandled, []);
+        const outcome = await journey.completeVerify();
+        assert.equal(outcome.ok, false);
+        assert.equal(outcome.error, failure);
+        assert.equal(journey.firstError(), failure);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
+});
+
+await test('traced journey keeps the first chronological failure and succeeds only when both succeed', async () => {
+    const sampleGate = deferred();
+    const verifyGate = deferred();
+    const journey = createTracedJourney({
+        sampleFrames: () => sampleGate.promise,
+        verify: () => verifyGate.promise,
+    });
+    const tracedRun = journey.runTraced();
+    const verifyError = new Error('verify failed first');
+    const sampleError = new Error('sample failed second');
+    verifyGate.reject(verifyError);
+    await flushTicks();
+    sampleGate.reject(sampleError);
+    await assert.rejects(tracedRun, (error) => {
+        assert.equal(error, sampleError);
+        return true;
+    });
+    const outcome = await journey.completeVerify();
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.error, verifyError);
+    assert.equal(journey.firstError(), verifyError);
+
+    const succeeded = createTracedJourney({ sampleFrames: async () => 'sampled', verify: async () => 'verified' });
+    assert.equal(await succeeded.runTraced(), 'sampled');
+    const successOutcome = await succeeded.completeVerify();
+    assert.equal(successOutcome.ok, true);
+    assert.equal(successOutcome.value, 'verified');
+    assert.equal(succeeded.firstError(), null);
+});
+
+await test('traced journey preserves a sampling failure when verify later succeeds', async () => {
+    const sampleGate = deferred();
+    const verifyGate = deferred();
+    const journey = createTracedJourney({
+        sampleFrames: () => sampleGate.promise,
+        verify: () => verifyGate.promise,
+    });
+    const tracedRun = journey.runTraced();
+    const sampleError = new Error('sampling failed');
+    sampleGate.reject(sampleError);
+    await assert.rejects(tracedRun, (error) => {
+        assert.equal(error, sampleError);
+        return true;
+    });
+    verifyGate.resolve('verified');
+    const outcome = await journey.completeVerify();
+    assert.equal(outcome.ok, true);
+    assert.equal(outcome.value, 'verified');
+    assert.equal(journey.firstError(), sampleError);
+});
+
+await test('diagnostic trace file naming labels only non-complete retained bytes partial', () => {
+    assert.deepEqual(diagnosticTraceFile('sudoku-solo', { status: 'truncated', rawText: '{"traceEvents":[' }), {
+        fileName: 'sudoku-solo-profile-trace-partial.json',
+        partial: true,
+    });
+    assert.deepEqual(diagnosticTraceFile('sudoku-solo', { status: 'incomplete', rawText: '{"traceEvents":[' }), {
+        fileName: 'sudoku-solo-profile-trace-partial.json',
+        partial: true,
+    });
+    assert.deepEqual(diagnosticTraceFile('sudoku-solo', { status: 'complete', rawText: '{"traceEvents":[]}' }), {
+        fileName: 'sudoku-solo-profile-trace.json',
+        partial: false,
+    });
+    assert.deepEqual(diagnosticTraceFile('sudoku-solo', { status: 'unparseable', rawText: 'not json' }), {
+        fileName: 'sudoku-solo-profile-trace.json',
+        partial: false,
+    });
+    assert.equal(diagnosticTraceFile('sudoku-solo', { status: 'truncated', rawText: null }), null);
+    assert.equal(diagnosticTraceFile('sudoku-solo', { status: 'complete', rawText: null }), null);
+});
+
+function fakeTraceSession(chunks) {
+    const handlers = {};
+    const calls = [];
+    const remaining = [...chunks];
+    return {
+        calls,
+        on(event, callback) {
+            (handlers[event] ??= []).push(callback);
+        },
+        off(event, callback) {
+            handlers[event] = (handlers[event] ?? []).filter((candidate) => candidate !== callback);
+        },
+        async send(method) {
+            calls.push(method);
+            if (method === 'Tracing.start') return {};
+            if (method === 'Tracing.end') {
+                const event = {
+                    dataLossOccurred: false,
+                    traceFormat: 'json',
+                    streamCompression: 'none',
+                    stream: 'handle-1',
+                };
+                for (const callback of handlers['Tracing.tracingComplete'] ?? []) callback(event);
+                return {};
+            }
+            if (method === 'IO.read') return remaining.shift() ?? { data: '', eof: true };
+            if (method === 'IO.close') return {};
+            throw new Error(`Unexpected CDP method: ${method}`);
+        },
+        async detach() {
+            calls.push('detach');
+        },
+    };
+}
+
+function traceChunks(trace) {
+    const text = JSON.stringify(trace);
+    const midpoint = Math.ceil(text.length / 2);
+    return [
+        { data: text.slice(0, midpoint), eof: false },
+        { data: text.slice(midpoint), eof: false },
+        { data: '', eof: true },
+    ];
+}
+
+function fakePerformancePage(session) {
+    let sampleChunks = 0;
+    return {
+        url: () => 'http://127.0.0.1:8000/play/sudoku',
+        context: () => ({
+            browser: () => ({ version: () => 'fake-chromium' }),
+            newCDPSession: async () => session,
+        }),
+        evaluate: async (...args) => {
+            if (args.length === 2) {
+                sampleChunks++;
+                const delays = [10, 150, 150, 150];
+                await new Promise((resolve) =>
+                    setTimeout(resolve, delays[Math.min(sampleChunks - 1, delays.length - 1)]),
+                );
+                const frameCount = sampleChunks === 1 ? 75 : 20;
+                return {
+                    times: Array.from({ length: frameCount }, (_, index) => index * 16.7),
+                    peakHeapBytes: 2 ** 26,
+                    width: 1280,
+                    height: 900,
+                };
+            }
+            return {
+                visibilityState: 'visible',
+                hidden: false,
+                hasFocus: true,
+                innerWidth: 1280,
+                innerHeight: 900,
+            };
+        },
+    };
+}
+
+function performanceArgs(page, output, verify) {
+    return {
+        page,
+        output,
+        manifest: { id: 'sudoku', modes: { solo: { timing: 'turn-based', renderer: 'dom' } } },
+        mode: 'solo',
+        started: performance.now(),
+        playable: () => ({ click: async () => {} }),
+        verify,
+    };
+}
+
+async function waitFor(predicate, label) {
+    for (let attempt = 0; attempt < 600; attempt++) {
+        if (predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`Timed out waiting for ${label}`);
+}
+
+await test('non-profile journey preserves concurrent sampling and verification', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    delete process.env.BROWSER_PROFILE_GAME;
+    try {
+        const directory = await mkdtemp(join(tmpdir(), 'browser-performance-plain-'));
+        let verifyCalls = 0;
+        await verifyPerformance(
+            performanceArgs(fakePerformancePage(fakeTraceSession([])), directory, async () => {
+                verifyCalls++;
+            }),
+        );
+        assert.equal(verifyCalls, 1);
+        const report = JSON.parse(await readFile(join(directory, 'sudoku-solo-performance.json'), 'utf8'));
+        assert.equal('diagnosticOnly' in report, false);
+        assert.ok(report.frames >= MIN_FRAME_INTERVALS);
+        assert.equal(existsSync(join(directory, 'sudoku-solo-profile.json')), false);
+
+        const failureDirectory = await mkdtemp(join(tmpdir(), 'browser-performance-plain-fail-'));
+        await assert.rejects(
+            verifyPerformance(
+                performanceArgs(fakePerformancePage(fakeTraceSession([])), failureDirectory, async () => {
+                    throw new Error('verify failed');
+                }),
+            ),
+            /verify failed/,
+        );
+    } finally {
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+    }
+});
+
+await test('profile journey traces only sampling and waits for verify before reporting', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    process.env.BROWSER_PROFILE_GAME = 'sudoku';
+    const directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-'));
+    const gate = deferred();
+    let verifyStarted = false;
+    const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+    const run = verifyPerformance(
+        performanceArgs(fakePerformancePage(session), directory, () => {
+            verifyStarted = true;
+            return gate.promise;
+        }),
+    );
+    run.catch(() => {});
+    try {
+        await waitFor(() => session.calls.includes('Tracing.end'), 'trace stop');
+        assert.equal(verifyStarted, true);
+        assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
+        gate.resolve();
+        await run;
+        const report = JSON.parse(await readFile(join(directory, 'sudoku-solo-performance.json'), 'utf8'));
+        assert.equal(report.diagnosticOnly, true);
+        assert.equal(report.qualifying, false);
+        assert.ok(report.frames >= MIN_FRAME_INTERVALS);
+        const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.trace.status, 'complete');
+        assert.equal(profile.trace.rawTraceFile, 'sudoku-solo-profile-trace.json');
+        assert.equal(profile.trace.partial, false);
+        assert.deepEqual(profile.errors, []);
+        assert.ok(profile.frameIntervalsMs.length >= MIN_FRAME_INTERVALS);
+        assert.ok(session.calls.includes('detach'));
+    } finally {
+        gate.resolve();
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+        await run.catch(() => {});
+    }
+});
+
+await test('profile journey preserves sampled evidence when verify fails after sampling', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    process.env.BROWSER_PROFILE_GAME = 'sudoku';
+    const directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-fail-'));
+    const gate = deferred();
+    let verifyStarted = false;
+    const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    const run = verifyPerformance(
+        performanceArgs(fakePerformancePage(session), directory, () => {
+            verifyStarted = true;
+            return gate.promise;
+        }),
+    );
+    run.catch(() => {});
+    try {
+        await waitFor(() => session.calls.includes('Tracing.end'), 'trace stop');
+        assert.equal(verifyStarted, true);
+        const failure = new Error('late verify failure');
+        gate.reject(failure);
+        await assert.rejects(run, (error) => {
+            assert.equal(error, failure);
+            return true;
+        });
+        await flushTicks();
+        assert.deepEqual(unhandled, []);
+        assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
+        const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.trace.status, 'complete');
+        assert.equal(profile.trace.rawTraceFile, 'sudoku-solo-profile-trace.json');
+        assert.ok(profile.sample.frames >= MIN_FRAME_INTERVALS);
+        assert.ok(profile.frameIntervalsMs.length >= MIN_FRAME_INTERVALS);
+        assert.match(profile.errors.join('\n'), /late verify failure/);
+    } finally {
+        gate.reject(new Error('test cleanup'));
+        process.off('unhandledRejection', onUnhandled);
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+        await run.catch(() => {});
+    }
 });

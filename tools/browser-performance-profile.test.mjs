@@ -395,8 +395,10 @@ await test('trace runner reports start, truncation and drain failures without in
     assert.equal(truncated.trace.status, 'truncated');
     assert.equal(truncated.trace.truncated, true);
     assert.equal(truncated.trace.streamedBytes, 11);
-    assert.equal(truncated.trace.rawText, null);
+    assert.equal(truncated.trace.retainedBytes, 10);
+    assert.equal(truncated.trace.rawText, '1234567890');
     assert.equal(truncated.trace.summary, null);
+    assert.equal(truncated.trace.parseError, null);
     assert.ok(truncatedCdp.calls.some((call) => call[0] === 'detach'));
 
     const readCdp = fakeCdp({ readError: new Error('stream broke') });
@@ -410,6 +412,61 @@ await test('trace runner reports start, truncation and drain failures without in
     assert.equal(drained.trace.summary, null);
     assert.equal(drained.trace.rawText, null);
     assert.ok(readCdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('trace runner retains only the bounded prefix when a chunk straddles or exceeds the cap', async () => {
+    const straddleCdp = fakeCdp({
+        chunks: [
+            { data: '123456', eof: false },
+            { data: '7890ABCDEF', eof: false },
+            { data: 'must-not-be-read', eof: true },
+        ],
+    });
+    const straddled = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => straddleCdp,
+        maxTraceBytes: 10,
+    });
+    assert.equal(straddled.trace.status, 'truncated');
+    assert.equal(straddled.trace.truncated, true);
+    assert.equal(straddled.trace.streamedBytes, 16);
+    assert.equal(straddled.trace.retainedBytes, 10);
+    assert.equal(straddled.trace.rawText, '1234567890');
+    assert.equal(straddled.trace.summary, null);
+    assert.equal(straddled.trace.parseError, null);
+    assert.equal(straddleCdp.calls.filter((call) => call[1] === 'IO.read').length, 2);
+    assert.ok(straddleCdp.calls.some((call) => call[0] === 'detach'));
+
+    const overCapCdp = fakeCdp({ chunks: [{ data: '0123456789XYZ', eof: true }] });
+    const overCap = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => overCapCdp,
+        maxTraceBytes: 10,
+    });
+    assert.equal(overCap.trace.status, 'truncated');
+    assert.equal(overCap.trace.streamedBytes, 13);
+    assert.equal(overCap.trace.retainedBytes, 10);
+    assert.equal(overCap.trace.rawText, '0123456789');
+    assert.equal(overCap.trace.summary, null);
+    assert.ok(overCapCdp.calls.some((call) => call[0] === 'detach'));
+
+    const trace = { traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] };
+    const exactBytes = Buffer.byteLength(JSON.stringify(trace));
+    const exactCdp = fakeCdp({ chunks: traceChunks(trace) });
+    const exact = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => exactCdp,
+        maxTraceBytes: exactBytes,
+    });
+    assert.equal(exact.trace.status, 'complete');
+    assert.equal(exact.trace.truncated, false);
+    assert.equal(exact.trace.retainedBytes, exactBytes);
+    assert.equal(exact.trace.streamedBytes, exactBytes);
+    assert.equal(exact.trace.rawText, JSON.stringify(trace));
+    assert.equal(exact.trace.summary.watched[0].name, 'RunTask');
 });
 
 await test('trace runner distinguishes empty and incomplete traces and bounds hung operations', async () => {

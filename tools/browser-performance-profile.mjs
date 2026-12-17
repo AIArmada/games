@@ -456,9 +456,15 @@ export async function runWithBrowserTrace({
                         ? Buffer.from(String(data), 'base64')
                         : Buffer.from(String(data), 'utf8');
                     streamedBytes += bytes.length;
-                    if (!truncated && retainedBytes + bytes.length <= maxTraceBytes) {
-                        buffers.push(bytes);
-                        retainedBytes += bytes.length;
+                    // Keep the bounded prefix: a chunk straddling the cap
+                    // contributes only its fitting part, never later bytes.
+                    if (!truncated && retainedBytes < maxTraceBytes) {
+                        const retainedFromChunk = Math.min(bytes.length, maxTraceBytes - retainedBytes);
+                        if (retainedFromChunk > 0) {
+                            buffers.push(bytes.subarray(0, retainedFromChunk));
+                            retainedBytes += retainedFromChunk;
+                        }
+                        if (retainedFromChunk < bytes.length) truncated = true;
                     } else {
                         truncated = true;
                     }
@@ -496,9 +502,11 @@ export async function runWithBrowserTrace({
     let summary = null;
     let parseError = null;
     let rawText = null;
-    if (!truncated && retainedBytes > 0) {
+    // Truncated or incomplete bytes stay an explicitly partial prefix; they
+    // are never summarized as a complete trace.
+    if (retainedBytes > 0) {
         rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
-        if (!incomplete) {
+        if (!truncated && !incomplete) {
             try {
                 summary = summarizeTrace(JSON.parse(rawText));
             } catch (parseTraceError) {
@@ -526,7 +534,7 @@ export async function runWithBrowserTrace({
             started,
             status,
             streamCount: traceStreamHandle !== null ? 1 : 0,
-            retainedBytes: truncated ? 0 : retainedBytes,
+            retainedBytes,
             streamedBytes,
             maxBytes: maxTraceBytes,
             truncated,

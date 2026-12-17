@@ -13,6 +13,60 @@ export function checkPerformance({ playableMs, frames, medianFrameMs, p95FrameMs
     assert.ok(peakHeapBytes <= 512 * 1024 ** 2, 'JavaScript heap exceeded 512 MiB');
 }
 
+export function createTracedJourney({ sampleFrames, verify }) {
+    let sequence = 0;
+    let sampleOutcome = null;
+    let verifyOutcome = null;
+    let verifyCompletion = null;
+    const runTraced = async () => {
+        if (verifyCompletion === null) {
+            let verifyPromise;
+            try {
+                verifyPromise = Promise.resolve(verify());
+            } catch (error) {
+                verifyPromise = Promise.reject(error);
+            }
+            // Attach handlers now so a verify failure landing after sampling
+            // (while the trace stops and drains) cannot become unhandled.
+            verifyCompletion = verifyPromise.then(
+                (value) => {
+                    verifyOutcome = { ok: true, value, order: ++sequence };
+                    return verifyOutcome;
+                },
+                (error) => {
+                    verifyOutcome = { ok: false, error, order: ++sequence };
+                    return verifyOutcome;
+                },
+            );
+        }
+        try {
+            const sampled = await sampleFrames();
+            sampleOutcome = { ok: true, value: sampled, order: ++sequence };
+            return sampled;
+        } catch (error) {
+            sampleOutcome = { ok: false, error, order: ++sequence };
+            throw error;
+        }
+    };
+    const completeVerify = async () => verifyCompletion ?? { ok: true, value: undefined };
+    const firstError = () => {
+        const failures = [sampleOutcome, verifyOutcome]
+            .filter((outcome) => outcome !== null && !outcome.ok)
+            .sort((left, right) => left.order - right.order);
+        return failures[0]?.error ?? null;
+    };
+    return { runTraced, completeVerify, firstError };
+}
+
+export function diagnosticTraceFile(stem, trace) {
+    if (trace.rawText === null || trace.rawText === undefined) return null;
+    const partial = trace.status !== 'complete' && trace.status !== 'unparseable';
+    return {
+        fileName: stem + (partial ? '-profile-trace-partial.json' : '-profile-trace.json'),
+        partial,
+    };
+}
+
 async function writeDiagnosticProfile({
     profile,
     page,
@@ -28,10 +82,11 @@ async function writeDiagnosticProfile({
 }) {
     const stem = manifest.id + '-' + mode;
     const trace = outcome.trace;
-    const partialTrace = trace.rawText != null && trace.status !== 'complete' && trace.status !== 'unparseable';
+    const traceArtifact = diagnosticTraceFile(stem, trace);
+    const partialTrace = traceArtifact?.partial ?? false;
     let rawTraceFile = null;
-    if (trace.rawText !== null && trace.rawText !== undefined) {
-        rawTraceFile = stem + (partialTrace ? '-profile-trace-partial.json' : '-profile-trace.json');
+    if (traceArtifact !== null) {
+        rawTraceFile = traceArtifact.fileName;
         await writeFile(join(output, rawTraceFile), trace.rawText);
     }
     let chromium = report?.chromium ?? null;
@@ -190,14 +245,27 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     let profileWriteError = null;
     if (profileSlug) {
         visibilityStart = await profile.samplePageVisibility(page);
-        traceOutcome = await profile.runWithBrowserTrace({ page, run: runJourney });
+        // Scope the trace to frame sampling: verify starts inside the traced
+        // run, sampling completion stops the trace, and the full verify
+        // outcome is awaited below before any report or gate check.
+        const tracedJourney = createTracedJourney({
+            sampleFrames: async () => {
+                const sampled = await sampleFrames();
+                const { chronologicalIntervals, ...tracedSample } = sampled;
+                rawIntervals = chronologicalIntervals;
+                return tracedSample;
+            },
+            verify,
+        });
+        traceOutcome = await profile.runWithBrowserTrace({ page, run: tracedJourney.runTraced });
         sample = traceOutcome.result;
-        journeyError = traceOutcome.error;
+        await tracedJourney.completeVerify();
+        journeyError = tracedJourney.firstError() ?? traceOutcome.error;
         visibilityEnd = await profile.samplePageVisibility(page);
     } else {
         sample = await runJourney();
     }
-    if (!sample) {
+    if (!sample || journeyError) {
         if (profileSlug) {
             try {
                 await writeDiagnosticProfile({
@@ -206,7 +274,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                     output,
                     manifest,
                     mode,
-                    report: null,
+                    report: sample ? { id: manifest.id, mode, playableMs, ...sample } : null,
                     rawIntervals,
                     visibilityStart,
                     visibilityEnd,
