@@ -868,6 +868,11 @@ export default async function verify({ page, browser, base, output, errors }) {
         assert.ok((await given.count()) > 0, 'the resumed board appears under the paused clock');
         const board = await boardValues(stable);
         assert.deepEqual(board, resumed, 'reload resumes the checkpoint with the placed digit');
+        assert.equal(
+            await cell(stable, persistedSelection).getAttribute('data-selected'),
+            'true',
+            'reload restores the persisted selection',
+        );
         await stable.evaluate(() => document.fonts.ready);
         const blank = board.indexOf(0);
         assert.ok(blank >= 0 && blank !== persistedSelection, 'a remaining blank differs from the persisted selection');
@@ -916,6 +921,13 @@ export default async function verify({ page, browser, base, output, errors }) {
                         ')',
                 );
             }
+            const savedChip = await chipState();
+            assert.equal(savedChip.visibility, 'visible', 'save slot becomes visible after the first save');
+            assert.equal(savedChip.ariaHidden, null, 'save slot returns to the accessibility tree after the save');
+            assert.ok(
+                (await saveChip.textContent()).includes('Progress saved on this device'),
+                'visible chip shows the saved copy',
+            );
             const savedCheckpoint = await stable.evaluate(() =>
                 JSON.parse(localStorage.getItem('playroom.sudoku.checkpoint')),
             );
