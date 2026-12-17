@@ -29,6 +29,8 @@ export interface CompletedRound {
 }
 
 interface PlaylistSchedule {
+    format: 'series' | 'round-robin';
+    matches: [number, number][] | null;
     current: number;
     completed: number;
     games: string[];

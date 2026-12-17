@@ -143,12 +143,16 @@ enum HostAction {
     Close,
     StartRound(String),
     StartPlaylist(director::PlaylistOptions),
+    StartTournament(String),
     StopPlaylist,
 }
 
 impl HostAction {
     fn starts_session(&self) -> bool {
-        matches!(self, Self::StartRound(_) | Self::StartPlaylist(_))
+        matches!(
+            self,
+            Self::StartRound(_) | Self::StartPlaylist(_) | Self::StartTournament(_)
+        )
     }
 }
 
@@ -230,6 +234,14 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
             HostAction::StartPlaylist(options) => room
                 .start_playlist(
                     options,
+                    str::uuid7().to_string(),
+                    at,
+                    u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
+                )
+                .map_err(|_| laravel::abort(409))?,
+            HostAction::StartTournament(game) => room
+                .start_tournament(
+                    game,
                     str::uuid7().to_string(),
                     at,
                     u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),

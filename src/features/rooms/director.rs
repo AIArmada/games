@@ -10,6 +10,58 @@ pub(super) const MIN_ROUNDS: usize = 2;
 pub(super) const MAX_ROUNDS: usize = 16;
 pub(super) const MAX_SELECTED_GAMES: usize = 8;
 pub(super) const MAX_SELECTION_BYTES: usize = 512;
+pub(super) const TOURNAMENT_PLAYER_COUNT: usize = 4;
+pub(super) const TOURNAMENT_MATCH_COUNT: usize = 6;
+pub(super) const TOURNAMENT_BREAK_MS: i64 = 5_000;
+const TOURNAMENT_MAX_DURATION_MS: i64 = 300_000;
+
+fn tournament_pairs() -> [[usize; 2]; TOURNAMENT_MATCH_COUNT] {
+    [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]]
+}
+
+fn tournament_total_duration(game: &str) -> Option<i64> {
+    if !PartyRound::eligible(2).contains(&game)
+        || PartyRound::relationship(game) != Some(Relationship::Competitive)
+        || crate::features::catalog::find(game)?.party_timing() != Some(crate::features::catalog::Timing::TimedRound)
+    {
+        return None;
+    }
+    let duration = PartyRound::duration(game)?;
+    if duration <= 0 {
+        return None;
+    }
+    let breaks = TOURNAMENT_BREAK_MS.checked_mul((TOURNAMENT_MATCH_COUNT - 1) as i64)?;
+    let total = duration
+        .checked_mul(TOURNAMENT_MATCH_COUNT as i64)?
+        .checked_add(breaks)?;
+    (total <= TOURNAMENT_MAX_DURATION_MS).then_some(total)
+}
+
+pub(super) fn tournament_games() -> Vec<(&'static str, i64)> {
+    PartyRound::eligible(2)
+        .into_iter()
+        .filter_map(|game| tournament_total_duration(game).map(|duration| (game, duration)))
+        .collect()
+}
+
+fn round_robin_match_points(first: u32, second: u32) -> (u32, u32) {
+    if first > second {
+        (3, 0)
+    } else if second > first {
+        (0, 3)
+    } else if first > 0 {
+        (1, 1)
+    } else {
+        (0, 0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlaylistFormat {
+    Series,
+    RoundRobin,
+}
 
 pub struct PlaylistOptions {
     pub minutes: u32,
@@ -45,6 +97,7 @@ pub enum Session {
 
 #[derive(Serialize)]
 pub struct Playlist {
+    format: PlaylistFormat,
     rounds: Vec<ScheduledRound>,
     roster: Vec<(String, u32)>,
     cancelled_at: Option<i64>,
@@ -55,6 +108,7 @@ impl<'de> Deserialize<'de> for Playlist {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Stored {
+            format: PlaylistFormat,
             rounds: Vec<ScheduledRound>,
             roster: Vec<(String, u32)>,
             #[serde(deserialize_with = "Option::deserialize")]
@@ -62,11 +116,13 @@ impl<'de> Deserialize<'de> for Playlist {
         }
 
         let Stored {
+            format,
             rounds,
             roster,
             cancelled_at,
         } = Stored::deserialize(deserializer)?;
         let playlist = Self {
+            format,
             rounds,
             roster,
             cancelled_at,
@@ -88,6 +144,8 @@ struct ScheduledRound {
 
 #[derive(Serialize)]
 pub struct PlaylistView {
+    pub format: PlaylistFormat,
+    pub matches: Option<Vec<[u32; 2]>>,
     pub current: usize,
     pub completed: usize,
     pub games: Vec<&'static str>,
@@ -307,7 +365,66 @@ impl Session {
 }
 
 impl Playlist {
+    fn valid_round_robin(&self) -> bool {
+        if self.rounds.len() != TOURNAMENT_MATCH_COUNT
+            || self.roster.len() != TOURNAMENT_PLAYER_COUNT
+            || !valid_roster(&self.roster)
+            || self.roster.windows(2).any(|pair| pair[0].1 >= pair[1].1)
+        {
+            return false;
+        }
+        let first = &self.rounds[0];
+        let last = &self.rounds[self.rounds.len() - 1];
+        if !last
+            .ends_at
+            .checked_sub(first.starts_at)
+            .is_some_and(|duration| (1..=TOURNAMENT_MAX_DURATION_MS).contains(&duration))
+            || self
+                .cancelled_at
+                .is_some_and(|at| at < first.starts_at || at >= last.ends_at)
+        {
+            return false;
+        }
+        let game = first.round.game();
+        let Some(duration) = PartyRound::duration(game) else {
+            return false;
+        };
+        if tournament_total_duration(game).is_none() {
+            return false;
+        }
+        let mut ids = std::collections::HashSet::new();
+        for (index, scheduled) in self.rounds.iter().enumerate() {
+            if scheduled.round.game() != game
+                || scheduled.ends_at.checked_sub(scheduled.starts_at) != Some(duration)
+                || (index > 0
+                    && scheduled.starts_at.checked_sub(self.rounds[index - 1].ends_at) != Some(TOURNAMENT_BREAK_MS))
+            {
+                return false;
+            }
+            let view = scheduled.round.view(i64::MAX, None);
+            if view.ends_at != scheduled.ends_at
+                || view.starts_at < scheduled.starts_at
+                || view.starts_at >= view.ends_at
+                || view.id.is_empty()
+                || !ids.insert(view.id)
+            {
+                return false;
+            }
+            let pair = tournament_pairs()[index];
+            let expected = vec![self.roster[pair[0]].clone(), self.roster[pair[1]].clone()];
+            let mut participants: Vec<_> = view.scores.into_iter().map(|score| (score.id, score.number)).collect();
+            participants.sort_by_key(|(_, number)| *number);
+            if participants != expected {
+                return false;
+            }
+        }
+        true
+    }
+
     fn valid(&self) -> bool {
+        if self.format == PlaylistFormat::RoundRobin {
+            return self.valid_round_robin();
+        }
         if !(MIN_ROUNDS..=MAX_ROUNDS).contains(&self.rounds.len())
             || self.roster.is_empty()
             || self.roster.len() > 8
@@ -387,6 +504,53 @@ impl Playlist {
         )
     }
 
+    pub fn new_tournament(
+        game: &str,
+        id: String,
+        now: i64,
+        room_expires: i64,
+        roster: Vec<(String, u32)>,
+        seed: u32,
+    ) -> Option<Self> {
+        if roster.len() != TOURNAMENT_PLAYER_COUNT || !valid_roster(&roster) {
+            return None;
+        }
+        let total = tournament_total_duration(game)?;
+        let duration = PartyRound::duration(game)?;
+        let final_end = now.checked_add(total)?;
+        if final_end >= room_expires {
+            return None;
+        }
+        let mut roster = roster;
+        roster.sort_by_key(|(_, number)| *number);
+        let mut cursor = now;
+        let mut rounds = Vec::with_capacity(TOURNAMENT_MATCH_COUNT);
+        for (index, pair) in tournament_pairs().iter().enumerate() {
+            let ends_at = cursor.checked_add(duration)?;
+            let players = vec![roster[pair[0]].clone(), roster[pair[1]].clone()];
+            let round = PartyRound::new(
+                game,
+                format!("{id}-{index}"),
+                cursor,
+                players,
+                seed.wrapping_add(index as u32),
+            )?;
+            rounds.push(ScheduledRound {
+                starts_at: cursor,
+                ends_at,
+                round,
+            });
+            cursor = ends_at.checked_add(TOURNAMENT_BREAK_MS)?;
+        }
+        let playlist = Self {
+            format: PlaylistFormat::RoundRobin,
+            rounds,
+            roster,
+            cancelled_at: None,
+        };
+        playlist.valid().then_some(playlist)
+    }
+
     fn build(
         id: String,
         now: i64,
@@ -429,6 +593,7 @@ impl Playlist {
             return None;
         }
         let playlist = Self {
+            format: PlaylistFormat::Series,
             rounds,
             roster,
             cancelled_at: None,
@@ -533,12 +698,23 @@ impl Playlist {
         for result in self.completed_results(now) {
             match (&mut standings, result.outcome) {
                 (Standings::Competitive { scores }, CompletedOutcome::Competitive { scores: round_scores }) => {
-                    for score in scores {
-                        if let Some(entry) = round_scores.iter().find(|entry| entry.id == score.id)
-                            && entry.score > 0
-                        {
-                            score.points +=
-                                1 + round_scores.iter().filter(|other| other.score < entry.score).count() as u32;
+                    if self.format == PlaylistFormat::RoundRobin {
+                        if let [first, second] = round_scores.as_slice() {
+                            let (first_points, second_points) = round_robin_match_points(first.score, second.score);
+                            for (entry, points) in [(first, first_points), (second, second_points)] {
+                                if let Some(score) = scores.iter_mut().find(|score| score.id == entry.id) {
+                                    score.points += points;
+                                }
+                            }
+                        }
+                    } else {
+                        for score in scores {
+                            if let Some(entry) = round_scores.iter().find(|entry| entry.id == score.id)
+                                && entry.score > 0
+                            {
+                                score.points +=
+                                    1 + round_scores.iter().filter(|other| other.score < entry.score).count() as u32;
+                            }
                         }
                     }
                 }
@@ -566,7 +742,17 @@ impl Playlist {
                 |entry, rank| entry.rank = rank,
             );
         }
+        let matches = (self.format == PlaylistFormat::RoundRobin).then(|| {
+            let mut sorted = self.roster.clone();
+            sorted.sort_by_key(|(_, number)| *number);
+            tournament_pairs()
+                .iter()
+                .map(|pair| [sorted[pair[0]].1, sorted[pair[1]].1])
+                .collect()
+        });
         PlaylistView {
+            format: self.format,
+            matches,
             current: self.index(cutoff) + 1,
             completed: count,
             games: self.rounds.iter().map(|round| round.round.game()).collect(),
@@ -592,6 +778,46 @@ mod tests {
             panic!("expected competitive standings");
         };
         scores
+    }
+
+    fn tournament_roster() -> Vec<(String, u32)> {
+        vec![("d".into(), 8), ("a".into(), 2), ("c".into(), 6), ("b".into(), 3)]
+    }
+
+    fn points_by_number(view: &PlaylistView, number: u32) -> (u32, u32) {
+        let entry = scores(view).iter().find(|entry| entry.number == number).unwrap();
+        (entry.points, entry.rank)
+    }
+
+    fn correct_option(tournament: &Playlist, index: usize, player: &str) -> u32 {
+        let scheduled = &tournament.rounds[index];
+        let round_id = scheduled.round.id().to_owned();
+        let at = scheduled.round.starts_at();
+        let ends_at = scheduled.ends_at;
+        for option in 0..4 {
+            let mut trial: Playlist = serde_json::from_value(serde_json::to_value(tournament).unwrap()).unwrap();
+            assert!(trial.input(&round_id, player, 1, option, at));
+            let score = trial
+                .round_view(ends_at, None)
+                .unwrap()
+                .scores
+                .into_iter()
+                .find(|score| score.id == player)
+                .unwrap()
+                .score;
+            if score > 0 {
+                return option;
+            }
+        }
+        panic!("no accepted correct Brain Battle option");
+    }
+
+    fn answer_correct(tournament: &mut Playlist, index: usize, player: &str) {
+        let scheduled = &tournament.rounds[index];
+        let round_id = scheduled.round.id().to_owned();
+        let at = scheduled.round.starts_at();
+        let option = correct_option(tournament, index, player);
+        assert!(tournament.input(&round_id, player, 1, option, at));
     }
 
     #[test]
@@ -773,6 +999,214 @@ mod tests {
         assert!(session.realtime_schedule(60_000).is_empty());
         assert!(session.allows_round(&first));
         assert!(!session.allows_round(&second));
+    }
+
+    #[test]
+    fn round_robin_points_cover_win_positive_draw_and_zero_draw() {
+        assert_eq!(round_robin_match_points(2, 1), (3, 0));
+        assert_eq!(round_robin_match_points(1, 2), (0, 3));
+        assert_eq!(round_robin_match_points(1, 1), (1, 1));
+        assert_eq!(round_robin_match_points(3, 3), (1, 1));
+        assert_eq!(round_robin_match_points(0, 0), (0, 0));
+        assert_eq!(tournament_total_duration("brain-battle"), Some(187_000));
+        assert!(tournament_games().contains(&("brain-battle", 187_000)));
+        assert!(tournament_games().iter().all(|(game, _)| *game != "fast-tap"));
+    }
+
+    #[test]
+    fn round_robin_tournament_completes_six_deterministic_matches() {
+        assert!(Playlist::new_tournament("brain-battle", "t".into(), 0, 187_000, tournament_roster(), 7).is_none());
+        let mut tournament =
+            Playlist::new_tournament("brain-battle", "t".into(), 0, 187_001, tournament_roster(), 7).unwrap();
+        let initial = tournament.view(0);
+        assert_eq!(initial.format, PlaylistFormat::RoundRobin);
+        assert_eq!(
+            initial.matches,
+            Some(vec![[2, 3], [6, 8], [2, 6], [3, 8], [2, 8], [3, 6]])
+        );
+        assert_eq!(initial.games, vec!["brain-battle"; TOURNAMENT_MATCH_COUNT]);
+        assert_eq!(initial.ends_at, 187_000);
+        for number in [2, 3, 6, 8] {
+            assert_eq!(
+                initial
+                    .matches
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .flatten()
+                    .filter(|value| **value == number)
+                    .count(),
+                3
+            );
+        }
+        assert_eq!(
+            initial
+                .matches
+                .as_ref()
+                .unwrap()
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            TOURNAMENT_MATCH_COUNT
+        );
+
+        answer_correct(&mut tournament, 0, "a");
+        answer_correct(&mut tournament, 1, "c");
+        answer_correct(&mut tournament, 1, "d");
+        answer_correct(&mut tournament, 3, "b");
+        answer_correct(&mut tournament, 4, "d");
+        answer_correct(&mut tournament, 5, "c");
+
+        let before_first_end = tournament.view(26_000);
+        assert_eq!(before_first_end.completed, 0);
+        assert!(scores(&before_first_end).iter().all(|entry| entry.points == 0));
+
+        let before_final_end = tournament.view(186_999);
+        assert_eq!(before_final_end.completed, 5);
+        assert_eq!(points_by_number(&before_final_end, 2), (3, 2));
+        assert_eq!(points_by_number(&before_final_end, 3), (3, 2));
+        assert_eq!(points_by_number(&before_final_end, 6), (1, 4));
+        assert_eq!(points_by_number(&before_final_end, 8), (4, 1));
+
+        let finished = tournament.view(187_000);
+        assert!(finished.finished && !finished.cancelled);
+        assert_eq!(finished.completed, TOURNAMENT_MATCH_COUNT);
+        assert_eq!(
+            scores(&finished)
+                .iter()
+                .map(|entry| (entry.number, entry.points, entry.rank))
+                .collect::<Vec<_>>(),
+            vec![(6, 4, 1), (8, 4, 1), (2, 3, 3), (3, 3, 3)]
+        );
+        assert!(!tournament.input("t-5", "c", 2, 0, 187_000));
+
+        let restored: Playlist = serde_json::from_value(serde_json::to_value(&tournament).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.view(187_000)).unwrap(),
+            serde_json::to_value(finished).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&restored).unwrap(),
+            serde_json::to_value(&tournament).unwrap()
+        );
+    }
+
+    #[test]
+    fn round_robin_cancellation_keeps_only_completed_match_points() {
+        let mut tournament =
+            Playlist::new_tournament("brain-battle", "t".into(), 0, 300_000, tournament_roster(), 11).unwrap();
+        answer_correct(&mut tournament, 0, "a");
+        answer_correct(&mut tournament, 1, "c");
+        let cancel_at = tournament.rounds[1].starts_at + 4_000;
+        assert!(tournament.cancel(cancel_at));
+        let view = tournament.view(187_000);
+        assert_eq!(view.format, PlaylistFormat::RoundRobin);
+        assert!(view.cancelled && view.finished);
+        assert_eq!(view.completed, 1);
+        assert_eq!(view.matches.as_ref().unwrap().len(), TOURNAMENT_MATCH_COUNT);
+        assert_eq!(points_by_number(&view, 2).0, 3);
+        assert_eq!(points_by_number(&view, 3).0, 0);
+        assert_eq!(points_by_number(&view, 6).0, 0);
+        assert_eq!(points_by_number(&view, 8).0, 0);
+        assert!(tournament.round_view(cancel_at, None).is_none());
+        assert!(!tournament.input("t-1", "d", 1, 0, cancel_at));
+        let restored: Playlist = serde_json::from_value(serde_json::to_value(&tournament).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.view(187_000)).unwrap(),
+            serde_json::to_value(&view).unwrap()
+        );
+    }
+
+    #[test]
+    fn round_robin_tournament_rejects_wrong_games_rosters_and_deadlines() {
+        for game in [
+            "fast-tap",
+            "pulse-dash",
+            "circuit-relay",
+            "signal-sprint",
+            "number-trail",
+            "sudoku",
+        ] {
+            assert!(
+                Playlist::new_tournament(game, "t".into(), 0, 300_000, tournament_roster(), 1).is_none(),
+                "{game}"
+            );
+        }
+        for roster in [
+            vec![("a".into(), 1), ("b".into(), 2), ("c".into(), 3)],
+            vec![
+                ("a".into(), 1),
+                ("b".into(), 2),
+                ("c".into(), 3),
+                ("d".into(), 4),
+                ("e".into(), 5),
+            ],
+            vec![("a".into(), 1), ("a".into(), 2), ("c".into(), 3), ("d".into(), 4)],
+            vec![("a".into(), 1), ("b".into(), 1), ("c".into(), 3), ("d".into(), 4)],
+            vec![("".into(), 1), ("b".into(), 2), ("c".into(), 3), ("d".into(), 4)],
+            vec![("a".into(), 0), ("b".into(), 2), ("c".into(), 3), ("d".into(), 4)],
+            vec![("a".into(), 1), ("b".into(), 2), ("c".into(), 3), ("d".into(), 9)],
+        ] {
+            assert!(Playlist::new_tournament("brain-battle", "t".into(), 0, 300_000, roster, 1).is_none());
+        }
+        assert!(
+            Playlist::new_tournament(
+                "brain-battle",
+                "t".into(),
+                i64::MAX - 1_000,
+                i64::MAX,
+                tournament_roster(),
+                1,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn round_robin_stored_state_rejects_missing_format_and_malformed_pairs() {
+        let tournament =
+            Playlist::new_tournament("brain-battle", "t".into(), 0, 300_000, tournament_roster(), 3).unwrap();
+        let canonical = serde_json::to_value(&tournament).unwrap();
+        let restored: Playlist = serde_json::from_value(canonical.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), canonical);
+
+        let mut missing = canonical.clone();
+        missing.as_object_mut().unwrap().remove("format");
+        assert!(serde_json::from_value::<Playlist>(missing).is_err());
+
+        let mut unknown = canonical.clone();
+        unknown["format"] = serde_json::json!("knockout");
+        assert!(serde_json::from_value::<Playlist>(unknown).is_err());
+
+        let mut duplicate_round = canonical.clone();
+        duplicate_round["rounds"][1] = duplicate_round["rounds"][0].clone();
+        assert!(serde_json::from_value::<Playlist>(duplicate_round).is_err());
+
+        let mut swapped = canonical.clone();
+        swapped["rounds"].as_array_mut().unwrap().swap(0, 1);
+        assert!(serde_json::from_value::<Playlist>(swapped).is_err());
+
+        let mut wrong_pair = canonical.clone();
+        wrong_pair["rounds"][0]["round"]["state"]["players"][1]["id"] = serde_json::json!("c");
+        wrong_pair["rounds"][0]["round"]["state"]["players"][1]["number"] = serde_json::json!(6);
+        assert!(serde_json::from_value::<Playlist>(wrong_pair).is_err());
+
+        let mut unsorted = canonical.clone();
+        unsorted["roster"].as_array_mut().unwrap().swap(0, 1);
+        assert!(serde_json::from_value::<Playlist>(unsorted).is_err());
+
+        let mut duplicate_roster = canonical.clone();
+        duplicate_roster["roster"][1] = duplicate_roster["roster"][0].clone();
+        assert!(serde_json::from_value::<Playlist>(duplicate_roster).is_err());
+
+        let mut wrong_break = canonical.clone();
+        let starts_at = wrong_break["rounds"][1]["starts_at"].as_i64().unwrap();
+        wrong_break["rounds"][1]["starts_at"] = serde_json::json!(starts_at + 1);
+        assert!(serde_json::from_value::<Playlist>(wrong_break).is_err());
+
+        let mut late_cancel = canonical.clone();
+        late_cancel["cancelled_at"] = canonical["rounds"][5]["ends_at"].clone();
+        assert!(serde_json::from_value::<Playlist>(late_cancel).is_err());
     }
 
     #[test]
