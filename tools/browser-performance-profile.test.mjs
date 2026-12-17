@@ -45,6 +45,8 @@ function fakeCdp({
     completeStream = 'handle-1',
     hangRead = false,
     dataLossOccurred = false,
+    closeError = null,
+    detachError = null,
 } = {}) {
     const handlers = {};
     const calls = [];
@@ -81,11 +83,15 @@ function fakeCdp({
                 if (readError) throw readError;
                 return remaining.shift() ?? { data: '', eof: true };
             }
-            if (method === 'IO.close') return {};
+            if (method === 'IO.close') {
+                if (closeError) throw closeError;
+                return {};
+            }
             throw new Error(`Unexpected CDP method: ${method}`);
         },
         async detach() {
             calls.push(['detach']);
+            if (detachError) throw detachError;
         },
     };
 }
@@ -557,4 +563,46 @@ await test('run-preserved CLI preserves the original exit across diagnostic outc
     const success = await runFlow(successDir, { FAKE_ORIGINAL_EXIT: '0', FAKE_REPORT: 'floor' });
     assert.equal(success.code, 0);
     assert.equal(await diagnosticRan(successDir), false);
+});
+
+await test('exhausted drain handles rejecting cleanup and never starts expired operations', async () => {
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        const cdp = fakeCdp({
+            hangRead: true,
+            closeError: new Error('close broke'),
+            detachError: new Error('detach broke'),
+        });
+        const outcome = await runWithBrowserTrace({
+            page: {},
+            run: async () => 'journey',
+            createSession: async () => cdp,
+            timeoutMs: 30000,
+            deadlineMs: 20,
+        });
+        assert.equal(outcome.trace.status, 'incomplete');
+        assert.match(outcome.errors.join('\n'), /IO\.read timed out/);
+        assert.match(outcome.errors.join('\n'), /IO\.close failed: close broke/);
+        assert.match(outcome.errors.join('\n'), /CDP detach failed: detach broke/);
+
+        const expiredCdp = fakeCdp({});
+        const expired = await runWithBrowserTrace({
+            page: {},
+            run: async () => 'journey',
+            createSession: async () => expiredCdp,
+            timeoutMs: 1000,
+            deadlineMs: 0,
+        });
+        assert.equal(expired.trace.status, 'incomplete');
+        assert.match(expired.errors.join('\n'), /exceeded the global trace deadline/);
+        assert.ok(!expiredCdp.calls.some((call) => call[1] === 'Tracing.end'));
+        assert.ok(!expiredCdp.calls.some((call) => call[0] === 'detach'));
+
+        for (let attempt = 0; attempt < 5; attempt++) await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.deepEqual(unhandled, []);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
 });

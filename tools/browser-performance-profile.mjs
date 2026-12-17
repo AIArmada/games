@@ -29,6 +29,7 @@ const DOM_MEDIAN_FLOOR_MS = 1000 / 30 + 1;
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 const IO_READ_SIZE = 1024 ** 2;
 const MAX_IO_READS_PER_STREAM = 1024;
+const CLEANUP_RESERVE_MS = 5000;
 
 function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
@@ -305,20 +306,30 @@ export async function runWithBrowserTrace({
     let traceStreamHandle = null;
     let finished = false;
     let finalizeDeadline = null;
+    let drainDeadline = null;
     const closedHandles = new Set();
     let tracingCompletePromise = Promise.resolve(null);
     let onTracingComplete = null;
-    const withinDeadline = (label, promise) => {
-        if (finalizeDeadline === null) return withTimeout(promise, timeoutMs, label);
-        const remainingMs = finalizeDeadline - Date.now();
-        if (remainingMs <= 0) throw new Error(`${label} exceeded the global trace deadline`);
-        return withTimeout(promise, Math.min(timeoutMs, remainingMs), label);
+    const withinDeadline = (label, start, deadline = finalizeDeadline) => {
+        let budgetMs = timeoutMs;
+        if (deadline !== null) {
+            const remainingMs = deadline - Date.now();
+            if (remainingMs <= 0) throw new Error(`${label} exceeded the global trace deadline`);
+            budgetMs = Math.min(timeoutMs, remainingMs);
+        }
+        let promise;
+        try {
+            promise = start();
+        } catch (startError) {
+            promise = Promise.reject(startError);
+        }
+        return withTimeout(promise, budgetMs, label);
     };
     const closeHandle = async (handle) => {
         if (!cdp || closedHandles.has(handle)) return;
         closedHandles.add(handle);
         try {
-            await withinDeadline('IO.close', cdp.send('IO.close', { handle }));
+            await withinDeadline('IO.close', () => cdp.send('IO.close', { handle }));
         } catch (closeError) {
             errors.push(`IO.close failed: ${errorMessage(closeError)}`);
         }
@@ -333,9 +344,11 @@ export async function runWithBrowserTrace({
             sessionPromise.then(
                 (session) => {
                     if (!session) return;
-                    Promise.resolve()
-                        .then(() => session.detach())
-                        .catch(() => {});
+                    withTimeout(
+                        Promise.resolve().then(() => session.detach()),
+                        timeoutMs,
+                        'Abandoned CDP session detach',
+                    ).catch(() => {});
                 },
                 () => {},
             );
@@ -347,9 +360,11 @@ export async function runWithBrowserTrace({
                     if (typeof event?.stream === 'string' || typeof event?.stream === 'number') {
                         traceStreamHandle = event.stream;
                         if (finished) {
-                            Promise.resolve()
-                                .then(() => cdp.send('IO.close', { handle: event.stream }))
-                                .catch(() => {});
+                            withTimeout(
+                                Promise.resolve().then(() => cdp.send('IO.close', { handle: event.stream })),
+                                timeoutMs,
+                                'Late IO.close',
+                            ).catch(() => {});
                         }
                     }
                     resolveComplete(event ?? {});
@@ -382,10 +397,15 @@ export async function runWithBrowserTrace({
     let dataLoss = false;
     let complete = null;
     finalizeDeadline = Date.now() + deadlineMs;
+    drainDeadline = finalizeDeadline - Math.min(CLEANUP_RESERVE_MS, Math.floor(deadlineMs / 2));
     if (started && cdp) {
         try {
-            await withinDeadline('Tracing.end', cdp.send('Tracing.end'));
-            const completeEvent = await withinDeadline('Tracing completion', tracingCompletePromise);
+            await withinDeadline('Tracing.end', () => cdp.send('Tracing.end'), drainDeadline);
+            const completeEvent = await withinDeadline(
+                'Tracing completion',
+                () => tracingCompletePromise,
+                drainDeadline,
+            );
             complete =
                 completeEvent && typeof completeEvent === 'object'
                     ? {
@@ -422,7 +442,11 @@ export async function runWithBrowserTrace({
                         errors.push(`IO stream exceeded the bounded read count: ${String(handle)}`);
                         break;
                     }
-                    const chunk = await withinDeadline('IO.read', cdp.send('IO.read', { handle, size: IO_READ_SIZE }));
+                    const chunk = await withinDeadline(
+                        'IO.read',
+                        () => cdp.send('IO.read', { handle, size: IO_READ_SIZE }),
+                        drainDeadline,
+                    );
                     const data = chunk?.data ?? '';
                     const bytes = chunk?.base64Encoded
                         ? Buffer.from(String(data), 'base64')
@@ -473,7 +497,7 @@ export async function runWithBrowserTrace({
     if (traceStreamHandle !== null) await closeHandle(traceStreamHandle);
     if (cdp) {
         try {
-            await withinDeadline('CDP detach', Promise.resolve().then(() => cdp.detach()));
+            await withinDeadline('CDP detach', () => cdp.detach());
         } catch (detachError) {
             errors.push(`CDP detach failed: ${errorMessage(detachError)}`);
         }
