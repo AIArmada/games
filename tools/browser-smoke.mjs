@@ -482,8 +482,20 @@ try {
         await verifyDeviceCapabilities(chromium, browser, base);
     }
     if ((browserModes && !process.argv[2]) || suite === 'application') {
+        async function assertLocaleOptions(select) {
+            assert.deepEqual(
+                await select
+                    .locator('option')
+                    .evaluateAll((options) => options.map((option) => [option.value, option.textContent, option.lang])),
+                [
+                    ['en', 'English', 'en'],
+                    ['ms', 'Bahasa Melayu', 'ms'],
+                ],
+            );
+        }
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
+            ['en-GB', 'Good times. For everyone.', 'en'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
         ]) {
             const localizedContext = await browser.newContext({ locale });
@@ -495,15 +507,111 @@ try {
                 assert.equal(await localized.locator('html').getAttribute('lang'), expected);
                 if (expected === 'ms') {
                     await verifySkipToContent(localized, 'Langkau ke kandungan');
-                    await localized.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+                    const language = localized.getByRole('combobox', { name: 'Bahasa' });
+                    await assertLocaleOptions(language);
+                    await language.selectOption('en');
                     await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+                    assert.equal(await localized.locator('html').getAttribute('lang'), 'en');
                     await localized.reload();
                     await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
                     assert.equal(await localized.locator('html').getAttribute('lang'), 'en');
+                    assert.equal(await localized.getByRole('combobox', { name: 'Language' }).inputValue(), 'en');
                 }
             } finally {
                 await localizedContext.close();
             }
+        }
+        const orderedContext = await browser.newContext({ locale: 'en-US' });
+        try {
+            await orderedContext.addInitScript(() => {
+                Object.defineProperty(navigator, 'languages', {
+                    configurable: true,
+                    get: () => ['fr-FR', 'en--US', 'ms-MY'],
+                });
+            });
+            const ordered = await orderedContext.newPage();
+            ordered.on('pageerror', (error) => errors.push(error.message));
+            await ordered.goto(base);
+            await ordered.getByRole('heading', { name: 'Keceriaan untuk semua.' }).waitFor();
+            assert.equal(await ordered.locator('html').getAttribute('lang'), 'ms');
+            const language = ordered.getByRole('combobox', { name: 'Bahasa' });
+            await assertLocaleOptions(language);
+            assert.equal(await language.inputValue(), 'ms');
+        } finally {
+            await orderedContext.close();
+        }
+        const invalidContext = await browser.newContext({ locale: 'ms-MY' });
+        try {
+            await invalidContext.addInitScript(() => {
+                try {
+                    window.localStorage.setItem('portal.locale', 'zh-Hans');
+                } catch {
+                    return;
+                }
+            });
+            const invalid = await invalidContext.newPage();
+            invalid.on('pageerror', (error) => errors.push(error.message));
+            await invalid.goto(base);
+            await invalid.getByRole('heading', { name: 'Keceriaan untuk semua.' }).waitFor();
+            assert.equal(await invalid.locator('html').getAttribute('lang'), 'ms');
+            await invalid.waitForFunction(() => window.localStorage.getItem('portal.locale') === 'ms');
+        } finally {
+            await invalidContext.close();
+        }
+        const hostedGame = selected.find(({ manifest }) =>
+            Object.keys(manifest.modes).some((mode) => mode !== 'party'),
+        );
+        assert.ok(hostedGame, 'A browser cartridge is required for the hosted locale selectors');
+        const desktopContext = await browser.newContext({
+            viewport: { width: 1280, height: 900 },
+            locale: 'en-US',
+        });
+        try {
+            const desktop = await desktopContext.newPage();
+            desktop.on('pageerror', (error) => errors.push(error.message));
+            await desktop.goto(base + '/play/' + hostedGame.manifest.id);
+            await desktop.getByTestId('appbar-account').waitFor();
+            const desktopLanguage = desktop.getByRole('combobox', { name: 'Language' });
+            await assertLocaleOptions(desktopLanguage);
+            await desktopLanguage.selectOption('ms');
+            await desktop.getByRole('combobox', { name: 'Bahasa' }).waitFor();
+            assert.equal(await desktop.locator('html').getAttribute('lang'), 'ms');
+            await desktop.waitForFunction(() => window.localStorage.getItem('portal.locale') === 'ms');
+            await desktop.reload();
+            await desktop.getByTestId('appbar-account').waitFor();
+            assert.equal(await desktop.getByRole('combobox', { name: 'Bahasa' }).inputValue(), 'ms');
+            assert.equal(await desktop.locator('html').getAttribute('lang'), 'ms');
+            await desktop.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+            await desktop.getByRole('combobox', { name: 'Language' }).waitFor();
+            assert.equal(await desktop.locator('html').getAttribute('lang'), 'en');
+        } finally {
+            await desktopContext.close();
+        }
+        const mobileContext = await browser.newContext({
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+            locale: 'en-US',
+        });
+        try {
+            const mobile = await mobileContext.newPage();
+            mobile.on('pageerror', (error) => errors.push(error.message));
+            await mobile.goto(base + '/play/' + hostedGame.manifest.id);
+            await mobile.getByTestId('appbar-account').click();
+            const mobileLanguage = mobile.getByRole('combobox', { name: 'Language' });
+            await assertLocaleOptions(mobileLanguage);
+            await mobileLanguage.selectOption('ms');
+            await mobile.getByRole('combobox', { name: 'Bahasa' }).waitFor();
+            assert.equal(await mobile.locator('html').getAttribute('lang'), 'ms');
+            await mobile.reload();
+            await mobile.getByTestId('appbar-account').click();
+            const persisted = mobile.getByRole('combobox', { name: 'Bahasa' });
+            assert.equal(await persisted.inputValue(), 'ms');
+            await persisted.selectOption('en');
+            await mobile.getByRole('combobox', { name: 'Language' }).waitFor();
+            assert.equal(await mobile.locator('html').getAttribute('lang'), 'en');
+        } finally {
+            await mobileContext.close();
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
     }

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import BrowserGame from '../../resources/js/features/games/BrowserGame';
 import { supportsGameMode, unsupportedRequirement } from '../../resources/js/features/games/DeviceCapabilityGate';
 import GameMenuButton from '../../resources/js/features/games/GameMenuButton';
+import LocaleSelect from '../../resources/js/features/games/LocaleSelect';
 import { GameMenuProvider } from '../../resources/js/features/games/gameMenu';
 import type { GameManifest } from '../../resources/js/features/games/contracts';
 import { browserModes } from '../../resources/js/features/games/contracts';
@@ -154,14 +155,11 @@ function App() {
                 <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20" />
                 <label className="flex items-center gap-2 font-semibold">
                     {copy.language}
-                    <select
-                        value={locale}
+                    <LocaleSelect
+                        locale={locale}
+                        onLocaleChange={setLocale}
                         className="rounded-xl border border-[#d9d4c9] bg-white p-2"
-                        onChange={(event) => setLocale(event.target.value === 'ms' ? 'ms' : 'en')}
-                    >
-                        <option value="en">English</option>
-                        <option value="ms">Bahasa Melayu</option>
-                    </select>
+                    />
                 </label>
             </header>
             <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-5 pb-12">

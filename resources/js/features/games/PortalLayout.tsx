@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { Locale } from './contracts';
 import AppSheet from './AppSheet';
 import GameMenuButton from './GameMenuButton';
+import LocaleSelect from './LocaleSelect';
 import { messages } from './localization';
 import SkipToContent from './SkipToContent';
 
@@ -51,18 +52,11 @@ export default function PortalLayout({
                     {!hideAccount && <AccountControls locale={locale} />}
                     <label className="flex items-center gap-2 text-sm font-semibold">
                         {copy.language}
-                        <select
+                        <LocaleSelect
+                            locale={locale}
+                            onLocaleChange={onLocaleChange}
                             className="rounded-xl border border-[#d9d4c9] bg-white px-3 py-2"
-                            value={locale}
-                            onChange={(event) => onLocaleChange(event.target.value === 'ms' ? 'ms' : 'en')}
-                        >
-                            <option value="en" lang="en">
-                                English
-                            </option>
-                            <option value="ms" lang="ms">
-                                Bahasa Melayu
-                            </option>
-                        </select>
+                        />
                     </label>
                 </header>
             )}
@@ -145,34 +139,20 @@ export default function PortalLayout({
                             <AccountControls locale={locale} expanded />
                             <label className="mt-5 flex items-center gap-2 text-sm font-semibold">
                                 {copy.language}
-                                <select
+                                <LocaleSelect
+                                    locale={locale}
+                                    onLocaleChange={onLocaleChange}
                                     className="rounded-xl border border-[#d9d4c9] bg-white px-3 py-2"
-                                    value={locale}
-                                    onChange={(event) => onLocaleChange(event.target.value === 'ms' ? 'ms' : 'en')}
-                                >
-                                    <option value="en" lang="en">
-                                        English
-                                    </option>
-                                    <option value="ms" lang="ms">
-                                        Bahasa Melayu
-                                    </option>
-                                </select>
+                                />
                             </label>
                         </AppSheet>
                         <label className="hidden items-center gap-2 text-sm font-semibold md:flex">
                             {copy.language}
-                            <select
+                            <LocaleSelect
+                                locale={locale}
+                                onLocaleChange={onLocaleChange}
                                 className="hidden h-9 w-24 rounded-full border border-white/25 bg-white px-2 text-sm font-semibold text-[#182b29] md:block"
-                                value={locale}
-                                onChange={(event) => onLocaleChange(event.target.value === 'ms' ? 'ms' : 'en')}
-                            >
-                                <option value="en" lang="en">
-                                    English
-                                </option>
-                                <option value="ms" lang="ms">
-                                    Bahasa Melayu
-                                </option>
-                            </select>
+                            />
                         </label>
                         <Link
                             href="/party"
