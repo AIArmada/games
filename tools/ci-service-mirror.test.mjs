@@ -56,6 +56,14 @@ function missing() {
     return fail('manifest unknown: 404 Not Found');
 }
 
+function hasTagAndDigest(ref) {
+    const bare = ref.replace(/^docker:\/\//, '');
+    const at = bare.indexOf('@');
+    if (at < 0) return false;
+    const beforeDigest = bare.slice(0, at);
+    return beforeDigest.slice(beforeDigest.lastIndexOf('/') + 1).includes(':');
+}
+
 function createHarness(options = {}) {
     const runnerTemp = mkdtempSync(join(tmpdir(), 'games-ci-service-mirror-test-'));
     const indexes = {
@@ -69,6 +77,9 @@ function createHarness(options = {}) {
 
     async function runCommand(command, args, runOptions = {}) {
         calls.push({ command, args: [...args], input: runOptions.input, env: runOptions.env, timeoutMs: runOptions.timeoutMs });
+        if (args.some((arg) => typeof arg === 'string' && arg.startsWith('docker://') && hasTagAndDigest(arg))) {
+            return fail('parsing image name: Docker references with both a tag and digest are currently not supported');
+        }
         if (args[0] === '--version') return ok('skopeo version 1.0.0');
         if (args[0] === 'login') return ok('Login Succeeded!');
         if (args[0] === 'inspect') {
@@ -91,7 +102,7 @@ function createHarness(options = {}) {
                 if (options.destination === 'genericNotFound') return fail('image not found');
                 return missing();
             }
-            const repository = ref.match(/^([^:]+):/)[1];
+            const repository = ref.includes('@') ? ref.slice(0, ref.indexOf('@')) : ref.slice(0, ref.lastIndexOf(':'));
             const name = repository.endsWith('/postgres') ? 'postgres' : 'redis';
             if (repository.startsWith('public.ecr.aws') && options.primarySourceUnavailable) {
                 return fail('toomanyrequests: Data limit exceeded');
@@ -299,6 +310,28 @@ test('seed guard accepts only workflow_dispatch on main for this repository', ()
 test('missing classifications distinguish manifest absence from auth and quota failures', () => {
     assert.equal(isExplicitManifestMissing(fail('manifest unknown')), true);
     assert.equal(isExplicitManifestMissing(fail('NAME_UNKNOWN')), true);
+    assert.equal(
+        isExplicitManifestMissing(
+            fail('retrieving manifest for image: reading manifest sha256:abc in ghcr.io/aiarmada/games-ci-postgres: manifest unknown'),
+        ),
+        true,
+    );
+    assert.equal(
+        isExplicitManifestMissing(
+            fail(
+                'retrieving manifest for image: reading manifest sha256:abc in ghcr.io/aiarmada/games-ci-postgres: repository name not known to registry',
+            ),
+        ),
+        true,
+    );
+    assert.equal(
+        isExplicitManifestMissing(
+            fail(
+                'retrieving manifest for image: reading manifest 19.0-bookworm in ghcr.io/aiarmada/games-ci-postgres: StatusCode: 404, "not json"',
+            ),
+        ),
+        true,
+    );
     assert.equal(isExplicitManifestMissing(fail('Error fetching manifest: 404 Not Found')), true);
     assert.equal(isExplicitManifestMissing(fail('401 Unauthorized')), false);
     assert.equal(isExplicitManifestMissing(fail('401 manifest unknown')), false);
@@ -498,7 +531,7 @@ test('primary source quota failure falls back to Docker Hub at the same digest',
         assert.equal(results[0].digest, harness.lock.images.postgres.digest);
         assert.ok(
             harness.calls.some(
-                (call) => call.args[0] === 'copy' && call.args.at(-2).includes('docker.io/library/postgres:19.0-bookworm@sha256:'),
+                (call) => call.args[0] === 'copy' && call.args.at(-2).includes('docker.io/library/postgres@sha256:'),
             ),
         );
     } finally {
@@ -568,7 +601,7 @@ test('copy preserves digests, authenticates only the destination and never recei
         assert.ok(copy.args.includes('--dest-authfile'));
         assert.equal(
             copy.args.at(-2),
-            'docker://public.ecr.aws/docker/library/postgres:19.0-bookworm@' + harness.lock.images.postgres.digest,
+            'docker://public.ecr.aws/docker/library/postgres@' + harness.lock.images.postgres.digest,
         );
         assert.equal(copy.args.at(-1), 'docker://ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm');
 
@@ -578,6 +611,23 @@ test('copy preserves digests, authenticates only the destination and never recei
         assert.equal(harness.logs.join('\n').includes(TOKEN), false);
         assert.equal(JSON.stringify(results).includes(TOKEN), false);
         assert.deepEqual(harness.remainingTempEntries(), []);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('no emitted docker reference combines a tag and a digest', async () => {
+    const harness = createHarness();
+    try {
+        await seed(harness);
+        const refs = harness.calls.flatMap((call) =>
+            call.args.filter((arg) => typeof arg === 'string' && arg.startsWith('docker://')),
+        );
+        assert.ok(refs.length > 0);
+        assert.equal(refs.some(hasTagAndDigest), false);
+        assert.ok(refs.some((ref) => ref.includes('@sha256:')));
+        assert.ok(refs.includes('docker://ghcr.io/aiarmada/games-ci-postgres:19.0-bookworm'));
+        assert.ok(refs.includes('docker://ghcr.io/aiarmada/games-ci-redis:8-alpine'));
     } finally {
         harness.cleanup();
     }

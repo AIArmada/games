@@ -77,20 +77,24 @@ export function validateLock(lock) {
     });
 }
 
-export function imageRef(repository, tag, digest) {
-    return digest ? repository + ':' + tag + '@' + digest : repository + ':' + tag;
+export function digestRef(repository, digest) {
+    return repository + '@' + digest;
+}
+
+export function tagRef(repository, tag) {
+    return repository + ':' + tag;
 }
 
 export function sourceDigestRef(entry, repository) {
-    return imageRef(repository, entry.tag, entry.digest);
+    return digestRef(repository, entry.digest);
 }
 
 export function destinationDigestRef(entry) {
-    return imageRef(entry.destination, entry.tag, entry.digest);
+    return digestRef(entry.destination, entry.digest);
 }
 
 export function destinationTagRef(entry) {
-    return imageRef(entry.destination, entry.tag);
+    return tagRef(entry.destination, entry.tag);
 }
 
 export function sha256Digest(bytes) {
@@ -181,7 +185,7 @@ export function isExplicitManifestMissing(result) {
     if (result.timedOut || result.overflow || result.error) return false;
     const text = commandText(result);
     if (AUTH_FAILURE.test(text)) return false;
-    if (/manifest unknown|manifest_unknown|name unknown|name_unknown/i.test(text)) return true;
+    if (/manifest unknown|manifest_unknown|name unknown|name_unknown|repository name not known|name not known to registry/i.test(text)) return true;
     return /\b404\b/i.test(text) && /manifest|repository|registry|name unknown|docker|fetch|inspect|pull/i.test(text);
 }
 
