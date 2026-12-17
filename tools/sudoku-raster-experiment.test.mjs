@@ -405,6 +405,7 @@ function classifyRun({ plan, exitCode = 0, timedOut = false, profile, metadata, 
         checkPerformance: fakeCheckPerformance,
         traceFileBytes: 1024,
         traceFileValid: true,
+        traceMeasuredWindowEvents: true,
         ...rest,
     });
 }
@@ -500,6 +501,15 @@ await test('classification only compares complete proven runs', () => {
     });
     assert.equal(unmarked.comparable, true);
     assert.equal(unmarked.measuredWindowAttribution, 'whole-trace-only');
+
+    const noMarkEvents = classifyRun({
+        plan: baseline,
+        profile: completeProfile('baseline'),
+        metadata: completeMetadata('baseline'),
+        traceMeasuredWindowEvents: false,
+    });
+    assert.equal(noMarkEvents.comparable, true);
+    assert.equal(noMarkEvents.measuredWindowAttribution, 'whole-trace-only');
 
     const angleMismatch = classifyRun({
         plan: baseline,
@@ -738,6 +748,16 @@ await test('contrasts require both baselines comparable and proven-equal backend
     ]);
     assert.equal(baselinesDiffer.baselinesSameBackend, false);
     assert.deepEqual(baselinesDiffer.validContrasts, []);
+
+    const partialBaseline = summarizeSudokuRasterExperimentRuns([
+        run('baseline-before', true, baselineSignature),
+        run('webgl-only', true, webglSignature),
+        run('flat-paint', true, baselineSignature),
+        run('baseline-after', true, { ...baselineSignature, rasterization: null }),
+    ]);
+    assert.equal(partialBaseline.baselinesSameBackend, false);
+    assert.equal(partialBaseline.flatContrastValid, false);
+    assert.deepEqual(partialBaseline.validContrasts, []);
 });
 
 await test('init script sets a document token and installs scoped CSS once', () => {

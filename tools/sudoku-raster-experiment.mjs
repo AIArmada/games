@@ -418,16 +418,18 @@ export function sudokuRasterBackendSignature({ backendEvidence, traceCommandLine
 // contrast (the angle is validated against the variant as configuration).
 export function sudokuRasterBackendRelation(left, right) {
     let different = false;
-    let same = false;
+    let equalFields = 0;
     for (const field of ['gpu_compositing', 'rasterization']) {
         const leftValue = left?.[field];
         const rightValue = right?.[field];
         if (typeof leftValue === 'string' && leftValue !== '' && typeof rightValue === 'string' && rightValue !== '') {
             if (leftValue !== rightValue) different = true;
-            else same = true;
+            else equalFields++;
         }
     }
-    return { different, same };
+    // Equality is claimed only from complete signatures: both primary fields
+    // known and equal. Difference requires an actual known primary mismatch.
+    return { different, same: equalFields === 2 && !different };
 }
 
 export function buildSudokuRasterExperimentPlans({ env = process.env, revision, baseUrl } = {}) {
@@ -466,6 +468,7 @@ export function classifySudokuRasterExperimentRun({
     checkPerformance,
     traceFileBytes,
     traceFileValid,
+    traceMeasuredWindowEvents,
     traceCommandLineAngle,
 }) {
     const reasons = [];
@@ -591,7 +594,9 @@ export function classifySudokuRasterExperimentRun({
         backendEvidence: metadata?.backendEvidence ?? null,
         backendSignature: sudokuRasterBackendSignature({ backendEvidence, traceCommandLineAngle }),
         measuredWindowAttribution:
-            marksApplied && tracePresentForAttribution ? 'measured-window' : 'whole-trace-only',
+            marksApplied && tracePresentForAttribution && traceMeasuredWindowEvents === true
+                ? 'measured-window'
+                : 'whole-trace-only',
         metrics: sample
             ? {
                   playableMs: sample.playableMs ?? null,
@@ -636,7 +641,7 @@ export function summarizeSudokuRasterExperimentRuns(runs) {
         differentBackend(baselineBefore, byLabel.get('webgl-only')) &&
         differentBackend(baselineAfter, byLabel.get('webgl-only'));
     const flatContrastValid =
-        baselinesComparable &&
+        baselinesSameBackend &&
         byLabel.get('flat-paint')?.comparable === true &&
         sameBackend(baselineBefore, byLabel.get('flat-paint')) &&
         sameBackend(baselineAfter, byLabel.get('flat-paint'));
@@ -761,12 +766,14 @@ if (isMain) {
             const metadata = await readJsonOrNull(join(plan.outputDir, RASTER_EXPERIMENT_METADATA_FILE));
             let traceFileBytes = null;
             let traceFileValid = false;
+            let traceMeasuredWindowEvents = false;
             let traceCommandLineAngle = null;
             const rawTraceFile = profile?.trace?.rawTraceFile;
-            if (typeof rawTraceFile === 'string' && rawTraceFile !== '') {
+            if (rawTraceFile === 'sudoku-solo-profile-trace.json') {
                 try {
                     const tracePath = join(plan.outputDir, rawTraceFile);
                     const traceStat = await stat(tracePath);
+                    if (!traceStat.isFile()) throw new Error('Trace artifact is not a regular file');
                     traceFileBytes = traceStat.size;
                     if (traceStat.size > 0 && traceStat.size <= RASTER_EXPERIMENT_MAX_TRACE_BYTES) {
                         const rawTrace = await readFile(tracePath);
@@ -782,11 +789,34 @@ if (isMain) {
                                     break;
                                 }
                             }
+                            const startName = profile?.rasterExperiment?.measuredStartMark?.name;
+                            const endName = profile?.rasterExperiment?.measuredEndMark?.name;
+                            const finiteTimestamp = (event) =>
+                                Number.isFinite(event?.ts) ? event.ts : Number.isFinite(event?.tts) ? event.tts : null;
+                            if (typeof startName === 'string' && typeof endName === 'string') {
+                                let startTimestamp = null;
+                                for (const event of traceEvents) {
+                                    if (event?.name !== startName) continue;
+                                    startTimestamp = finiteTimestamp(event);
+                                    if (startTimestamp !== null) break;
+                                }
+                                if (startTimestamp !== null) {
+                                    for (const event of traceEvents) {
+                                        if (event?.name !== endName) continue;
+                                        const endTimestamp = finiteTimestamp(event);
+                                        if (endTimestamp !== null && endTimestamp >= startTimestamp) {
+                                            traceMeasuredWindowEvents = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 } catch {
                     traceFileBytes = null;
                     traceFileValid = false;
+                    traceMeasuredWindowEvents = false;
                     traceCommandLineAngle = null;
                 }
             }
@@ -800,6 +830,7 @@ if (isMain) {
                 checkPerformance,
                 traceFileBytes,
                 traceFileValid,
+                traceMeasuredWindowEvents,
                 traceCommandLineAngle,
             });
             runs.push({ ...result, durationMs: outcome.durationMs });
