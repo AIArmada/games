@@ -13,16 +13,104 @@ export function checkPerformance({ playableMs, frames, medianFrameMs, p95FrameMs
     assert.ok(peakHeapBytes <= 512 * 1024 ** 2, 'JavaScript heap exceeded 512 MiB');
 }
 
+async function writeDiagnosticProfile({
+    profile,
+    page,
+    output,
+    manifest,
+    mode,
+    report,
+    rawIntervals,
+    visibilityStart,
+    visibilityEnd,
+    outcome,
+    journeyError,
+}) {
+    const stem = manifest.id + '-' + mode;
+    const trace = outcome.trace;
+    const partialTrace = trace.rawText != null && trace.status !== 'complete' && trace.status !== 'unparseable';
+    let rawTraceFile = null;
+    if (trace.rawText !== null && trace.rawText !== undefined) {
+        rawTraceFile = stem + (partialTrace ? '-profile-trace-partial.json' : '-profile-trace.json');
+        await writeFile(join(output, rawTraceFile), trace.rawText);
+    }
+    let chromium = report?.chromium ?? null;
+    if (chromium === null) {
+        try {
+            chromium = page.context().browser().version();
+        } catch {
+            chromium = null;
+        }
+    }
+    const profileDocument = {
+        diagnosticOnly: true,
+        qualifying: false,
+        id: manifest.id,
+        mode,
+        profileGame: process.env.BROWSER_PROFILE_GAME,
+        testRevision: await profile.collectTestRevision(),
+        chromium,
+        host: await profile.collectHostProfile(),
+        viewport: {
+            width: report?.width ?? visibilityEnd?.innerWidth ?? null,
+            height: report?.height ?? visibilityEnd?.innerHeight ?? null,
+        },
+        visibility: { start: visibilityStart, end: visibilityEnd },
+        frameIntervalsMs: rawIntervals,
+        sample: report
+            ? {
+                  playableMs: report.playableMs,
+                  frames: report.frames,
+                  medianFrameMs: report.medianFrameMs,
+                  p95FrameMs: report.p95FrameMs,
+                  peakHeapBytes: report.peakHeapBytes,
+                  width: report.width,
+                  height: report.height,
+              }
+            : null,
+        trace: {
+            categories: trace.categories,
+            transferMode: trace.transferMode,
+            started: trace.started,
+            status: trace.status,
+            partial: partialTrace,
+            streamCount: trace.streamCount,
+            retainedBytes: trace.retainedBytes,
+            streamedBytes: trace.streamedBytes,
+            maxBytes: trace.maxBytes,
+            truncated: trace.truncated,
+            complete: trace.complete,
+            summary: trace.summary,
+            parseError: trace.parseError,
+            stopError: trace.stopError,
+            rawTraceFile,
+        },
+        errors: [
+            ...outcome.errors,
+            ...(journeyError
+                ? [`Journey failed: ${journeyError instanceof Error ? journeyError.message : String(journeyError)}`]
+                : []),
+        ],
+    };
+    await writeFile(join(output, stem + '-profile.json'), JSON.stringify(profileDocument, null, 2) + '\n');
+}
+
 export async function verifyPerformance({ page, output, manifest, mode, started, playable, verify }) {
     const capability = manifest.modes[mode];
     await playable(page, mode).click({ trial: true, timeout: 30000 });
     const playableMs = performance.now() - started;
     const duration = capability.timing === 'realtime' ? 3000 : 400;
+    const profileEnv = process.env.BROWSER_PROFILE_GAME;
+    const profile = profileEnv ? await import('./browser-performance-profile.mjs') : null;
+    const profileSlug = profile
+        ? profile.resolveProfileSlug(profileEnv, manifest.id, typeof page.url === 'function' ? page.url() : undefined)
+        : null;
+    let rawIntervals = null;
     // Sample in short chunks accumulated here: some journeys reload the page
     // mid-verify, which destroys a single long-lived evaluate context. The
     // first warmup intervals are discarded so one-time JIT and raster/shader
     // priming do not masquerade as the sustained frame rate during play.
-    const sampleFrames = (async () => {
+    const sampleFrames = async () => {
         const intervals = [];
         let peakHeapBytes = 0;
         let width = 0;
@@ -76,6 +164,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         }
         if (measuredStart === undefined || intervals.length < MIN_FRAME_INTERVALS)
             throw new Error('Browser frame sampling stalled');
+        const chronologicalIntervals = intervals.slice();
         intervals.sort((a, b) => a - b);
         return {
             frames: intervals.length,
@@ -84,14 +173,84 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
             peakHeapBytes,
             width,
             height,
+            chronologicalIntervals,
         };
-    })();
-    const [sample] = await Promise.all([sampleFrames, verify()]);
+    };
+    const runJourney = async () => {
+        const [sampled] = await Promise.all([sampleFrames(), verify()]);
+        const { chronologicalIntervals, ...sample } = sampled;
+        rawIntervals = chronologicalIntervals;
+        return sample;
+    };
+    let sample = null;
+    let journeyError = null;
+    let traceOutcome = null;
+    let visibilityStart = null;
+    let visibilityEnd = null;
+    let profileWriteError = null;
+    if (profileSlug) {
+        visibilityStart = await profile.samplePageVisibility(page);
+        traceOutcome = await profile.runWithBrowserTrace({ page, run: runJourney });
+        sample = traceOutcome.result;
+        journeyError = traceOutcome.error;
+        visibilityEnd = await profile.samplePageVisibility(page);
+    } else {
+        sample = await runJourney();
+    }
+    if (!sample) {
+        if (profileSlug) {
+            try {
+                await writeDiagnosticProfile({
+                    profile,
+                    page,
+                    output,
+                    manifest,
+                    mode,
+                    report: null,
+                    rawIntervals,
+                    visibilityStart,
+                    visibilityEnd,
+                    outcome: traceOutcome,
+                    journeyError,
+                });
+            } catch (error) {
+                console.error('Browser profile diagnostics failed', error);
+            }
+        }
+        throw journeyError;
+    }
     const report = { id: manifest.id, mode, playableMs, ...sample, chromium: page.context().browser().version() };
+    if (profileSlug) {
+        report.diagnosticOnly = true;
+        report.qualifying = false;
+        report.frameIntervalsMs = rawIntervals;
+        report.visibility = { start: visibilityStart, end: visibilityEnd };
+    }
     await writeFile(
         join(output, manifest.id + '-' + mode + '-performance.json'),
         JSON.stringify(report, null, 2) + '\n',
     );
+    if (profileSlug) {
+        try {
+            await writeDiagnosticProfile({
+                profile,
+                page,
+                output,
+                manifest,
+                mode,
+                report,
+                rawIntervals,
+                visibilityStart,
+                visibilityEnd,
+                outcome: traceOutcome,
+                journeyError,
+            });
+        } catch (error) {
+            profileWriteError = error;
+            console.error('Browser profile diagnostics failed', error);
+        }
+    }
     console.log('Browser performance', report);
     checkPerformance(report, capability.renderer);
+    if (profileWriteError) throw profileWriteError;
 }
