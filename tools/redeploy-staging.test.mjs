@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,6 +14,7 @@ const stubs = {
     git: [
         'echo "git $*" >> "$STUB_LOG"',
         'if [[ "$*" == "status --porcelain" ]]; then',
+        '    if [[ "${GIT_STATUS_FAIL:-0}" == "1" ]]; then exit 128; fi',
         '    if [[ "${GIT_DIRTY:-0}" == "1" ]]; then printf " M fixture.txt\\n"; fi',
         'elif [[ "$*" == "status --short" ]]; then',
         '    printf " M fixture.txt\\n"',
@@ -86,6 +87,11 @@ function runRedeploy({ env = {}, envFile = 'SERVER_PORT=8123\n' } = {}) {
         }
         if (envFile === 'directory') {
             mkdirSync(join(repo, '.env'));
+        } else if (envFile === 'dangling-symlink') {
+            symlinkSync('missing-target', join(repo, '.env'));
+        } else if (envFile === 'symlink') {
+            writeFileSync(join(repo, 'staging.env'), 'SERVER_PORT=8124\n');
+            symlinkSync('staging.env', join(repo, '.env'));
         } else if (envFile !== null) {
             writeFileSync(join(repo, '.env'), envFile);
         }
@@ -192,6 +198,19 @@ await test('invalid or unreadable SERVER_PORT fails before any stubbed action', 
     }
 });
 
+await test('dangling .env symlink fails closed and symlink to a regular file resolves its port', () => {
+    const dangling = runRedeploy({ envFile: 'dangling-symlink' });
+    assert.equal(dangling.status, 2, dangling.stderr);
+    assert.ok(dangling.stderr.includes('SERVER_PORT'));
+    assert.equal(dangling.stderr.includes('missing-target'), false);
+    assert.deepEqual(dangling.log, []);
+
+    const linked = runRedeploy({ envFile: 'symlink' });
+    assert.equal(linked.status, 0, linked.stderr);
+    assert.equal(linked.stderr, '');
+    assert.ok(linked.log.includes('curl --fail --silent http://127.0.0.1:8124/up'));
+});
+
 await test('dirty tree refuses before actions unless the explicit override is set', () => {
     const refused = runRedeploy({ env: { GIT_DIRTY: '1' } });
     assert.equal(refused.status, 2);
@@ -202,6 +221,17 @@ await test('dirty tree refuses before actions unless the explicit override is se
     assert.equal(allowed.status, 0, allowed.stderr);
     assert.ok(allowed.stderr.includes('warning: redeploying with uncommitted changes'));
     assert.ok(allowed.log.includes('npm run build'));
+});
+
+await test('unreadable working tree fails closed even with the dirty override', () => {
+    for (const env of [{ GIT_STATUS_FAIL: '1' }, { GIT_STATUS_FAIL: '1', ALLOW_DIRTY_REDEPLOY: '1' }]) {
+        const result = runRedeploy({ env });
+        assert.equal(result.status, 2, result.stderr);
+        assert.ok(result.stderr.includes('failed to read working-tree state'));
+        assert.equal(result.stderr.includes('warning: redeploying with uncommitted changes'), false);
+        assert.deepEqual(result.log, ['git status --porcelain']);
+        assert.equal(result.stdout.includes('staging redeployed'), false);
+    }
 });
 
 await test('dry-run prints the stop/build/start/verify plan without stubbed subprocesses', () => {
@@ -232,13 +262,15 @@ await test('dry-run prints the stop/build/start/verify plan without stubbed subp
     );
 });
 
-await test('failed initial stop prevents builds and reports possible partial maintenance', () => {
-    const result = runRedeploy({ env: { FAIL_STOP_REVERB_1: '1' } });
-    assert.equal(result.status, 1);
-    assert.ok(result.stderr.includes('refusing to build after a failed stop; possible partial maintenance'));
-    assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb]);
-    assert.equal(result.log.some((line) => line.startsWith('npm ') || line.startsWith('cargo ')), false);
-    assert.equal(result.stdout.includes('staging redeployed'), false);
+await test('failed initial stop of either program prevents builds and reports possible partial maintenance', () => {
+    for (const env of [{ FAIL_STOP_WEB_1: '1' }, { FAIL_STOP_REVERB_1: '1' }]) {
+        const result = runRedeploy({ env });
+        assert.equal(result.status, 1);
+        assert.ok(result.stderr.includes('refusing to build after a failed stop; possible partial maintenance'));
+        assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb]);
+        assert.equal(result.log.some((line) => line.startsWith('npm ') || line.startsWith('cargo ')), false);
+        assert.equal(result.stdout.includes('staging redeployed'), false);
+    }
 });
 
 await test('build failure leaves both stopped, starts nothing and preserves the build exit', () => {
@@ -298,11 +330,16 @@ await test('homepage without build assets reports the diagnostic and stops both 
     assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
 });
 
-await test('failed cleanup stop attempts the other stop and reports unknown state', () => {
-    const result = runRedeploy({ env: { FAIL_START_WEB_1: '1', FAIL_STOP_REVERB_2: '1' } });
-    assert.equal(result.status, 1);
-    assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
-    assert.ok(result.stderr.includes(`failed to stop ${reverbProgram}`));
-    assert.ok(result.stderr.includes('staging state is unknown'));
-    assert.equal(result.stdout.includes('staging redeployed'), false);
+await test('failed cleanup stop of either program attempts the other stop and reports unknown state', () => {
+    for (const scenario of [
+        { env: { FAIL_START_WEB_1: '1', FAIL_STOP_WEB_2: '1' }, program: webProgram },
+        { env: { FAIL_START_WEB_1: '1', FAIL_STOP_REVERB_2: '1' }, program: reverbProgram },
+    ]) {
+        const result = runRedeploy({ env: scenario.env });
+        assert.equal(result.status, 1);
+        assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
+        assert.ok(result.stderr.includes(`failed to stop ${scenario.program}`));
+        assert.ok(result.stderr.includes('staging state is unknown'));
+        assert.equal(result.stdout.includes('staging redeployed'), false);
+    }
 });

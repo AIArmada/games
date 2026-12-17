@@ -120,6 +120,7 @@ trap 'on_signal INT 130' INT
 trap 'on_signal TERM 143' TERM
 
 port="8000"
+# -f follows symlinks, so a symlink to a regular file is accepted; -L below also rejects dangling links.
 if [[ -f .env ]]; then
     grep_status=0
     port_line="$(grep -E '^SERVER_PORT=' .env | tail -n 1)" || grep_status=$?
@@ -130,8 +131,8 @@ if [[ -f .env ]]; then
     if [[ "$grep_status" -eq 0 ]]; then
         port="${port_line#SERVER_PORT=}"
     fi
-elif [[ -e .env ]]; then
-    echo ".env exists but is not a regular file; refusing to guess SERVER_PORT" >&2
+elif [[ -e .env || -L .env ]]; then
+    echo ".env exists but does not resolve to a regular file; refusing to guess SERVER_PORT" >&2
     exit 2
 fi
 normalized_port="$port"
@@ -165,7 +166,12 @@ if [[ "${DRY_RUN:-0}" == "1" ]]; then
     exit 0
 fi
 
-if [[ -n "$(git status --porcelain)" && "${ALLOW_DIRTY_REDEPLOY:-0}" != "1" ]]; then
+dirty=""
+if ! dirty="$(git status --porcelain)"; then
+    echo "failed to read working-tree state (git status --porcelain); refusing to redeploy" >&2
+    exit 2
+fi
+if [[ -n "$dirty" && "${ALLOW_DIRTY_REDEPLOY:-0}" != "1" ]]; then
     echo "refusing to redeploy a dirty working tree (commit/stash first, or ALLOW_DIRTY_REDEPLOY=1)" >&2
     git status --short >&2
     exit 2
