@@ -176,8 +176,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
             );
             if (width >= 900) {
                 assert.ok(
-                    metrics.svgRect.x >= metrics.textRect.right - 1 &&
-                        metrics.svgRect.y < metrics.headingRect.bottom,
+                    metrics.svgRect.x >= metrics.textRect.right - 1 && metrics.svgRect.y < metrics.headingRect.bottom,
                     'Hero artwork must sit beside the hero text at ' + width + 'px',
                 );
             } else {
