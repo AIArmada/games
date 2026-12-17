@@ -32,6 +32,32 @@ function jobSections(text) {
     return sections;
 }
 
+function serviceBlocks(text) {
+    const blocks = { postgres: '', redis: '' };
+    let current = null;
+    for (const line of text.split('\n')) {
+        const heading = /^ {12}(postgres|redis):$/.exec(line);
+        if (heading) {
+            current = heading[1];
+        } else if (/^ {8}\S/.test(line)) {
+            current = null;
+        }
+        if (current) blocks[current] += line + '\n';
+    }
+    return blocks;
+}
+
+function assertServiceAuth(block, label) {
+    assert.equal(
+        count(
+            block,
+            '                credentials:\n                    username: ${{ github.actor }}\n                    password: ${{ secrets.GITHUB_TOKEN }}\n',
+        ),
+        1,
+        label,
+    );
+}
+
 await test('lock pins the exact GHCR references used by all six consumers and the proof workflow', () => {
     assert.equal(lock.images.postgres.tag, '19.0-bookworm');
     assert.equal(
@@ -103,9 +129,9 @@ await test('six consumer jobs preserve conditionals, env, ports and health with 
         assert.equal(postgresLine, expectedImage(conditions[job].postgres, postgresRef), job + ' postgres');
         assert.equal(redisLine, expectedImage(conditions[job].redis, redisRef), job + ' redis');
 
-        assert.equal(count(section, 'credentials:'), 2, job);
-        assert.equal(count(section, 'username: ${{ github.actor }}'), 2, job);
-        assert.equal(count(section, 'password: ${{ secrets.GITHUB_TOKEN }}'), 2, job);
+        const blocks = serviceBlocks(section);
+        assertServiceAuth(blocks.postgres, job + ' postgres');
+        assertServiceAuth(blocks.redis, job + ' redis');
 
         assert.equal(count(section, 'POSTGRES_PASSWORD: password'), 1, job);
         assert.equal(count(section, 'POSTGRES_DB: laravel'), 1, job);
@@ -163,9 +189,9 @@ await test('proof workflow keeps its same-repo guard, pins and read-only native 
     assert.ok(pull.includes('runs-on: ubuntu-24.04'));
     assert.ok(pull.includes('timeout-minutes: 10'));
 
-    assert.equal(count(pull, 'credentials:'), 2);
-    assert.equal(count(pull, 'username: ${{ github.actor }}'), 2);
-    assert.equal(count(pull, 'password: ${{ secrets.GITHUB_TOKEN }}'), 2);
+    const pullBlocks = serviceBlocks(pull);
+    assertServiceAuth(pullBlocks.postgres, 'proof postgres');
+    assertServiceAuth(pullBlocks.redis, 'proof redis');
     assert.equal(count(pull, 'POSTGRES_PASSWORD: password'), 1);
     assert.equal(count(pull, 'POSTGRES_DB: laravel'), 1);
     assert.equal(count(pull, '- 5432:5432'), 1);
