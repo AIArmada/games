@@ -25,6 +25,29 @@ try {
     const response = await page.goto(origin + '/offline/index.html');
     assert.ok(response?.ok());
     await page.getByText('Library ready', { exact: true }).waitFor({ timeout: 120_000 });
+    async function verifyOfflineGlassShell(targetPage, width) {
+        await targetPage.setViewportSize({ width, height: width === 360 ? 800 : 900 });
+        const shell = targetPage.locator('.glass-shell').first();
+        await shell.waitFor();
+        const state = await shell.evaluate((element) => ({
+            className: element.className,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth,
+        }));
+        assert.ok(state.className.includes('glass-shell'), 'Offline shell must use glass-shell');
+        assert.ok(
+            state.scrollWidth <= state.innerWidth + 1,
+            'Offline shell must not scroll horizontally at ' + width + 'px',
+        );
+        const headerBox = await targetPage.locator('header').boundingBox();
+        assert.ok(
+            headerBox && headerBox.x >= 0 && headerBox.x + headerBox.width <= width + 1,
+            'Offline header must fit ' + width + 'px',
+        );
+    }
+    await verifyOfflineGlassShell(page, 1280);
+    await verifyOfflineGlassShell(page, 360);
+    await page.setViewportSize({ width: 1280, height: 900 });
     const language = page.getByRole('combobox', { name: 'Language' });
     assert.deepEqual(
         await language
@@ -76,6 +99,10 @@ try {
     await context.setOffline(true);
     await page.reload();
     await page.getByText('Library ready', { exact: true }).waitFor();
+    assert.ok(
+        (await page.locator('.glass-shell').first().getAttribute('class'))?.includes('glass-shell'),
+        'Offline shell class must survive the offline reload',
+    );
     for (const { directory, manifest } of selected) {
         const game = page.getByTestId('offline-game-' + manifest.id);
         await game.waitFor();

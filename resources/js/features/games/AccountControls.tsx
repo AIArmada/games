@@ -21,7 +21,7 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
                         href="/logout"
                         method="post"
                         as="button"
-                        className="rounded-xl border border-[#196f62] px-4 py-2 text-sm font-bold text-[#196f62]"
+                        className="glass-action glass-action-secondary rounded-full px-4 py-2 text-sm"
                     >
                         {copy.signOut}
                     </Link>
@@ -29,7 +29,7 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
             ) : (
                 <Link
                     href="/login"
-                    className="inline-block rounded-xl bg-[#196f62] px-4 py-3 text-center text-sm font-bold text-white"
+                    className="glass-action glass-action-primary inline-block rounded-full px-5 py-3 text-center text-sm"
                 >
                     {copy.signIn}
                 </Link>
