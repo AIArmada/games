@@ -129,10 +129,7 @@ function validateExpectedProvenance(expected) {
         typeof expected.npmLock === 'string' && /^[a-f0-9]{64}$/.test(expected.npmLock),
         'Invalid expected package-lock.json hash',
     );
-    assert.ok(
-        typeof expected.compiler === 'string' && expected.compiler.length > 0,
-        'Invalid expected compiler',
-    );
+    assert.ok(typeof expected.compiler === 'string' && expected.compiler.length > 0, 'Invalid expected compiler');
     assert.ok(
         typeof expected.node === 'string' && /^v\d+\.\d+\.\d+(?:[-+].+)?$/.test(expected.node),
         'Invalid expected Node version',
@@ -144,20 +141,10 @@ function trustedCheckoutMetadata(expectedRevision) {
         typeof expectedRevision === 'string' && /^[a-f0-9]{40}$/.test(expectedRevision),
         'Invalid expected release revision',
     );
-    assert.equal(
-        command('git', ['rev-parse', 'HEAD']),
-        expectedRevision,
-        'Trusted checkout revision mismatch',
-    );
+    assert.equal(command('git', ['rev-parse', 'HEAD']), expectedRevision, 'Trusted checkout revision mismatch');
     const cargoLock = digest(execFileSync('git', ['show', 'HEAD:Cargo.lock'], { maxBuffer: 64 * 1024 * 1024 }));
-    assert.equal(
-        digest(readFileSync('Cargo.lock')),
-        cargoLock,
-        'Working Cargo.lock differs from trusted checkout',
-    );
-    const npmLock = digest(
-        execFileSync('git', ['show', 'HEAD:package-lock.json'], { maxBuffer: 64 * 1024 * 1024 }),
-    );
+    assert.equal(digest(readFileSync('Cargo.lock')), cargoLock, 'Working Cargo.lock differs from trusted checkout');
+    const npmLock = digest(execFileSync('git', ['show', 'HEAD:package-lock.json'], { maxBuffer: 64 * 1024 * 1024 }));
     assert.equal(
         digest(readFileSync('package-lock.json')),
         npmLock,
@@ -268,26 +255,17 @@ export async function createReleaseEvidence(stage, archive, preflightJson, expec
     const checksum = checksumText.endsWith('\n') ? checksumText.slice(0, -1) : checksumText;
     assert.equal(checksum, archiveSha256 + '  ' + archiveName, 'Release archive checksum mismatch');
     const report = JSON.parse(readFileSync(resolve(preflightJson), 'utf8'));
-    assert.ok(
-        report && typeof report === 'object' && !Array.isArray(report),
-        'Preflight report must be a JSON object',
-    );
+    assert.ok(report && typeof report === 'object' && !Array.isArray(report), 'Preflight report must be a JSON object');
     assert.equal(report.local, true, 'Release evidence requires a local preflight report');
     assert.equal(report.integration, false, 'Release evidence requires a non-fixture preflight report');
     assert.equal(report.withoutRooms, false, 'Release evidence requires a preflight report with rooms');
     releaseOrigin(report.origin, true);
-    assert.ok(
-        Array.isArray(report.routes) && report.routes.length > 0,
-        'Preflight report requires nonempty routes',
-    );
+    assert.ok(Array.isArray(report.routes) && report.routes.length > 0, 'Preflight report requires nonempty routes');
     assert.ok(
         Array.isArray(report.inertia) && report.inertia.length > 0,
         'Preflight report requires nonempty inertia entries',
     );
-    assert.ok(
-        Array.isArray(report.assets) && report.assets.length > 0,
-        'Preflight report requires nonempty assets',
-    );
+    assert.ok(Array.isArray(report.assets) && report.assets.length > 0, 'Preflight report requires nonempty assets');
     for (const route of report.routes) {
         assert.ok(
             route &&
@@ -347,11 +325,7 @@ export async function createReleaseEvidence(stage, archive, preflightJson, expec
         assert.ok(!seen.has(asset.file), 'Duplicate preflight asset: ' + asset.file);
         seen.add(asset.file);
     }
-    assert.deepEqual(
-        [...seen].sort(comparePaths),
-        expectedAssets,
-        'Preflight assets do not match release assets',
-    );
+    assert.deepEqual([...seen].sort(comparePaths), expectedAssets, 'Preflight assets do not match release assets');
     const hashes = new Map(verified.files.map(({ path, sha256 }) => [path, sha256]));
     for (const asset of report.assets) {
         assert.equal(
