@@ -14,6 +14,7 @@ import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
 import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
+import { verifyRoomLifecycle } from './browser-room-lifecycle.mjs';
 import {
     browserLaunchArgs,
     browserSessionPlan,
@@ -614,6 +615,9 @@ try {
             await mobileContext.close();
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
+    }
+    if (partyModes && !process.argv[2]) {
+        await verifyRoomLifecycle({ browser, base });
     }
     if (partyModes && (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party))) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();

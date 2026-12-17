@@ -1,0 +1,5 @@
+@media (width < 48rem) {
+    main:has(> [data-congkak-board]) {
+        overflow-y: auto;
+    }
+}

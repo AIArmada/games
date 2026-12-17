@@ -116,6 +116,21 @@ pub(super) struct Subscription {
     _hub: Arc<Hub>,
 }
 
+impl Subscription {
+    pub(super) fn is_same_hub(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self._hub, &other._hub)
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        self._hub.closed.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn recovery_requires_close(&self, replacement: Option<&Self>) -> bool {
+        self.is_closed()
+            || replacement.is_none_or(|replacement| replacement.is_closed() || !self.is_same_hub(replacement))
+    }
+}
+
 enum Command {
     Input {
         admission: String,
@@ -125,7 +140,7 @@ enum Command {
     Control,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReadyState {
     Pending,
     Ready,
@@ -138,6 +153,7 @@ struct Hub {
     owner: AtomicBool,
     closed: AtomicBool,
     ready: watch::Sender<ReadyState>,
+    relay_ready: watch::Sender<ReadyState>,
     expected_rev: AtomicU64,
     last_used: Mutex<Instant>,
 }
@@ -147,12 +163,14 @@ impl Hub {
         let (latest, _) = watch::channel(None);
         let (signals, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (ready, _) = watch::channel(ReadyState::Pending);
+        let (relay_ready, _) = watch::channel(ReadyState::Pending);
         Self {
             latest,
             signals,
             owner: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             ready,
+            relay_ready,
             expected_rev: AtomicU64::new(0),
             last_used: Mutex::new(Instant::now()),
         }
@@ -170,10 +188,24 @@ impl Hub {
             > Duration::from_secs(5)
     }
 
-    async fn wait_ready(&self) -> bool {
-        let mut ready = self.ready.subscribe();
+    async fn wait_for_ready(channel: &watch::Sender<ReadyState>) -> bool {
+        let mut ready = channel.subscribe();
         let result = tokio::time::timeout(READY_TIMEOUT, ready.wait_for(|state| *state != ReadyState::Pending)).await;
         matches!(result, Ok(Ok(state)) if *state == ReadyState::Ready)
+    }
+
+    async fn wait_ready(&self) -> bool {
+        Self::wait_for_ready(&self.ready).await
+    }
+
+    async fn wait_relay_ready(&self) -> bool {
+        Self::wait_for_ready(&self.relay_ready).await && !self.closed.load(Ordering::SeqCst)
+    }
+
+    fn mark_relay_ready(&self) {
+        if !self.closed.load(Ordering::SeqCst) {
+            self.relay_ready.send_replace(ReadyState::Ready);
+        }
     }
 }
 
@@ -207,6 +239,7 @@ fn hub_for(storage: &str, code: &str, round: &str, generation: &str) -> (Arc<Hub
 
 fn unregister(storage: &str, round: &str, generation: &str, hub: &Arc<Hub>) {
     hub.closed.store(true, Ordering::SeqCst);
+    hub.relay_ready.send_replace(ReadyState::Failed);
     let mut hubs = hubs().lock().unwrap_or_else(|error| error.into_inner());
     let key = hub_key(storage, round, generation);
     if hubs.get(&key).is_some_and(|current| Arc::ptr_eq(current, hub)) {
@@ -269,6 +302,14 @@ pub(super) async fn publish_input(
     Ok(())
 }
 
+async fn unavailable(code: &str, round: &str) -> laravel::Result<Option<Subscription>> {
+    if storage::finalized(code, round).await? {
+        Ok(None)
+    } else {
+        Err(laravel::abort(503))
+    }
+}
+
 /// Ensure an owner (or at least a subscriber) exists for the current realtime round. Returns the
 /// hub receiver once the local owner has subscribed to its input channel.
 pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Subscription>> {
@@ -296,13 +337,12 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
     }
     let generation = room.instance().to_owned();
     let (hub, _) = hub_for(&key, code, round, &generation);
+    if !hub.wait_relay_ready().await {
+        return unavailable(code, round).await;
+    }
     if hub.owner.load(Ordering::SeqCst) {
-        if !hub.wait_ready().await {
-            return if storage::finalized(code, round).await? {
-                Ok(None)
-            } else {
-                Err(laravel::abort(503))
-            };
+        if !hub.wait_ready().await || hub.closed.load(Ordering::SeqCst) {
+            return unavailable(code, round).await;
         }
         return Ok(Some(Subscription {
             latest: hub.latest.subscribe(),
@@ -314,6 +354,9 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
     let lease = storage::lease_key(code, round)?;
     let token = str::random(48);
     if !storage::acquire_lease(&lease, &token, LEASE_TTL_MS).await? {
+        if hub.closed.load(Ordering::SeqCst) {
+            return unavailable(code, round).await;
+        }
         return Ok(Some(Subscription {
             latest: hub.latest.subscribe(),
             signals: hub.signals.clone(),
@@ -343,8 +386,11 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
             return Err(error);
         }
     };
+    if hub.closed.load(Ordering::SeqCst) {
+        storage::release_lease(&lease, &token).await?;
+        return unavailable(code, round).await;
+    }
     hub.ready.send_replace(ReadyState::Pending);
-    hub.closed.store(false, Ordering::SeqCst);
     hub.owner.store(true, Ordering::SeqCst);
     hub.touch();
     task::spawn(run_owner(
@@ -359,12 +405,8 @@ pub(super) async fn ensure(code: &str, round: &str) -> laravel::Result<Option<Su
             ends_at: view.ends_at,
         },
     ));
-    if !hub.wait_ready().await {
-        return if storage::finalized(code, round).await? {
-            Ok(None)
-        } else {
-            Err(laravel::abort(503))
-        };
+    if !hub.wait_ready().await || hub.closed.load(Ordering::SeqCst) {
+        return unavailable(code, round).await;
     }
     Ok(Some(Subscription {
         latest: hub.latest.subscribe(),
@@ -383,6 +425,7 @@ async fn run_relay(hub: Arc<Hub>, storage: String, code: String, round: String, 
 async fn relay_loop(hub: Arc<Hub>, code: &str, round: &str, generation: &str) -> laravel::Result<()> {
     let channel = storage::output_channel(code, round)?;
     let mut messages = redis::default_connection()?.subscribe(channel).await?;
+    hub.mark_relay_ready();
     let mut last_revision = 0u64;
     let mut epoch: Option<String> = None;
     loop {
@@ -487,6 +530,7 @@ impl Owner {
             &self.code,
             &self.round,
             &self.token,
+            &self.generation,
             self.expected_rev,
             &payload,
             Some(self.room.revision()),
@@ -520,7 +564,17 @@ impl Owner {
         let Ok(payload) = serde_json::to_string(&message) else {
             return storage::Publish::Lost;
         };
-        match storage::publish_fenced(&self.code, &self.round, &self.token, self.expected_rev, &payload, None).await {
+        match storage::publish_fenced(
+            &self.code,
+            &self.round,
+            &self.token,
+            &self.generation,
+            self.expected_rev,
+            &payload,
+            None,
+        )
+        .await
+        {
             Ok(outcome) => outcome,
             Err(error) => {
                 laravel::report(error);
@@ -764,7 +818,7 @@ async fn owner_loop(owner: &mut Owner) -> laravel::Result<()> {
     tokio::select! {
         biased;
         result = drive(owner, commands) => result,
-        _ = input => Err(laravel::abort(503)),
+        result = input => result,
     }
 }
 
@@ -939,6 +993,51 @@ async fn enqueue(sender: &mpsc::Sender<Command>, command: Command) -> Result<(),
     }
 }
 
+/// Publish one explicit overflow rejection under the lease, generation and revision fence.
+/// The first attempt uses the owner's cached expected revision; a Refresh reloads the canonical
+/// revision (without advancing the owner's cached revision) and retries the same rejection at
+/// most twice more. Any other fence outcome is a failure the caller must not swallow.
+async fn publish_overflow_rejection(
+    hub: &Hub,
+    code: &str,
+    round: &str,
+    generation: &str,
+    token: &str,
+    admission: &str,
+    sequence: u32,
+) -> laravel::Result<()> {
+    let message = RelayOut::Acks {
+        epoch: token.to_owned(),
+        items: vec![AckItem {
+            admission: admission.to_owned(),
+            sequence,
+            accepted: false,
+            retry_after_ms: Some(100),
+        }],
+    };
+    let payload = serde_json::to_string(&message)?;
+    let mut expected = hub.expected_rev.load(Ordering::SeqCst);
+    for attempt in 0..=2 {
+        match storage::publish_fenced(code, round, token, generation, expected, &payload, None).await? {
+            storage::Publish::Sent => return Ok(()),
+            storage::Publish::Lost => return Err(laravel::abort(503)),
+            storage::Publish::Refresh => {
+                if attempt == 2 {
+                    return Err(laravel::abort(503));
+                }
+                let stored = storage::version(&storage::key(code)?)
+                    .await?
+                    .ok_or_else(|| laravel::abort(404))?;
+                if stored.generation != generation || !stored.room.session_allows(round) {
+                    return Err(laravel::abort(503));
+                }
+                expected = stored.rev;
+            }
+        }
+    }
+    Err(laravel::abort(503))
+}
+
 async fn inbox(
     hub: Arc<Hub>,
     code: String,
@@ -946,32 +1045,14 @@ async fn inbox(
     generation: String,
     token: String,
     sender: mpsc::Sender<Command>,
-) {
-    let channel = match storage::input_channel(&code, &round) {
-        Ok(channel) => channel,
-        Err(error) => {
-            laravel::report(error);
-            return;
-        }
-    };
-    let connection = match redis::default_connection() {
-        Ok(connection) => connection,
-        Err(error) => {
-            laravel::report(error);
-            return;
-        }
-    };
-    let mut messages = match connection.subscribe(channel).await {
-        Ok(messages) => messages,
-        Err(error) => {
-            laravel::report(error);
-            return;
-        }
-    };
+) -> laravel::Result<()> {
+    let channel = storage::input_channel(&code, &round)?;
+    let connection = redis::default_connection()?;
+    let mut messages = connection.subscribe(channel).await?;
     hub.ready.send_replace(ReadyState::Ready);
     while let Some(message) = messages.next().await {
         if hub.closed.load(Ordering::SeqCst) {
-            return;
+            return Err(laravel::abort(503));
         }
         let Ok(message) = message.json::<RelayIn>() else {
             continue;
@@ -992,24 +1073,13 @@ async fn inbox(
         };
         match enqueue(&sender, command).await {
             Ok(()) => {}
-            Err(EnqueueError::Closed) => return,
+            Err(EnqueueError::Closed) => return Err(laravel::abort(503)),
             Err(EnqueueError::Overflow { admission, sequence }) => {
-                let message = RelayOut::Acks {
-                    epoch: token.clone(),
-                    items: vec![AckItem {
-                        admission,
-                        sequence,
-                        accepted: false,
-                        retry_after_ms: Some(100),
-                    }],
-                };
-                if let Ok(message) = serde_json::to_string(&message) {
-                    let expected = hub.expected_rev.load(Ordering::SeqCst);
-                    let _ = storage::publish_fenced(&code, &round, &token, expected, &message, None).await;
-                }
+                publish_overflow_rejection(&hub, &code, &round, &generation, &token, &admission, sequence).await?;
             }
         }
     }
+    Err(laravel::abort(503))
 }
 
 /// Start due realtime-round actors and reconcile live rooms after an owner process was lost.
@@ -1125,7 +1195,7 @@ mod tests {
             }
         })
         .await
-        .expect("timed out waiting for actor signal")
+        .expect("timed out waiting for actor signal; check relay readiness, owner inbox, and fenced publication")
     }
 
     async fn wait_frame<T>(
@@ -1163,6 +1233,44 @@ mod tests {
         });
         assert!(!first && !second);
         assert!(!hub.wait_ready().await);
+    }
+
+    #[tokio::test]
+    async fn relay_readiness_releases_every_waiter_and_closed_never_returns_ready() {
+        let hub = Hub::new();
+        let (first, second, third, ()) = tokio::join!(
+            hub.wait_relay_ready(),
+            hub.wait_relay_ready(),
+            hub.wait_relay_ready(),
+            async {
+                tokio::task::yield_now().await;
+                hub.mark_relay_ready();
+            },
+        );
+        assert!(first && second && third);
+        assert!(hub.wait_relay_ready().await);
+
+        hub.relay_ready.send_replace(ReadyState::Pending);
+        let (first, second, ()) = tokio::join!(hub.wait_relay_ready(), hub.wait_relay_ready(), async {
+            tokio::task::yield_now().await;
+            hub.relay_ready.send_replace(ReadyState::Failed);
+        });
+        assert!(!first && !second);
+        assert!(!hub.wait_relay_ready().await);
+
+        let hub = Arc::new(Hub::new());
+        let closing = hub.clone();
+        let (first, second, ()) = tokio::join!(hub.wait_relay_ready(), hub.wait_relay_ready(), async move {
+            tokio::task::yield_now().await;
+            unregister("relay-readiness-storage", "round-test", "generation", &closing);
+        });
+        assert!(!first && !second);
+        hub.mark_relay_ready();
+        assert!(
+            !hub.wait_relay_ready().await,
+            "a closed hub can never return relay-ready"
+        );
+        assert_eq!(*hub.relay_ready.borrow(), ReadyState::Failed);
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]
@@ -1217,6 +1325,11 @@ mod tests {
         assert!(storage::create(&key, &room).await?);
         let generation = room.instance().to_owned();
         let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
+        assert!(
+            subscription._hub.wait_relay_ready().await,
+            "local relay must be subscribed to the output channel before inputs are published"
+        );
+        assert!(!subscription.is_closed());
         let mut signals = subscription.signals.subscribe();
         let mut latest = subscription.latest;
 
@@ -1320,6 +1433,7 @@ mod tests {
                 "TEST",
                 "round-test",
                 &first,
+                &stored.generation,
                 expected,
                 &message,
                 Some(stored.room.revision())
@@ -1328,7 +1442,16 @@ mod tests {
             storage::Publish::Sent
         ));
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &token(), expected, &message, None).await?,
+            storage::publish_fenced(
+                "TEST",
+                "round-test",
+                &token(),
+                &stored.generation,
+                expected,
+                &message,
+                None,
+            )
+            .await?,
             storage::Publish::Lost
         ));
         // The emitted revision itself must be the durable floor, not merely a reachable value:
@@ -1341,7 +1464,16 @@ mod tests {
             "published floor {floor} must cover emitted revision {emitted}"
         );
         assert!(matches!(
-            storage::publish_fenced("TEST", "round-test", &first, expected, &message, Some(0)).await?,
+            storage::publish_fenced(
+                "TEST",
+                "round-test",
+                &first,
+                &stored.generation,
+                expected,
+                &message,
+                Some(0),
+            )
+            .await?,
             storage::Publish::Sent
         ));
         assert_eq!(
@@ -1365,6 +1497,7 @@ mod tests {
                 "TEST",
                 "round-test",
                 &first,
+                &stored.generation,
                 expected,
                 &message,
                 Some(stored.room.revision())
@@ -1585,50 +1718,86 @@ mod tests {
         let key = storage::key("TEST")?;
         assert!(storage::create(&key, &room).await?);
         let generation = room.instance().to_owned();
-        let subscription = ensure("TEST", "round-test").await?.expect("actor hub");
-        let mut signals = subscription.signals.subscribe();
+        let ends_at = room.realtime_round_at(now_ms()).unwrap().ends_at;
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let owner_token = token();
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(storage::output_channel("TEST", "round-test")?)
+            .await?;
 
-        publish_input("TEST", "round-test", &generation, "player-0", 1, 1).await?;
-        let accepted = wait_signal(&mut signals, |signal| match signal {
-            Signal::Ack {
-                admission,
-                sequence: 1,
-                accepted,
-                ..
-            } if admission == "player-0" => Some(*accepted),
-            _ => None,
-        })
-        .await;
-        assert!(accepted);
+        let mut owner = Owner {
+            hub: Arc::new(Hub::new()),
+            key: key.clone(),
+            code: "TEST".into(),
+            round: "round-test".into(),
+            generation: generation.clone(),
+            token: owner_token.clone(),
+            ends_at,
+            room: storage::read(&key).await?.unwrap(),
+            expected_rev: 0,
+            rate: HashMap::new(),
+            pending_acks: Vec::new(),
+        };
+        assert!(matches!(owner.checkpoint(false).await?, Checkpoint::Committed));
 
-        // Force the next batch's fence to miss: a canonical mutation advances the storage
-        // revision between the owner's checkpoint and its ack publication. The batch must be
-        // rolled back (sequence stays at the acknowledged 1 in canonical state) and explicitly
-        // rejected under the renewed fence rather than silently dropped.
+        assert!(matches!(
+            owner.apply_batch(&[("player-0".to_string(), 1, 1)]).await?,
+            Flow::Continue
+        ));
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("timed out waiting for accepted sequence 1 ack on the Redis output channel")
+            .expect("redis message");
+        let message: RelayOut = received.json()?;
+        match message {
+            RelayOut::Acks { epoch, items } => {
+                assert_eq!(epoch, owner_token);
+                assert_eq!(items.len(), 1);
+                assert_eq!(items[0].admission, "player-0");
+                assert_eq!(items[0].sequence, 1);
+                assert!(items[0].accepted);
+                assert_eq!(items[0].retry_after_ms, None);
+            }
+            _ => panic!("accepted batch must publish an ack on the Redis output channel"),
+        }
+
+        // Force the next batch's fence to miss deterministically: no timer or checkpoint loop
+        // is running, so the canonical mutation is the only revision change before batch two.
+        // The batch must roll back to sequence 1 and receive an explicit rejection under the
+        // renewed fence rather than being silently dropped or accepted.
         storage::change_from(&key, None, |room, _at| {
             room.set_locked(true);
             Ok(storage::Change::Save(()))
         })
         .await?;
-        publish_input("TEST", "round-test", &generation, "player-0", 2, 2).await?;
-        let outcome = wait_signal(&mut signals, |signal| match signal {
-            Signal::Ack {
-                admission,
-                sequence: 2,
-                accepted,
-                ..
-            } if admission == "player-0" => Some(*accepted),
-            _ => None,
-        })
-        .await;
-        assert!(
-            !outcome,
-            "unacknowledged batch input must receive an explicit rejection"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
-        let stored = storage::read(&key).await?.unwrap();
-        let snapshot = stored.snapshot(Role::Host, now_ms());
-        let player = snapshot
+        let stored = storage::version(&key).await?.unwrap();
+        assert_ne!(stored.rev, owner.expected_rev);
+
+        assert!(matches!(
+            owner.apply_batch(&[("player-0".to_string(), 2, 2)]).await?,
+            Flow::Continue
+        ));
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("timed out waiting for explicit rejected sequence 2 ack on the Redis output channel")
+            .expect("redis message");
+        let message: RelayOut = received.json()?;
+        match message {
+            RelayOut::Acks { epoch, items } => {
+                assert_eq!(epoch, owner_token);
+                assert_eq!(items.len(), 1);
+                assert_eq!(items[0].admission, "player-0");
+                assert_eq!(items[0].sequence, 2);
+                assert!(!items[0].accepted);
+                assert_eq!(items[0].retry_after_ms, Some(250));
+            }
+            _ => panic!("failed batch must publish an explicit rejection on the Redis output channel"),
+        }
+
+        assert!(matches!(owner.checkpoint(false).await?, Checkpoint::Committed));
+        let owner_snapshot = owner.room.snapshot(Role::Host, now_ms());
+        let owner_player = owner_snapshot
             .round
             .as_ref()
             .unwrap()
@@ -1636,7 +1805,26 @@ mod tests {
             .iter()
             .find(|score| score.id == "player-0")
             .unwrap();
-        assert_eq!(player.sequence, 1, "only the acknowledged batch may checkpoint");
+        assert_eq!(owner_player.sequence, 1, "only the acknowledged batch may be retained");
+
+        let stored_room = storage::read(&key).await?.unwrap();
+        let stored_snapshot = stored_room.snapshot(Role::Host, now_ms());
+        assert!(
+            stored_snapshot.locked,
+            "the canonical locked mutation must be preserved"
+        );
+        let stored_player = stored_snapshot
+            .round
+            .as_ref()
+            .unwrap()
+            .scores
+            .iter()
+            .find(|score| score.id == "player-0")
+            .unwrap();
+        assert_eq!(stored_player.sequence, 1, "only the acknowledged batch may checkpoint");
+
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&lease).await?;
+        drop(messages);
         Ok(())
     }
 
@@ -1696,6 +1884,277 @@ mod tests {
             receiver.recv().await,
             Some(Command::Input { sequence: 3, .. })
         ));
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn stalled_hub_identity_and_recovery_classification_use_the_actual_hub() -> laravel::Result<()> {
+        fn subscription(hub: &Arc<Hub>) -> Subscription {
+            Subscription {
+                latest: hub.latest.subscribe(),
+                signals: hub.signals.clone(),
+                _hub: hub.clone(),
+            }
+        }
+
+        let storage_key = storage::key("TEST")?;
+        let generation = str::uuid7().to_string();
+        let (live, created) = hub_for(&storage_key, "TEST", "round-stall", &generation);
+        assert!(created);
+        let live_subscription = subscription(&live);
+        let (same, created) = hub_for(&storage_key, "TEST", "round-stall", &generation);
+        assert!(!created);
+        assert!(Arc::ptr_eq(&live, &same));
+        let same_subscription = subscription(&same);
+        assert!(live_subscription.is_same_hub(&same_subscription));
+        assert!(!live_subscription.is_closed());
+        assert!(!live_subscription.recovery_requires_close(Some(&same_subscription)));
+        assert!(live_subscription.recovery_requires_close(None));
+
+        let replacement_storage = format!("{storage_key}:replacement");
+        let (replacement, created) = hub_for(&replacement_storage, "TEST", "round-stall", &generation);
+        assert!(created);
+        let replacement_subscription = subscription(&replacement);
+        assert!(!live_subscription.is_same_hub(&replacement_subscription));
+        assert!(
+            live_subscription.recovery_requires_close(Some(&replacement_subscription)),
+            "a different replacement hub must close the stalled socket"
+        );
+        unregister(&replacement_storage, "round-stall", &generation, &replacement);
+        assert!(replacement_subscription.is_closed());
+        assert!(live_subscription.recovery_requires_close(Some(&replacement_subscription)));
+
+        unregister(&storage_key, "round-stall", &generation, &live);
+        assert!(
+            live_subscription.is_closed(),
+            "unregister closes the hub even while subscription senders and receivers remain held"
+        );
+        assert!(live_subscription.recovery_requires_close(Some(&same_subscription)));
+
+        let (fresh, created) = hub_for(&storage_key, "TEST", "round-stall", &generation);
+        assert!(created);
+        assert!(!Arc::ptr_eq(&live, &fresh));
+        let fresh_subscription = subscription(&fresh);
+        assert!(!live_subscription.is_same_hub(&fresh_subscription));
+        assert!(live_subscription.recovery_requires_close(Some(&fresh_subscription)));
+        unregister(&storage_key, "round-stall", &generation, &fresh);
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn overflow_rejection_refreshes_once_from_canonical_and_never_queues_input() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 3_200, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let owner_token = token();
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(storage::output_channel("TEST", "round-test")?)
+            .await?;
+
+        let hub = Hub::new();
+        let stored = storage::version(&key).await?.unwrap();
+        hub.expected_rev.store(stored.rev, Ordering::SeqCst);
+        storage::change_from(&key, None, |room, _at| {
+            room.set_locked(true);
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        assert_ne!(storage::version(&key).await?.unwrap().rev, stored.rev);
+
+        let (sender, mut receiver) = mpsc::channel(1);
+        enqueue(
+            &sender,
+            Command::Input {
+                admission: "player-0".into(),
+                sequence: 1,
+                value: 0,
+            },
+        )
+        .await
+        .unwrap();
+        match enqueue(
+            &sender,
+            Command::Input {
+                admission: "player-0".into(),
+                sequence: 77,
+                value: 0,
+            },
+        )
+        .await
+        {
+            Err(EnqueueError::Overflow { admission, sequence }) => {
+                assert_eq!(admission, "player-0");
+                assert_eq!(sequence, 77);
+            }
+            _ => panic!("input on a full queue must overflow to the rejection helper"),
+        }
+
+        publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 77).await?;
+        assert_eq!(
+            hub.expected_rev.load(Ordering::SeqCst),
+            stored.rev,
+            "the inbox retry must not advance the owner's cached revision"
+        );
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("overflow rejection")
+            .expect("redis message");
+        let received: serde_json::Value = received.json()?;
+        assert_eq!(received["t"], "acks");
+        assert_eq!(received["epoch"].as_str(), Some(owner_token.as_str()));
+        assert_eq!(received["items"][0]["admission"].as_str(), Some("player-0"));
+        assert_eq!(received["items"][0]["sequence"].as_u64(), Some(77));
+        assert_eq!(received["items"][0]["accepted"].as_bool(), Some(false));
+        assert_eq!(received["items"][0]["retry_after_ms"].as_u64(), Some(100));
+        match receiver.recv().await {
+            Some(Command::Input {
+                admission, sequence, ..
+            }) => {
+                assert_eq!(admission, "player-0");
+                assert_eq!(sequence, 1);
+            }
+            _ => panic!("queued input changed while rejecting overflow"),
+        }
+        assert!(matches!(receiver.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+
+        let wrong_generation = str::uuid7().to_string();
+        assert!(
+            publish_overflow_rejection(
+                &hub,
+                "TEST",
+                "round-test",
+                &wrong_generation,
+                &owner_token,
+                "player-0",
+                78
+            )
+            .await
+            .is_err(),
+            "generation loss must fail instead of sending a rejection"
+        );
+        publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 79).await?;
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("next overflow rejection")
+            .expect("redis message");
+        let received: serde_json::Value = received.json()?;
+        assert_eq!(received["items"][0]["sequence"].as_u64(), Some(79));
+
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&lease).await?;
+        assert!(
+            publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 80)
+                .await
+                .is_err(),
+            "a missing lease must fail instead of sending a rejection"
+        );
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 81).await?;
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("overflow rejection after lease loss")
+            .expect("redis message");
+        let received: serde_json::Value = received.json()?;
+        assert_eq!(received["items"][0]["sequence"].as_u64(), Some(81));
+        assert_eq!(received["items"][0]["accepted"].as_bool(), Some(false));
+
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&lease).await?;
+        drop(messages);
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn overflow_rejection_fails_without_ack_when_canonical_session_disallows_round() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 20_000, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let owner_token = token();
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(storage::output_channel("TEST", "round-test")?)
+            .await?;
+
+        let hub = Hub::new();
+        let initial = storage::version(&key).await?.unwrap();
+        hub.expected_rev.store(initial.rev, Ordering::SeqCst);
+        storage::change_from(&key, None, |room, at| {
+            room.start_round("pulse-dash", "round-other".into(), at, 1)
+                .map_err(|_| laravel::abort(409))?;
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        let stored = storage::version(&key).await?.unwrap();
+        assert_eq!(stored.generation, generation);
+        assert_ne!(stored.rev, initial.rev);
+        assert!(!stored.room.session_allows("round-test"));
+
+        let (sender, mut receiver) = mpsc::channel(1);
+        enqueue(
+            &sender,
+            Command::Input {
+                admission: "player-0".into(),
+                sequence: 1,
+                value: 0,
+            },
+        )
+        .await
+        .unwrap();
+        match enqueue(
+            &sender,
+            Command::Input {
+                admission: "player-0".into(),
+                sequence: 87,
+                value: 0,
+            },
+        )
+        .await
+        {
+            Err(EnqueueError::Overflow { admission, sequence }) => {
+                assert_eq!(admission, "player-0");
+                assert_eq!(sequence, 87);
+            }
+            _ => panic!("input on a full queue must overflow to the rejection helper"),
+        }
+
+        assert!(
+            publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 87)
+                .await
+                .is_err(),
+            "a canonical session that disallows the round must fail the rejection"
+        );
+        match receiver.recv().await {
+            Some(Command::Input {
+                admission, sequence, ..
+            }) => {
+                assert_eq!(admission, "player-0");
+                assert_eq!(sequence, 1);
+            }
+            _ => panic!("queued input changed while rejecting overflow"),
+        }
+        assert!(matches!(receiver.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+
+        storage::change_from(&key, None, |room, at| {
+            room.start_round("pulse-dash", "round-test".into(), at + 60_000, 1)
+                .map_err(|_| laravel::abort(409))?;
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        assert!(storage::version(&key).await?.unwrap().room.session_allows("round-test"));
+        publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 88).await?;
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("overflow rejection after session restoration")
+            .expect("redis message");
+        let received: serde_json::Value = received.json()?;
+        assert_eq!(received["items"][0]["sequence"].as_u64(), Some(88));
+        assert_eq!(received["items"][0]["accepted"].as_bool(), Some(false));
+
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&lease).await?;
+        drop(messages);
+        Ok(())
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]
