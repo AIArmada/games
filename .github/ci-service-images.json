@@ -1,0 +1,16 @@
+{
+    "images": {
+        "postgres": {
+            "tag": "19.0-bookworm",
+            "digest": "sha256:6ce69b5c941d3b4216a299a612b9b823547ac47e947190e5541ea4be9ff9dab7",
+            "sources": ["public.ecr.aws/docker/library/postgres", "docker.io/library/postgres"],
+            "destination": "ghcr.io/aiarmada/games-ci-postgres"
+        },
+        "redis": {
+            "tag": "8-alpine",
+            "digest": "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
+            "sources": ["public.ecr.aws/docker/library/redis", "docker.io/library/redis"],
+            "destination": "ghcr.io/aiarmada/games-ci-redis"
+        }
+    }
+}

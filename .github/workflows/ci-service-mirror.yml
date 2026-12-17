@@ -1,0 +1,55 @@
+name: CI service mirror
+
+on:
+    pull_request:
+        paths:
+            - .github/workflows/ci-service-mirror.yml
+            - .github/ci-service-images.json
+            - tools/ci-service-mirror.mjs
+            - tools/ci-service-mirror.test.mjs
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    validate:
+        name: Validate service mirror lock
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+            - name: Test service mirror contracts
+              run: node --test tools/ci-service-mirror.test.mjs
+            - name: Validate service mirror lock
+              run: node tools/ci-service-mirror.mjs validate
+
+    seed:
+        name: Seed private service mirrors
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        needs: validate
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: write
+        timeout-minutes: 15
+        concurrency:
+            group: ci-service-mirror-seed
+            cancel-in-progress: false
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+            - name: Seed digest-verified service mirrors
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: node tools/ci-service-mirror.mjs seed
