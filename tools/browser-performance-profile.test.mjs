@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -278,8 +278,11 @@ await test('diagnostic decision preserves the original outcome and never runs on
     });
 });
 
-await test('floor-check CLI exits zero only for a Sudoku DOM floor failure', async () => {
+await test('floor-check CLI exits zero only for a Sudoku DOM floor failure', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'browser-profile-'));
+    t.after(async () => {
+        await rm(directory, { recursive: true, force: true });
+    });
     const script = join(process.cwd(), 'tools/browser-performance-profile.mjs');
     const floorPath = join(directory, 'sudoku-solo-performance.json');
     await writeFile(floorPath, JSON.stringify({ ...passingReport, medianFrameMs: 50 }));
@@ -517,6 +520,39 @@ await test('trace runner tags a falsy journey rejection as failed with the exact
     assert.equal(outcome.result, null);
 });
 
+await test('trace runner bounds stream reads and still closes the handle and detaches', async () => {
+    const cdp = fakeCdp({
+        chunks: Array.from({ length: 1030 }, () => ({ data: 'x', eof: false })),
+    });
+    const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
+    assert.equal(outcome.trace.status, 'truncated');
+    assert.equal(outcome.trace.truncated, true);
+    assert.match(outcome.errors.join('\n'), /bounded read count/);
+    assert.equal(outcome.trace.retainedBytes, 1024);
+    assert.equal(outcome.trace.rawBytes.length, 1024);
+    assert.equal(outcome.trace.summary, null);
+    assert.ok(cdp.calls.some((call) => call[1] === 'IO.close'));
+    assert.ok(cdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('trace runner reports a complete invalid UTF-8 stream as unparseable with exact bytes', async () => {
+    const bytes = Buffer.from([0xff, 0xfe, 0x41, 0x42]);
+    const cdp = fakeCdp({
+        chunks: [
+            { data: bytes.toString('base64'), base64Encoded: true, eof: false },
+            { data: '', eof: true },
+        ],
+    });
+    const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
+    assert.equal(outcome.trace.status, 'unparseable');
+    assert.equal(outcome.trace.truncated, false);
+    assert.equal(outcome.trace.retainedBytes, bytes.length);
+    assert.deepEqual(outcome.trace.rawBytes, bytes);
+    assert.equal(outcome.trace.rawText, null);
+    assert.equal(outcome.trace.summary, null);
+    assert.ok(outcome.trace.parseError);
+});
+
 await test('trace runner distinguishes empty and incomplete traces and bounds hung operations', async () => {
     const emptyCdp = fakeCdp({ chunks: [{ data: '', eof: true }] });
     const empty = await runWithBrowserTrace({
@@ -610,7 +646,11 @@ await test('an abandoned late CDP session is detached when it eventually arrives
     assert.equal(lateSession.detachCalls, 1);
 });
 
-await test('run-preserved CLI preserves the original exit across diagnostic outcomes', async () => {
+await test('run-preserved CLI preserves the original exit across diagnostic outcomes', async (t) => {
+    const directories = [];
+    t.after(async () => {
+        for (const directory of directories) await rm(directory, { recursive: true, force: true });
+    });
     const script = join(process.cwd(), 'tools/browser-performance-profile.mjs');
     const fakeSmoke = [
         "import { mkdir, writeFile } from 'node:fs/promises';",
@@ -629,6 +669,7 @@ await test('run-preserved CLI preserves the original exit across diagnostic outc
     ].join('\n');
     async function workspace() {
         const directory = await mkdtemp(join(tmpdir(), 'browser-profile-flow-'));
+        directories.push(directory);
         await mkdir(join(directory, 'tools'), { recursive: true });
         await writeFile(join(directory, 'tools/browser-smoke.mjs'), fakeSmoke);
         return directory;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { runWithBrowserTrace } from './browser-performance-profile.mjs';
+import { createTracedJourney } from './browser-performance.mjs';
 
 // CI-only real-CDP protocol check for the diagnostic trace path. This is a
 // protocol assertion on an about:blank page, not a performance measurement:
@@ -15,11 +16,13 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 try {
     const page = await context.newPage();
     await page.goto('about:blank');
-    const outcome = await runWithBrowserTrace({
-        page,
-        timeoutMs: 15000,
-        deadlineMs: 20000,
-        run: async () =>
+    let releaseVerify;
+    const verifyGate = new Promise((resolve) => {
+        releaseVerify = resolve;
+    });
+    const journey = createTracedJourney({
+        verify: () => verifyGate,
+        sampleFrames: async () =>
             page.evaluate(
                 () =>
                     new Promise((resolve) => {
@@ -38,6 +41,13 @@ try {
                     }),
             ),
     });
+    const outcome = await runWithBrowserTrace({ page, timeoutMs: 15000, deadlineMs: 20000, run: journey.runTraced });
+    assert.equal(journey.peekVerifyOutcome(), null);
+    assert.equal(journey.firstFailure(), null);
+    releaseVerify();
+    const verifyOutcome = await journey.completeVerify();
+    assert.equal(verifyOutcome.ok, true);
+    assert.equal(journey.firstFailure(), null);
     assert.equal(outcome.failed, false);
     assert.equal(outcome.error, null);
     assert.ok(outcome.result.frames >= 45, `Expected requestAnimationFrame activity, got ${outcome.result.frames}`);

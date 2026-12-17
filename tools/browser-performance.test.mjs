@@ -93,12 +93,12 @@ await test('traced journey keeps the first chronological failure and succeeds on
     const verifyError = new Error('verify failed first');
     const sampleError = new Error('sample failed second');
     verifyGate.reject(verifyError);
-    await flushTicks();
-    sampleGate.reject(sampleError);
     await assert.rejects(tracedRun, (error) => {
-        assert.equal(error, sampleError);
+        assert.equal(error, verifyError);
         return true;
     });
+    sampleGate.reject(sampleError);
+    await flushTicks();
     const outcome = await journey.completeVerify();
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, verifyError);
@@ -151,6 +151,75 @@ await test('traced journey preserves falsy rejection reasons as failures', async
         assert.notEqual(journey.firstFailure(), null);
         assert.equal(journey.firstFailure().error, reason);
     }
+});
+
+await test('traced journey stops at the earliest failure without awaiting a never-settling peer', async () => {
+    const sampleGate = deferred();
+    const verifyGate = deferred();
+    const verifyFirst = createTracedJourney({
+        sampleFrames: () => sampleGate.promise,
+        verify: () => verifyGate.promise,
+    });
+    const verifyFirstRun = verifyFirst.runTraced();
+    verifyGate.reject(0);
+    await assert.rejects(verifyFirstRun, (error) => {
+        assert.equal(error, 0);
+        return true;
+    });
+    assert.equal(verifyFirst.peekSampleOutcome(), null);
+    assert.equal(verifyFirst.firstFailure().error, 0);
+
+    const sampleGate2 = deferred();
+    const verifyGate2 = deferred();
+    const sampleFirst = createTracedJourney({
+        sampleFrames: () => sampleGate2.promise,
+        verify: () => verifyGate2.promise,
+    });
+    const sampleError = new Error('sampling failed first');
+    const sampleFirstRun = sampleFirst.runTraced();
+    sampleGate2.reject(sampleError);
+    await assert.rejects(sampleFirstRun, (error) => {
+        assert.equal(error, sampleError);
+        return true;
+    });
+    assert.equal(sampleFirst.peekVerifyOutcome(), null);
+    assert.equal(sampleFirst.firstFailure().error, sampleError);
+
+    const sampleGate3 = deferred();
+    const pendingVerify = createTracedJourney({
+        sampleFrames: () => sampleGate3.promise,
+        verify: () => new Promise(() => {}),
+    });
+    const pendingRun = pendingVerify.runTraced();
+    sampleGate3.resolve('sampled');
+    assert.equal(await pendingRun, 'sampled');
+    assert.equal(pendingVerify.peekVerifyOutcome(), null);
+    assert.equal(pendingVerify.firstFailure(), null);
+});
+
+await test('traced journey does not stop on verify success while sampling still runs', async () => {
+    const sampleGate = deferred();
+    const verifyGate = deferred();
+    const journey = createTracedJourney({
+        sampleFrames: () => sampleGate.promise,
+        verify: () => verifyGate.promise,
+    });
+    let settled = false;
+    const tracedRun = journey.runTraced();
+    tracedRun.then(
+        () => {
+            settled = true;
+        },
+        () => {
+            settled = true;
+        },
+    );
+    verifyGate.resolve('verified');
+    await flushTicks();
+    assert.equal(settled, false);
+    sampleGate.resolve('sampled');
+    assert.equal(await tracedRun, 'sampled');
+    assert.equal(settled, true);
 });
 
 await test('diagnostic trace file naming labels only non-complete retained bytes partial', () => {
@@ -268,11 +337,12 @@ function endlessMultibyteTraceSession() {
     };
 }
 
-function fakePerformancePage(session) {
+function fakePerformancePage(session, { failSampling = false } = {}) {
     let sampleChunks = 0;
+    let completedSampleChunks = 0;
     return {
-        get sampleChunkCount() {
-            return sampleChunks;
+        get completedSampleChunks() {
+            return completedSampleChunks;
         },
         url: () => 'http://127.0.0.1:8000/play/sudoku',
         context: () => ({
@@ -281,11 +351,13 @@ function fakePerformancePage(session) {
         }),
         evaluate: async (...args) => {
             if (args.length === 2) {
+                if (failSampling) throw new Error('sampling broke');
                 sampleChunks++;
                 const delays = [10, 150, 150, 150];
                 await new Promise((resolve) =>
                     setTimeout(resolve, delays[Math.min(sampleChunks - 1, delays.length - 1)]),
                 );
+                completedSampleChunks++;
                 const frameCount = sampleChunks === 1 ? 75 : 20;
                 return {
                     times: Array.from({ length: frameCount }, (_, index) => index * 16.7),
@@ -325,6 +397,19 @@ async function waitFor(predicate, label) {
     throw new Error(`Timed out waiting for ${label}`);
 }
 
+async function waitForPendingProfile(directory) {
+    for (let attempt = 0; attempt < 600; attempt++) {
+        try {
+            const pending = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+            if (pending.journeyStatus === 'pending') return pending;
+        } catch {
+            // Profile not written yet.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error('Timed out waiting for pending profile');
+}
+
 await test('non-profile journey preserves concurrent sampling and verification', async () => {
     const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
     delete process.env.BROWSER_PROFILE_GAME;
@@ -355,7 +440,7 @@ await test('non-profile journey preserves concurrent sampling and verification',
             ),
             /verify failed/,
         );
-        await waitFor(() => failingPage.sampleChunkCount >= 4, 'background sampling to finish');
+        await waitFor(() => failingPage.completedSampleChunks >= 4, 'background sampling to finish');
         await flushTicks();
     } finally {
         if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
@@ -382,6 +467,10 @@ await test('profile journey traces only sampling and waits for verify before rep
         await waitFor(() => session.calls.includes('Tracing.end'), 'trace stop');
         assert.equal(verifyStarted, true);
         assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
+        const pending = await waitForPendingProfile(directory);
+        assert.equal(pending.journeyStatus, 'pending');
+        assert.equal(pending.trace.rawTraceFile, 'sudoku-solo-profile-trace.json');
+        assert.ok(pending.sample.frames >= MIN_FRAME_INTERVALS);
         gate.resolve();
         await run;
         const report = JSON.parse(await readFile(join(directory, 'sudoku-solo-performance.json'), 'utf8'));
@@ -389,6 +478,7 @@ await test('profile journey traces only sampling and waits for verify before rep
         assert.equal(report.qualifying, false);
         assert.ok(report.frames >= MIN_FRAME_INTERVALS);
         const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'complete');
         assert.equal(profile.trace.status, 'complete');
         assert.equal(profile.trace.rawTraceFile, 'sudoku-solo-profile-trace.json');
         assert.equal(profile.trace.partial, false);
@@ -424,6 +514,8 @@ await test('profile journey preserves sampled evidence when verify fails after s
     try {
         await waitFor(() => session.calls.includes('Tracing.end'), 'trace stop');
         assert.equal(verifyStarted, true);
+        const pending = await waitForPendingProfile(directory);
+        assert.equal(pending.journeyStatus, 'pending');
         const failure = new Error('late verify failure');
         gate.reject(failure);
         await assert.rejects(run, (error) => {
@@ -434,6 +526,7 @@ await test('profile journey preserves sampled evidence when verify fails after s
         assert.deepEqual(unhandled, []);
         assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
         const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'failed');
         assert.equal(profile.trace.status, 'complete');
         assert.equal(profile.trace.rawTraceFile, 'sudoku-solo-profile-trace.json');
         assert.ok(profile.sample.frames >= MIN_FRAME_INTERVALS);
@@ -466,6 +559,7 @@ await test('profile journey reports a falsy late verify rejection as failure wit
         });
         assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
         const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'failed');
         assert.ok(profile.sample.frames >= MIN_FRAME_INTERVALS);
         assert.match(profile.errors.join('\n'), /Journey failed: 0/);
     } finally {
@@ -492,6 +586,7 @@ await test('profile journey writes byte-exact retained bytes when truncation spl
         assert.equal(artifact[2046], 0xe2);
         assert.equal(artifact[2047], 0x82);
         const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'complete');
         assert.equal(profile.trace.status, 'truncated');
         assert.equal(profile.trace.partial, true);
         assert.equal(profile.trace.retainedBytes, 2048);
@@ -501,5 +596,61 @@ await test('profile journey writes byte-exact retained bytes when truncation spl
         if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
         else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
         await rm(directory, { recursive: true, force: true });
+    }
+});
+
+await test('profile journey writes failed diagnostics promptly when sampling fails and verify never settles', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    process.env.BROWSER_PROFILE_GAME = 'sudoku';
+    let directory = null;
+    try {
+        directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-samplefail-'));
+        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        await assert.rejects(
+            verifyPerformance(
+                performanceArgs(fakePerformancePage(session, { failSampling: true }), directory, () => new Promise(() => {})),
+            ),
+            /sampling broke/,
+        );
+        assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
+        const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'failed');
+        assert.equal(profile.sample, null);
+        assert.equal(profile.trace.status, 'complete');
+        assert.match(profile.errors.join('\n'), /sampling broke/);
+    } finally {
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+        if (directory !== null) await rm(directory, { recursive: true, force: true });
+    }
+});
+
+await test('profile journey stops sampling promptly on an early falsy verify failure', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    process.env.BROWSER_PROFILE_GAME = 'sudoku';
+    let directory = null;
+    try {
+        directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-earlyfail-'));
+        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        const page = fakePerformancePage(session);
+        await assert.rejects(
+            verifyPerformance(performanceArgs(page, directory, () => Promise.reject(0))),
+            (error) => {
+                assert.equal(error, 0);
+                return true;
+            },
+        );
+        await waitFor(() => page.completedSampleChunks >= 1, 'first sampling chunk to complete');
+        await flushTicks();
+        assert.equal(page.completedSampleChunks, 1);
+        assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
+        const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'failed');
+        assert.equal(profile.sample, null);
+        assert.match(profile.errors.join('\n'), /Journey failed: 0/);
+    } finally {
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+        if (directory !== null) await rm(directory, { recursive: true, force: true });
     }
 });

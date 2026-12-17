@@ -18,8 +18,27 @@ export function createTracedJourney({ sampleFrames, verify }) {
     let sampleOutcome = null;
     let verifyOutcome = null;
     let verifyCompletion = null;
+    let sampleCompletion = null;
+    let firstFailureSignal = null;
+    let signalFirstFailure = null;
+    const noteFailure = () => {
+        if (signalFirstFailure !== null) {
+            const signal = signalFirstFailure;
+            signalFirstFailure = null;
+            signal();
+        }
+    };
+    const firstFailure = () => {
+        const failures = [sampleOutcome, verifyOutcome]
+            .filter((outcome) => outcome !== null && !outcome.ok)
+            .sort((left, right) => left.order - right.order);
+        return failures[0] ?? null;
+    };
     const runTraced = async () => {
         if (verifyCompletion === null) {
+            firstFailureSignal = new Promise((resolve) => {
+                signalFirstFailure = resolve;
+            });
             let verifyPromise;
             try {
                 verifyPromise = Promise.resolve(verify());
@@ -35,27 +54,42 @@ export function createTracedJourney({ sampleFrames, verify }) {
                 },
                 (error) => {
                     verifyOutcome = { ok: false, error, order: ++sequence };
+                    noteFailure();
                     return verifyOutcome;
                 },
             );
+            let samplePromise;
+            try {
+                samplePromise = Promise.resolve(sampleFrames());
+            } catch (error) {
+                samplePromise = Promise.reject(error);
+            }
+            sampleCompletion = samplePromise.then(
+                (value) => {
+                    sampleOutcome = { ok: true, value, order: ++sequence };
+                    return sampleOutcome;
+                },
+                (error) => {
+                    sampleOutcome = { ok: false, error, order: ++sequence };
+                    noteFailure();
+                    return sampleOutcome;
+                },
+            );
         }
-        try {
-            const sampled = await sampleFrames();
-            sampleOutcome = { ok: true, value: sampled, order: ++sequence };
-            return sampled;
-        } catch (error) {
-            sampleOutcome = { ok: false, error, order: ++sequence };
-            throw error;
-        }
+        return Promise.race([
+            sampleCompletion.then((outcome) => {
+                if (!outcome.ok) throw outcome.error;
+                return outcome.value;
+            }),
+            firstFailureSignal.then(() => {
+                throw firstFailure().error;
+            }),
+        ]);
     };
     const completeVerify = async () => verifyCompletion ?? { ok: true, value: undefined };
-    const firstFailure = () => {
-        const failures = [sampleOutcome, verifyOutcome]
-            .filter((outcome) => outcome !== null && !outcome.ok)
-            .sort((left, right) => left.order - right.order);
-        return failures[0] ?? null;
-    };
-    return { runTraced, completeVerify, firstFailure };
+    const peekVerifyOutcome = () => verifyOutcome;
+    const peekSampleOutcome = () => sampleOutcome;
+    return { runTraced, completeVerify, firstFailure, peekVerifyOutcome, peekSampleOutcome };
 }
 
 export function diagnosticTraceFile(stem, trace) {
@@ -80,6 +114,8 @@ async function writeDiagnosticProfile({
     outcome,
     journeyError,
     journeyFailed = false,
+    journeyStatus = null,
+    reuseRawArtifact = false,
 }) {
     const stem = manifest.id + '-' + mode;
     const trace = outcome.trace;
@@ -88,7 +124,7 @@ async function writeDiagnosticProfile({
     let rawTraceFile = null;
     if (traceArtifact !== null) {
         rawTraceFile = traceArtifact.fileName;
-        await writeFile(join(output, rawTraceFile), trace.rawBytes);
+        if (!reuseRawArtifact) await writeFile(join(output, rawTraceFile), trace.rawBytes);
     }
     let chromium = report?.chromium ?? null;
     if (chromium === null) {
@@ -101,6 +137,7 @@ async function writeDiagnosticProfile({
     const profileDocument = {
         diagnosticOnly: true,
         qualifying: false,
+        journeyStatus,
         id: manifest.id,
         mode,
         profileGame: process.env.BROWSER_PROFILE_GAME,
@@ -162,11 +199,12 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         ? profile.resolveProfileSlug(profileEnv, manifest.id, typeof page.url === 'function' ? page.url() : undefined)
         : null;
     let rawIntervals = null;
+    let tracedJourney = null;
     // Sample in short chunks accumulated here: some journeys reload the page
     // mid-verify, which destroys a single long-lived evaluate context. The
     // first warmup intervals are discarded so one-time JIT and raster/shader
     // priming do not masquerade as the sustained frame rate during play.
-    const sampleFrames = async () => {
+    const sampleFrames = async (isCancelled = null) => {
         const intervals = [];
         let peakHeapBytes = 0;
         let width = 0;
@@ -175,6 +213,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         let measuredStart;
         const deadline = performance.now() + 90000;
         while (performance.now() < deadline) {
+            if (isCancelled?.()) throw new Error('Browser frame sampling stopped after the traced journey failed');
             let chunk;
             try {
                 chunk = await page.evaluate(
@@ -241,6 +280,8 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     let sample = null;
     let journeyError = null;
     let journeyFailed = false;
+    let journeyStatus = null;
+    let diagnosticRawWritten = false;
     let traceOutcome = null;
     let visibilityStart = null;
     let visibilityEnd = null;
@@ -248,11 +289,12 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     if (profileSlug) {
         visibilityStart = await profile.samplePageVisibility(page);
         // Scope the trace to frame sampling: verify starts inside the traced
-        // run, sampling completion stops the trace, and the full verify
-        // outcome is awaited below before any report or gate check.
-        const tracedJourney = createTracedJourney({
+        // run, sampling completion or the earliest failure stops it without
+        // awaiting the pending peer, and no report or gate check runs until
+        // both operations have succeeded.
+        tracedJourney = createTracedJourney({
             sampleFrames: async () => {
-                const sampled = await sampleFrames();
+                const sampled = await sampleFrames(() => tracedJourney?.firstFailure() !== null);
                 const { chronologicalIntervals, ...tracedSample } = sampled;
                 rawIntervals = chronologicalIntervals;
                 return tracedSample;
@@ -261,11 +303,52 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         });
         traceOutcome = await profile.runWithBrowserTrace({ page, run: tracedJourney.runTraced });
         sample = traceOutcome.result;
-        await tracedJourney.completeVerify();
+        if (sample === null) {
+            const sampleOutcome = tracedJourney.peekSampleOutcome();
+            if (sampleOutcome !== null && sampleOutcome.ok) sample = sampleOutcome.value;
+        }
         const firstFailure = tracedJourney.firstFailure();
         journeyFailed = firstFailure !== null || traceOutcome.failed === true;
         journeyError = firstFailure ? firstFailure.error : traceOutcome.error;
-        visibilityEnd = await profile.samplePageVisibility(page);
+        if (!journeyFailed && tracedJourney.peekVerifyOutcome() === null) {
+            // Sampling succeeded but verify is still running: persist the
+            // bounded trace and a pending profile before awaiting it, so an
+            // outer timeout cannot lose the already-captured trace.
+            journeyStatus = 'pending';
+            visibilityEnd = await profile.samplePageVisibility(page);
+            try {
+                await writeDiagnosticProfile({
+                    profile,
+                    page,
+                    output,
+                    manifest,
+                    mode,
+                    report: sample ? { id: manifest.id, mode, playableMs, ...sample } : null,
+                    rawIntervals,
+                    visibilityStart,
+                    visibilityEnd,
+                    outcome: traceOutcome,
+                    journeyError,
+                    journeyFailed: false,
+                    journeyStatus,
+                });
+                diagnosticRawWritten = traceOutcome.trace.rawBytes !== null;
+            } catch (error) {
+                console.error('Browser profile diagnostics failed', error);
+            }
+            const verifyOutcome = await tracedJourney.completeVerify();
+            visibilityEnd = await profile.samplePageVisibility(page);
+            if (!verifyOutcome.ok) {
+                journeyFailed = true;
+                journeyError = verifyOutcome.error;
+                journeyStatus = 'failed';
+            } else {
+                journeyStatus = 'complete';
+            }
+        } else {
+            journeyStatus = journeyFailed ? 'failed' : 'complete';
+            visibilityEnd = await profile.samplePageVisibility(page);
+        }
     } else {
         sample = await runJourney();
     }
@@ -285,6 +368,8 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                     outcome: traceOutcome,
                     journeyError,
                     journeyFailed,
+                    journeyStatus: journeyStatus ?? 'failed',
+                    reuseRawArtifact: diagnosticRawWritten,
                 });
             } catch (error) {
                 console.error('Browser profile diagnostics failed', error);
@@ -318,6 +403,8 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                 outcome: traceOutcome,
                 journeyError,
                 journeyFailed,
+                journeyStatus,
+                reuseRawArtifact: diagnosticRawWritten,
             });
         } catch (error) {
             profileWriteError = error;
