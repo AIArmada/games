@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GameMode, Locale } from './contracts';
+import { negotiateLocale, parseLocale } from './locale';
 
 export const messages = {
     en: {
@@ -105,19 +106,15 @@ export const messages = {
 } satisfies Record<Locale, Record<string, string>>;
 
 function browserLocale(): Locale {
-    for (const language of navigator.languages) {
-        const primary = language.toLowerCase().split('-')[0];
-        if (primary === 'en' || primary === 'ms') return primary;
-    }
-    return 'en';
+    return negotiateLocale(navigator.languages);
 }
 
 export function useLocale() {
     const [locale, setLocale] = useState<Locale>(() => {
         if (typeof window === 'undefined') return 'en';
         try {
-            const stored = window.localStorage.getItem('portal.locale');
-            if (stored === 'en' || stored === 'ms') return stored;
+            const stored = parseLocale(window.localStorage.getItem('portal.locale'));
+            if (stored) return stored;
         } catch {
             return browserLocale();
         }

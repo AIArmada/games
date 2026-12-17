@@ -25,6 +25,22 @@ try {
     const response = await page.goto(origin + '/offline/index.html');
     assert.ok(response?.ok());
     await page.getByText('Library ready', { exact: true }).waitFor({ timeout: 120_000 });
+    const language = page.getByRole('combobox', { name: 'Language' });
+    assert.deepEqual(
+        await language.locator('option').evaluateAll((options) =>
+            options.map((option) => [option.value, option.textContent, option.lang]),
+        ),
+        [
+            ['en', 'English', 'en'],
+            ['ms', 'Bahasa Melayu', 'ms'],
+        ],
+    );
+    await language.selectOption('ms');
+    await page.getByText('Pustaka sedia', { exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ms');
+    await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await page.getByText('Library ready', { exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     const cached = await page.evaluate(async () => {
         const names = (await caches.keys()).filter((name) => name.startsWith('playroom-offline-'));
         const urls = await Promise.all(

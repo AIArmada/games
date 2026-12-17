@@ -82,6 +82,59 @@ fn rejects_invalid_manifest_fields() {
 }
 
 #[test]
+fn supported_locale_translations_are_exact_unique_and_roundtrip() {
+    let manifest = valid();
+    let parsed = Manifest::parse("test-game", &manifest.to_string()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), manifest);
+
+    let mut reordered = valid();
+    let en = reordered["translations"]["en"].clone();
+    reordered["translations"].as_object_mut().unwrap().remove("en");
+    reordered["translations"]["en"] = en;
+    assert!(Manifest::parse("test-game", &reordered.to_string()).is_ok());
+
+    for locale in ["en", "ms"] {
+        let mut manifest = valid();
+        manifest["translations"].as_object_mut().unwrap().remove(locale);
+        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "missing {locale}");
+    }
+    for locale in ["zh-Hans", "ta", "EN", "en-US", "ms-MY", " en", "ms ", ""] {
+        let mut manifest = valid();
+        manifest["translations"][locale] = manifest["translations"]["en"].clone();
+        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "extra {locale:?}");
+    }
+    for (remove, add) in [("en", "EN"), ("en", "en-US"), ("ms", "MS"), ("ms", "ms-MY")] {
+        let mut manifest = valid();
+        let translation = manifest["translations"][remove].clone();
+        manifest["translations"].as_object_mut().unwrap().remove(remove);
+        manifest["translations"][add] = translation;
+        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "{add} replaces {remove}");
+    }
+    for locale in ["en", "ms"] {
+        for field in ["title", "description", "category"] {
+            for blank in ["", " "] {
+                let mut manifest = valid();
+                manifest["translations"][locale][field] = json!(blank);
+                assert!(
+                    Manifest::parse("test-game", &manifest.to_string()).is_err(),
+                    "blank {field} for {locale}"
+                );
+            }
+        }
+    }
+    let text = valid().to_string();
+    for locale in ["en", "ms"] {
+        let translation = valid()["translations"][locale].to_string();
+        let duplicate = text.replace(
+            &format!("\"translations\":{{\"{locale}\":"),
+            &format!("\"translations\":{{\"{locale}\":{translation},\"{locale}\":"),
+        );
+        assert_ne!(duplicate, text);
+        assert!(Manifest::parse("test-game", &duplicate).is_err(), "duplicate {locale}");
+    }
+}
+
+#[test]
 fn per_mode_player_ranges_are_independent() {
     let mut manifest = valid();
     manifest["modes"]["party"] = capability("party");
