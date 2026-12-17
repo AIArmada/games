@@ -1,4 +1,6 @@
-export type Locale = 'en' | 'ms';
+import supportedLocales from './supported-locales.json';
+
+export type Locale = keyof typeof supportedLocales;
 
 export type LocalMode = 'local-duel' | 'local-turns' | 'local-split';
 export type GameMode = 'solo' | 'party' | LocalMode;

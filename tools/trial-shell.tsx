@@ -4,6 +4,7 @@ import type { GameManifest, GameProps } from '../resources/js/features/games/con
 import { messages, useLocale } from '../resources/js/features/games/localization';
 import CartridgeBoundary from '../resources/js/features/games/CartridgeBoundary';
 import GameMenuButton from '../resources/js/features/games/GameMenuButton';
+import LocaleSelect from '../resources/js/features/games/LocaleSelect';
 import { GameMenuProvider } from '../resources/js/features/games/gameMenu';
 import SkipToContent from '../resources/js/features/games/SkipToContent';
 
@@ -25,14 +26,11 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
                 <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20" />
                 <label className="flex items-center gap-2 text-sm font-semibold">
                     {messages[locale].language}
-                    <select
+                    <LocaleSelect
+                        locale={locale}
+                        onLocaleChange={setLocale}
                         className="rounded-xl border border-[#d9d4c9] bg-white px-3 py-2"
-                        value={locale}
-                        onChange={(event) => setLocale(event.target.value === 'ms' ? 'ms' : 'en')}
-                    >
-                        <option value="en">English</option>
-                        <option value="ms">Bahasa Melayu</option>
-                    </select>
+                    />
                 </label>
             </header>
             <main id="main-content" tabIndex={-1} className="grid w-full gap-4 pb-10">

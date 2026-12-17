@@ -208,6 +208,48 @@ await test('strict capability validation rejects obsolete and inconsistent decla
     assert.throws(() => validateModes({ ...manifest, modes: ['solo'] }));
 });
 
+await test('manifest translations require exactly the supported locales', (t) => {
+    const manifest = JSON.parse(readFileSync('games/fast-tap/game.json', 'utf8'));
+    assert.doesNotThrow(() => validateModes(manifest));
+    const reordered = structuredClone(manifest);
+    reordered.translations = { ms: manifest.translations.ms, en: manifest.translations.en };
+    assert.doesNotThrow(() => validateModes(reordered));
+    for (const locale of ['en', 'ms']) {
+        const invalid = structuredClone(manifest);
+        delete invalid.translations[locale];
+        assert.throws(() => validateModes(invalid), /exactly match the supported locales/, locale);
+    }
+    for (const locale of ['zh-Hans', 'ta', 'EN', 'en-US', 'ms-MY', ' en', 'ms ']) {
+        const invalid = structuredClone(manifest);
+        invalid.translations[locale] = structuredClone(manifest.translations.en);
+        assert.throws(() => validateModes(invalid), /exactly match the supported locales/, locale);
+    }
+    for (const [remove, add] of [
+        ['en', 'EN'],
+        ['en', 'en-US'],
+        ['ms', 'MS'],
+        ['ms', 'ms-MY'],
+    ]) {
+        const invalid = structuredClone(manifest);
+        invalid.translations[add] = invalid.translations[remove];
+        delete invalid.translations[remove];
+        assert.throws(() => validateModes(invalid), /exactly match the supported locales/, add);
+    }
+    for (const locale of ['en', 'ms']) {
+        for (const field of ['title', 'description', 'category']) {
+            const invalid = structuredClone(manifest);
+            invalid.translations[locale][field] = ' ';
+            assert.throws(() => validateModes(invalid), /Invalid translation/, locale + ' ' + field);
+        }
+    }
+
+    const options = fixture(t);
+    options.spec.manifest.translations['zh-Hans'] = structuredClone(options.spec.manifest.translations.en);
+    writeFileSync(join(options.source, 'cartridge.json'), JSON.stringify(options.spec));
+    assert.throws(() => createCartridge(options), /exactly match the supported locales/);
+    assert.deepEqual(readdirSync(join(options.root, 'games')), []);
+});
+
 await test('cooperative manifest requires multiple server players and turn-based timing', () => {
     const relay = JSON.parse(readFileSync('games/circuit-relay/game.json', 'utf8'));
     assert.doesNotThrow(() => validateModes(relay));
