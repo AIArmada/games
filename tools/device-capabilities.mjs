@@ -77,6 +77,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
             true,
             'Activating the skip link must focus main content',
         );
+        await page.getByRole('main').evaluate((element) => element.blur());
         for (const width of [360, 641, 768, 1024, 1280]) {
             await page.setViewportSize({ width, height: width === 360 ? 800 : 900 });
             await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
@@ -153,6 +154,12 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
                 metrics.headerRect && metrics.headerRect.width <= width && metrics.headerRect.x >= 0,
                 'App header must fit ' + width + 'px',
             );
+            if (width === 360) {
+                assert.ok(
+                    metrics.headerRect.height <= 160,
+                    'Guest portal header must fit two compact rows at 360px in English: ' + metrics.headerRect.height,
+                );
+            }
             assert.ok(
                 metrics.svgRect && metrics.svgRect.width >= 240,
                 'Optical hero artwork must render at ' + width + 'px',
@@ -260,6 +267,27 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
             'none',
             'Hero artwork must return after media emulation is restored',
         );
+        const localizedContext = await browser.newContext({ locale: 'ms-MY', viewport: { width: 360, height: 800 } });
+        try {
+            const localized = await localizedContext.newPage();
+            await localized.goto(base + '/');
+            await localized.getByRole('heading', { name: 'Keceriaan untuk semua.' }).waitFor();
+            const localizedState = await localized.evaluate(() => ({
+                scrollWidth: document.documentElement.scrollWidth,
+                innerWidth,
+            }));
+            assert.ok(
+                localizedState.scrollWidth <= localizedState.innerWidth + 1,
+                'Malay catalog must not scroll horizontally at 360px: ' + localizedState.scrollWidth,
+            );
+            const headerBox = await localized.locator('header').boundingBox();
+            assert.ok(
+                headerBox && headerBox.height <= 160,
+                'Guest portal header must fit two compact rows at 360px in Malay: ' + headerBox?.height,
+            );
+        } finally {
+            await localizedContext.close();
+        }
     }
 
     const withoutGraphics = await chromium.launch({ args: ['--disable-webgl'] });

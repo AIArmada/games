@@ -41,21 +41,29 @@ export default function PortalLayout({
         >
             {!presentation && <SkipToContent locale={locale} />}
             {!presentation && !appFrame && (
-                <header className="glass-surface mx-3 mt-3 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-[1.75rem] px-4 py-3 min-[641px]:mx-6 sm:px-6 lg:mx-auto">
-                    <Link href="/" className="glass-brand flex items-center gap-2 text-2xl font-black tracking-tight">
-                        <span className="glass-brand-tile grid size-10 place-items-center rounded-2xl">P</span>
+                <header className="glass-surface mx-3 mt-3 flex max-w-6xl flex-wrap items-center justify-between gap-2 rounded-[1.75rem] px-3 py-2 min-[641px]:mx-6 sm:gap-3 sm:px-6 sm:py-3 lg:mx-auto">
+                    <Link
+                        href="/"
+                        className="glass-brand flex items-center gap-1.5 text-lg font-black tracking-tight sm:gap-2 sm:text-2xl"
+                    >
+                        <span className="glass-brand-tile grid size-9 place-items-center rounded-xl sm:size-10 sm:rounded-2xl">
+                            P
+                        </span>
                         {copy.brand}
                     </Link>
-                    <Link href="/party" className="glass-action glass-action-primary rounded-full px-5 py-3 text-sm">
+                    <Link
+                        href="/party"
+                        className="glass-action glass-action-primary rounded-full px-3 py-2 text-xs sm:px-5 sm:py-3 sm:text-sm"
+                    >
                         {copy.party}
                     </Link>
                     {!hideAccount && <AccountControls locale={locale} />}
                     <label className="flex items-center gap-2 text-sm font-semibold">
-                        {copy.language}
+                        <span className="sr-only sm:not-sr-only">{copy.language}</span>
                         <LocaleSelect
                             locale={locale}
                             onLocaleChange={onLocaleChange}
-                            className="glass-action glass-action-secondary rounded-full px-4 py-2"
+                            className="glass-action glass-action-secondary rounded-full px-2 py-2 text-xs sm:px-4 sm:text-sm"
                         />
                     </label>
                 </header>
