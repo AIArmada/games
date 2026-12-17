@@ -1313,6 +1313,7 @@ jobs:
                       sleep 2
                   done
                   curl --fail --silent "$APP_URL/up" >/dev/null
+                  rm -f browser-artifacts/release-preflight.json
                   node tools/release-preflight.mjs "$APP_URL" --local
                   if [[ "$ROOM_LOAD_PROFILE" == sustained ]]; then
                       set -o pipefail
@@ -1324,6 +1325,11 @@ jobs:
                   kill "$server" "$reverb"
                   wait "$server" "$reverb" || true
                   trap - EXIT
+            - name: Bind packaged preflight evidence
+              run: |
+                  npm run release:package -- evidence release-artifacts/stage release-artifacts/games-linux-x64.tar.gz browser-artifacts/release-preflight.json "$GITHUB_SHA"
+                  output="release-artifacts/games-linux-x64.preflight.json"
+                  test -f "$output" && test ! -L "$output" && test -s "$output"
             - name: Multiplayer load evidence
               if: always()
               uses: actions/upload-artifact@v4
@@ -1338,4 +1344,5 @@ jobs:
                   path: |
                       release-artifacts/games-linux-x64.tar.gz
                       release-artifacts/games-linux-x64.tar.gz.sha256
+                      release-artifacts/games-linux-x64.preflight.json
                   if-no-files-found: error
