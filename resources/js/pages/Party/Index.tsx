@@ -49,6 +49,7 @@ export default function Index({
     const [copied, setCopied] = useState(false);
     const generation = useRef(0);
     const invalidateRef = useRef<(() => void) | null>(null);
+    const admissionController = useRef<AbortController | null>(null);
     const [connected, setConnected] = useState(false);
     const [realtimeConnected, setRealtimeConnected] = useState(false);
     const [realtimeControls, setRealtimeControls] = useState<RealtimeControls | null>(null);
@@ -234,6 +235,7 @@ export default function Index({
     }, [presenting, presentationChannel]);
 
     function forget() {
+        admissionController.current?.abort();
         generation.current++;
         exitPresentation();
         remember(null);
@@ -390,7 +392,7 @@ export default function Index({
         });
         setRealtimeControls(socket.controls);
         function visibility() {
-            if (document.hidden) socket.suspend();
+            if (document.hidden || !navigator.onLine) socket.suspend();
             else socket.resume();
         }
         function offline() {
@@ -432,11 +434,27 @@ export default function Index({
         return () => window.clearTimeout(timer);
     }, [room?.expires_at, room?.next_admission_expiry_at, room?.round?.next_refresh_at, room?.server_now_ms]);
 
+    useEffect(() => {
+        return () => {
+            admissionController.current?.abort();
+            admissionController.current = null;
+        };
+    }, []);
+
     async function admit(path: string) {
+        admissionController.current?.abort();
+        const controller = new AbortController();
+        admissionController.current = controller;
+        const capturedGeneration = generation.current;
+        const active = () =>
+            admissionController.current === controller &&
+            !controller.signal.aborted &&
+            capturedGeneration === generation.current;
         setBusy(true);
         setError(null);
         try {
-            const admission = await roomRequest<Admission>(path, 'POST');
+            const admission = await roomRequest<Admission>(path, 'POST', undefined, controller.signal);
+            if (!active()) return;
             const next = { code: admission.code, channel: admission.room.channel };
             generation.current++;
             remember(next);
@@ -445,9 +463,13 @@ export default function Index({
             setCredentials(next);
             setCopied(false);
         } catch (failure) {
+            if (!active()) return;
             setError(failure instanceof RoomError ? failure.status : 0);
         } finally {
-            setBusy(false);
+            if (admissionController.current === controller) {
+                admissionController.current = null;
+                setBusy(false);
+            }
         }
     }
 

@@ -35,7 +35,7 @@ function RealtimeFrame({ cartridge: Cartridge, clock, endsAt, now, realtime, ...
     useEffect(() => {
         let frame: number;
         function update() {
-            const estimated = realtime
+            const estimated = realtime?.ready()
                 ? realtime.serverNow()
                 : clock.current.server + performance.now() - clock.current.local;
             setFrameNow(Math.min(endsAt, estimated));
