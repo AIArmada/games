@@ -4,6 +4,24 @@ export const playable = (page) => page.getByTestId('congkak-pit-0');
 
 const RESULT = '[data-testid="congkak-result"]';
 
+async function ensureInstructions(page) {
+    const howto = page.getByTestId('congkak-howto');
+    if ((await howto.getAttribute('aria-expanded')) !== 'true') await howto.click();
+    assert.equal(await howto.getAttribute('aria-expanded'), 'true');
+}
+
+async function switchLocale(page, from, to) {
+    const width = await page.evaluate(() => window.innerWidth);
+    const label = from === 'en' ? 'Language' : 'Bahasa';
+    if (width >= 768) {
+        await page.getByRole('combobox', { name: label }).selectOption(to);
+        return;
+    }
+    await page.getByTestId('appbar-account').click();
+    await page.getByRole('combobox', { name: label }).selectOption(to);
+    await page.getByTestId('app-sheet-close').click();
+}
+
 async function signature(page) {
     return page.evaluate(() =>
         [...document.querySelectorAll('[data-testid^="congkak-pit-"],[data-testid^="congkak-store-"]')]
@@ -18,8 +36,7 @@ export default async function verify({ page, output, mode }) {
     assert.equal(await page.getByTestId('congkak-turn').getAttribute('data-player'), '0');
     assert.equal(await page.getByTestId('congkak-pit-8').isDisabled(), true);
     assert.equal(await page.getByTestId('congkak-pit-14').isDisabled(), true);
-    const howto = page.getByTestId('congkak-howto');
-    if ((await howto.getAttribute('aria-expanded')) !== 'true') await howto.click();
+    await ensureInstructions(page);
     const instructionsEn = await page.getByTestId('congkak-instructions').textContent();
     assert.ok(instructionsEn.includes('only when the opposite pit holds seeds'));
 
@@ -96,9 +113,10 @@ export default async function verify({ page, output, mode }) {
     assert.equal(await page.getByTestId('congkak-turn').getAttribute('data-player'), '0');
     assert.match(await page.getByTestId('congkak-pit-0').getAttribute('aria-label'), /7 seeds/);
 
-    await page.getByRole('combobox', { name: 'Language' }).selectOption('ms');
+    await switchLocale(page, 'en', 'ms');
     await page.getByRole('heading', { name: 'Congkak' }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'ms');
+    await ensureInstructions(page);
     const instructionsMs = await page.getByTestId('congkak-instructions').textContent();
     assert.ok(instructionsMs.includes('hanya apabila lubang seberang berisi'));
     assert.match(await page.getByTestId('congkak-pit-0').getAttribute('aria-label'), /Pemain 1 lubang 1, 7 biji/);
@@ -130,9 +148,7 @@ export default async function verify({ page, output, mode }) {
     assert.ok(boxes.every((box) => box.width >= 44 && box.height >= 44));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: output + '/congkak-local-mobile-ms.png', fullPage: true });
-    await page.getByTestId('appbar-account').click();
-    await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
-    await page.getByTestId('app-sheet-close').click();
+    await switchLocale(page, 'ms', 'en');
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     assert.match(await page.getByTestId('congkak-howto').textContent(), /How to play/);
     assert.equal((await page.getByTestId('congkak-new-game').textContent()).trim(), 'New game');
