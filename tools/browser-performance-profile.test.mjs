@@ -131,18 +131,24 @@ await test('trace summary aggregates only watched events by name and thread', ()
         summary.watched.map((event) => event.name),
         ['Layout', 'Paint', 'RunTask'],
     );
-    assert.deepEqual(summary.watched.find((event) => event.name === 'RunTask'), {
-        name: 'RunTask',
-        count: 2,
-        totalDurationMs: 3,
-        threads: { '1:2': { count: 2, totalDurationMs: 3 } },
-    });
-    assert.deepEqual(summary.watched.find((event) => event.name === 'Layout'), {
-        name: 'Layout',
-        count: 1,
-        totalDurationMs: 0,
-        threads: { '1:2': { count: 1, totalDurationMs: 0 } },
-    });
+    assert.deepEqual(
+        summary.watched.find((event) => event.name === 'RunTask'),
+        {
+            name: 'RunTask',
+            count: 2,
+            totalDurationMs: 3,
+            threads: { '1:2': { count: 2, totalDurationMs: 3 } },
+        },
+    );
+    assert.deepEqual(
+        summary.watched.find((event) => event.name === 'Layout'),
+        {
+            name: 'Layout',
+            count: 1,
+            totalDurationMs: 0,
+            threads: { '1:2': { count: 1, totalDurationMs: 0 } },
+        },
+    );
     assert.throws(() => summarizeTrace({}), TypeError);
     assert.equal(
         TRACE_CATEGORIES,
@@ -318,12 +324,15 @@ await test('trace runner drains a bounded stream and always closes handles and d
         streamCompression: 'none',
     });
     assert.equal(outcome.trace.truncated, false);
-    assert.deepEqual(outcome.trace.summary.watched.find((event) => event.name === 'RunTask'), {
-        name: 'RunTask',
-        count: 1,
-        totalDurationMs: 1.5,
-        threads: { '1:2': { count: 1, totalDurationMs: 1.5 } },
-    });
+    assert.deepEqual(
+        outcome.trace.summary.watched.find((event) => event.name === 'RunTask'),
+        {
+            name: 'RunTask',
+            count: 1,
+            totalDurationMs: 1.5,
+            threads: { '1:2': { count: 1, totalDurationMs: 1.5 } },
+        },
+    );
     const start = cdp.calls.find((call) => call[1] === 'Tracing.start');
     assert.equal(start[2].transferMode, 'ReturnAsStream');
     assert.equal(start[2].categories, TRACE_CATEGORIES);

@@ -411,8 +411,7 @@ export async function runWithBrowserTrace({
                     ? {
                           dataLossOccurred: completeEvent.dataLossOccurred === true,
                           hasStream: traceStreamHandle !== null,
-                          traceFormat:
-                              typeof completeEvent.traceFormat === 'string' ? completeEvent.traceFormat : null,
+                          traceFormat: typeof completeEvent.traceFormat === 'string' ? completeEvent.traceFormat : null,
                           streamCompression:
                               typeof completeEvent.streamCompression === 'string'
                                   ? completeEvent.streamCompression
