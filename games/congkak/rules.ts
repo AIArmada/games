@@ -135,7 +135,8 @@ export function applyMove(state: GameState, pit: number): GameState {
         break;
     }
 
-    // Oversized hands can exceed the drop cap; reject the move instead of losing seeds.
+    // Defensive bound: valid boards (total ≤ 98) never reach the drop cap, but
+    // never return a partial board if a hand somehow outlasts it.
     if (hand > 0) return state;
 
     const lastMove: MoveInfo = { player, from: pit, lastIndex: pos, captured, freeTurn, relays };

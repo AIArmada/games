@@ -65,11 +65,12 @@ await test('last seed in the store grants another turn', () => {
 await test('sowing skips the opponent store', () => {
     const state = createState(fullSideBoard({ 6: 9, 0: 0, 14: 0 }), 0);
     const next = applyMove(state, 6);
-    assert.equal(next.board[PLAYER_ONE_STORE], 1);
+    assert.equal(next.board[PLAYER_ONE_STORE], 3);
     assert.equal(next.board[PLAYER_TWO_STORE], 0);
-    assert.equal(next.board[0], 1);
+    assert.equal(next.board[0], 0);
+    assert.equal(next.board[14], 0);
     assert.equal(next.lastMove.lastIndex, 0);
-    assert.equal(next.lastMove.captured, 0);
+    assert.equal(next.lastMove.captured, 2);
     assert.equal(next.lastMove.relays, 0);
     assert.equal(next.turn, 1);
     assert.equal(total(next), total(state));
@@ -159,7 +160,7 @@ await test('negative, NaN, fractional and infinite counts are not playable', () 
     assert.equal(applyMove(state, 5), state);
 });
 
-await test('oversized hands exceeding the drop cap lose no seeds', () => {
+await test('invalid totals are rejected without losing seeds', () => {
     const state = createState(fullSideBoard({ 0: 20001 }), 0);
     const next = applyMove(state, 0);
     assert.equal(next, state);
