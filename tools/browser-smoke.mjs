@@ -14,6 +14,13 @@ import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
 import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
+import {
+    browserLaunchArgs,
+    browserSessionPlan,
+    runWithCleanup,
+    shouldVerifyWebGL2Rendering,
+    verifyWebGL2Rendering,
+} from './browser-rendering.mjs';
 
 async function installPresentationWakeProbe(page) {
     await page.evaluate(() => {
@@ -249,56 +256,7 @@ async function verifyPresentationFullscreenLifecycle(page, presentation) {
     }
 }
 
-const modulePath = process.env.PLAYWRIGHT_MODULE;
-const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
-const requested = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
-const target = new URL(requested);
-const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
-const base = releaseOrigin(requested, local);
-const secure = target.protocol === 'https:';
-if (!local) {
-    assert.equal(process.env.BROWSER_APPROVED_STAGING, base, 'Explicit staging origin approval is required');
-    assert.equal(process.argv[2], 'fast-tap', 'Remote qualification is limited to the scoped Fast Tap journey');
-}
-const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
-const selected = cartridges(process.argv[2]);
-const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
-assert.ok(['all', 'solo-local', 'party', 'application'].includes(suite), 'Unknown browser test suite: ' + suite);
-assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
-const browserModes = suite === 'all' || suite === 'solo-local';
-const partyModes = suite === 'all' || suite === 'party';
-assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot select a cartridge');
-await mkdir(output, { recursive: true });
-
-const browser = await chromium.launch({
-    args: ['--enable-precise-memory-info', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-});
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-await installLifecycleProbe(context);
-const page = await context.newPage();
-const errors = [];
-let hostRoomReads = 0;
-let hostInvalidations = 0;
-let createdRoom = null;
-const hostSocketProtocols = new Set();
-page.on('request', (request) => {
-    if (request.method() === 'GET' && /\/api\/rooms\/[A-Z]{4}$/.test(request.url())) hostRoomReads++;
-});
-page.on('websocket', (socket) => {
-    hostSocketProtocols.add(new URL(socket.url()).protocol);
-    socket.on('framereceived', ({ payload }) => {
-        if (String(payload).includes('RoomChanged')) hostInvalidations++;
-    });
-});
-page.on('pageerror', (error) => errors.push(error.message));
-
-try {
-    if (!process.argv[2] && browserModes) {
-        verifyHeldInput();
-        verifyGamepads();
-        await verifyLifecycleProbe(browser);
-    }
-    if (!process.argv[2] && partyModes) verifyPlaylistSelection();
+async function verifyCatalog(page, base, selected, output, screenshotName) {
     const landing = await page.goto(base);
     assert.ok(landing?.ok());
     assert.match(landing.headers()['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
@@ -343,9 +301,12 @@ try {
         const href = Object.keys(manifest.modes).some((mode) => mode !== 'party') ? '/play/' + manifest.id : '/party';
         assert.equal(await heading.locator('xpath=ancestor::a').getAttribute('href'), href);
     }
-    await page.screenshot({ path: output + '/catalog.png', fullPage: true });
+    await page.screenshot({ path: output + '/' + screenshotName, fullPage: true });
+}
 
-    for (const { directory, manifest } of selected.filter(({ manifest }) => browserModes && manifest.modes.solo)) {
+async function verifyBrowserJourneys({ page, browser, context, base, output, errors, journeys }) {
+    let exercisedWebGL2 = false;
+    for (const { directory, manifest, renderer } of journeys.filter(({ mode }) => mode === 'solo')) {
         await page.setViewportSize({ width: 1280, height: 900 });
         const started = performance.now();
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
@@ -359,6 +320,7 @@ try {
             playable,
             verify: () => verify({ page, browser, base, output, errors }),
         });
+        if (renderer === 'webgl2') exercisedWebGL2 = true;
         const before = await lifecycleSnapshot(page);
         await page.getByRole('link', { name: /All games/ }).click();
         await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
@@ -376,42 +338,144 @@ try {
         console.log('Browser solo journey passed: ' + manifest.id);
     }
 
-    for (const { directory, manifest } of browserModes ? selected : []) {
-        for (const mode of Object.keys(manifest.modes).filter((mode) => mode.startsWith('local-'))) {
-            const started = performance.now();
-            await page.locator('a[href="/play/' + manifest.id + '"]').click();
-            const labels = {
-                'local-duel': 'Two players on this device',
-                'local-turns': 'Pass and play',
-                'local-split': 'Split-screen',
-            };
-            const label = labels[mode];
-            assert.ok(label, 'Missing browser journey label for ' + mode);
-            if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
-                await page.getByRole('button', { name: label, exact: true }).click();
-            }
-            const { default: verify, playable } = await import(
-                pathToFileURL(resolve(directory, 'local.test.mjs')).href
-            );
-            await verifyPerformance({
-                page,
-                output,
-                manifest,
-                mode,
-                started,
-                playable,
-                verify: () => verify({ page, context, output, mode }),
-            });
-            const before = await lifecycleSnapshot(page);
-            await page.getByRole('link', { name: /All games/ }).click();
-            await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
-            await page.waitForFunction(() => window.__cartridgeLifecycle().active === 0);
-            const after = await lifecycleSnapshot(page);
-            assert.equal(after.documentId, before.documentId);
-            assert.equal(after.detached, 0);
-            console.log('Browser ' + mode + ' passed: ' + manifest.id);
+    for (const { directory, manifest, mode, renderer } of journeys.filter(({ mode }) => mode !== 'solo')) {
+        const started = performance.now();
+        await page.locator('a[href="/play/' + manifest.id + '"]').click();
+        const labels = {
+            'local-duel': 'Two players on this device',
+            'local-turns': 'Pass and play',
+            'local-split': 'Split-screen',
+        };
+        const label = labels[mode];
+        assert.ok(label, 'Missing browser journey label for ' + mode);
+        if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
+            await page.getByRole('button', { name: label, exact: true }).click();
         }
+        const { default: verify, playable } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
+        await verifyPerformance({
+            page,
+            output,
+            manifest,
+            mode,
+            started,
+            playable,
+            verify: () => verify({ page, context, output, mode }),
+        });
+        if (renderer === 'webgl2') exercisedWebGL2 = true;
+        const before = await lifecycleSnapshot(page);
+        await page.getByRole('link', { name: /All games/ }).click();
+        await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+        await page.waitForFunction(() => window.__cartridgeLifecycle().active === 0);
+        const after = await lifecycleSnapshot(page);
+        assert.equal(after.documentId, before.documentId);
+        assert.equal(after.detached, 0);
+        console.log('Browser ' + mode + ' passed: ' + manifest.id);
     }
+    return exercisedWebGL2;
+}
+
+async function verifySupplementalDomJourneys({ chromium, base, selected, output, journeys }) {
+    const args = browserLaunchArgs('dom');
+    console.log('Browser lane launch', {
+        lane: 'dom',
+        args,
+        journeys: journeys.map(({ manifest, mode }) => manifest.id + ':' + mode),
+    });
+    const browser = await chromium.launch({ args });
+    const domErrors = [];
+    let page = null;
+    await runWithCleanup(
+        async () => {
+            try {
+                const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+                await installLifecycleProbe(context);
+                page = await context.newPage();
+                page.on('pageerror', (error) => domErrors.push(error.message));
+                await verifyCatalog(page, base, selected, output, 'catalog-dom.png');
+                await verifyBrowserJourneys({ page, browser, context, base, output, errors: domErrors, journeys });
+                assert.deepEqual(domErrors, []);
+            } catch (error) {
+                if (page) await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
+                throw error;
+            }
+        },
+        () => browser.close(),
+    );
+    console.log('Browser supplemental DOM journeys passed');
+}
+
+const modulePath = process.env.PLAYWRIGHT_MODULE;
+const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
+const requested = process.env.BROWSER_BASE_URL ?? 'http://127.0.0.1:8000';
+const target = new URL(requested);
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
+const base = releaseOrigin(requested, local);
+const secure = target.protocol === 'https:';
+if (!local) {
+    assert.equal(process.env.BROWSER_APPROVED_STAGING, base, 'Explicit staging origin approval is required');
+    assert.equal(process.argv[2], 'fast-tap', 'Remote qualification is limited to the scoped Fast Tap journey');
+}
+const output = process.env.BROWSER_ARTIFACTS ?? 'browser-artifacts';
+const selected = cartridges(process.argv[2]);
+const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
+assert.ok(['all', 'solo-local', 'party', 'application'].includes(suite), 'Unknown browser test suite: ' + suite);
+assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
+const browserModes = suite === 'all' || suite === 'solo-local';
+const partyModes = suite === 'all' || suite === 'party';
+assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot select a cartridge');
+await mkdir(output, { recursive: true });
+
+const plan = browserSessionPlan({ local, suite, scoped: Boolean(process.argv[2]), selected });
+let browser = null;
+let context = null;
+let page = null;
+let exercisedWebGL2 = false;
+const errors = [];
+let hostRoomReads = 0;
+let hostInvalidations = 0;
+let createdRoom = null;
+const hostSocketProtocols = new Set();
+
+try {
+    if (plan.supplementalDom) {
+        await verifySupplementalDomJourneys({ chromium, base, selected, output, journeys: plan.supplementalJourneys });
+    }
+    const primaryArgs = browserLaunchArgs(plan.primaryLane);
+    console.log('Browser lane launch', {
+        lane: plan.primaryLane,
+        args: primaryArgs,
+        journeys: plan.primaryJourneys.map(({ manifest, mode }) => manifest.id + ':' + mode),
+    });
+    browser = await chromium.launch({ args: primaryArgs });
+    context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await installLifecycleProbe(context);
+    page = await context.newPage();
+    page.on('request', (request) => {
+        if (request.method() === 'GET' && /\/api\/rooms\/[A-Z]{4}$/.test(request.url())) hostRoomReads++;
+    });
+    page.on('websocket', (socket) => {
+        hostSocketProtocols.add(new URL(socket.url()).protocol);
+        socket.on('framereceived', ({ payload }) => {
+            if (String(payload).includes('RoomChanged')) hostInvalidations++;
+        });
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    if (!process.argv[2] && browserModes) {
+        verifyHeldInput();
+        verifyGamepads();
+        await verifyLifecycleProbe(browser);
+    }
+    if (!process.argv[2] && partyModes) verifyPlaylistSelection();
+    await verifyCatalog(page, base, selected, output, 'catalog.png');
+    exercisedWebGL2 = await verifyBrowserJourneys({
+        page,
+        browser,
+        context,
+        base,
+        output,
+        errors,
+        journeys: plan.primaryJourneys,
+    });
 
     if (browserModes && !process.argv[2]) {
         await verifyCartridgeRecovery(browser, base);
@@ -873,6 +937,7 @@ try {
                 verify = await startGame(game);
             }
             await verify({ page, guest, guests: [...guests], display, output });
+            if (game.manifest.modes.party.renderer === 'webgl2') exercisedWebGL2 = true;
             await page
                 .getByRole('button', { name: 'Start ' + game.manifest.translations.en.title, exact: true })
                 .waitFor();
@@ -1184,9 +1249,10 @@ try {
         await guestContext.close();
     }
     assert.deepEqual(errors, []);
+    if (shouldVerifyWebGL2Rendering({ local, exercisedWebGL2 })) await verifyWebGL2Rendering(browser);
     console.log('Discovered browser journeys passed: ' + suite);
 } catch (error) {
-    await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
+    if (page) await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
     throw error;
 } finally {
     if (createdRoom) {
@@ -1200,5 +1266,5 @@ try {
             console.error('Test room cleanup failed');
         }
     }
-    await browser.close();
+    if (browser) await browser.close();
 }
