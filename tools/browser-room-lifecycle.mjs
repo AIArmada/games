@@ -57,19 +57,25 @@ async function installAdmissionFetchProbe(context) {
             const [input, init] = args;
             const url = typeof input === 'string' ? input : input?.url;
             const method = init?.method ?? (typeof input === 'string' ? undefined : input?.method) ?? 'GET';
-            if (!String(url).includes('/api/rooms') || String(method).toUpperCase() !== 'POST') {
+            let pathname = null;
+            try {
+                pathname = new URL(String(url), window.location.origin).pathname;
+            } catch {
+                pathname = null;
+            }
+            if (pathname !== '/api/rooms' || String(method).toUpperCase() !== 'POST') {
                 return nativeFetch.apply(this, args);
             }
-            const record = { aborted: false, abortedError: false };
+            const record = { reasonName: null, rejectionName: null };
             records.push(record);
             const signal = init?.signal ?? (typeof input === 'string' ? undefined : input?.signal);
             if (signal) {
-                if (signal.aborted) record.aborted = true;
+                if (signal.aborted) record.reasonName = signal.reason?.name ?? null;
                 else
                     signal.addEventListener(
                         'abort',
                         () => {
-                            record.aborted = true;
+                            record.reasonName = signal.reason?.name ?? null;
                         },
                         { once: true },
                     );
@@ -77,7 +83,7 @@ async function installAdmissionFetchProbe(context) {
             return nativeFetch.apply(this, args).then(
                 (value) => value,
                 (error) => {
-                    if (error?.name === 'AbortError') record.abortedError = true;
+                    record.rejectionName = error?.name ?? null;
                     throw error;
                 },
             );
@@ -104,8 +110,9 @@ async function cleanupTrackedRooms(browser, base, rooms) {
             failures.push(label + ': admission cookie was not captured from its creation response');
             continue;
         }
-        const context = await browser.newContext();
+        let context = null;
         try {
+            context = await browser.newContext();
             const headers = {
                 'X-Party-Admission': room.channel,
                 Accept: 'application/json',
@@ -114,26 +121,41 @@ async function cleanupTrackedRooms(browser, base, rooms) {
             };
             const path = base + '/api/rooms/' + room.code;
             const before = await context.request.get(path, { headers, timeout: 10000 });
-            if (before.status() === 404) {
-                const removed = await context.request.delete(path, { headers, timeout: 10000 });
-                if (removed.status() !== 404) failures.push(label + ': delete returned ' + removed.status());
+            if (room.closed) {
+                if (before.status() === 404) continue;
+                if (before.status() === 200) {
+                    failures.push(label + ': UI-proven closed room is still readable');
+                    const removed = await context.request.delete(path, { headers, timeout: 10000 });
+                    if (removed.status() !== 200) failures.push(label + ': delete returned ' + removed.status());
+                    const after = await context.request.get(path, { headers, timeout: 10000 });
+                    if (after.status() !== 404)
+                        failures.push(label + ': read after delete returned ' + after.status());
+                    continue;
+                }
+                failures.push(label + ': authenticated read returned ' + before.status());
                 continue;
             }
             if (before.status() !== 200) {
                 failures.push(label + ': authenticated read returned ' + before.status());
-                continue;
+            } else {
+                const snapshot = await before.json().catch(() => null);
+                if (!snapshot || snapshot.code !== room.code || snapshot.channel !== room.channel)
+                    failures.push(label + ': authenticated read returned a different room');
             }
             const removed = await context.request.delete(path, { headers, timeout: 10000 });
-            if (removed.status() !== 200) {
-                failures.push(label + ': delete returned ' + removed.status());
-                continue;
-            }
+            if (removed.status() !== 200) failures.push(label + ': delete returned ' + removed.status());
             const after = await context.request.get(path, { headers, timeout: 10000 });
             if (after.status() !== 404) failures.push(label + ': read after delete returned ' + after.status());
         } catch (error) {
             failures.push(label + ': cleanup request failed (' + (error?.name ?? 'Error') + ')');
         } finally {
-            await context.close().catch(() => {});
+            if (context) {
+                try {
+                    await context.close();
+                } catch (error) {
+                    failures.push(label + ': cleanup context close failed (' + (error?.name ?? 'Error') + ')');
+                }
+            }
         }
     }
     return failures;
@@ -201,6 +223,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
             channel: admission.room.channel,
             cookieName: null,
             cookieValue: null,
+            closed: false,
         };
         trackedRooms.push(trackedRoom);
         const captured = parseAdmissionCookie(await created.headersArray(), admission.room.channel, secure);
@@ -291,7 +314,15 @@ export async function verifyRoomLifecycle({ browser, base }) {
         );
         await guest.getByRole('button', { name: 'Leave room' }).click();
         await guest.getByRole('button', { name: 'Create a room' }).waitFor();
+        const roomClose = host.waitForResponse(
+            (response) =>
+                response.url() === base + '/api/rooms/' + trackedRoom.code &&
+                response.request().method() === 'DELETE',
+        );
         await host.getByRole('button', { name: 'Close room' }).click();
+        const closeResponse = await roomClose;
+        assert.equal(closeResponse.status(), 200, 'UI room close must return 200 before the room counts as closed');
+        trackedRoom.closed = true;
         await host.getByRole('button', { name: 'Create a room' }).waitFor();
         assert.deepEqual(errors, []);
         console.log('Browser offline visibility socket lifecycle passed');
@@ -351,6 +382,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
                         channel: parsed.room?.channel ?? null,
                         cookieName: null,
                         cookieValue: null,
+                        closed: false,
                     };
                     staleTrackedRooms.push(firstRoom);
                     const captured = parseAdmissionCookie(
@@ -403,7 +435,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
         await page.waitForFunction(
             () => {
                 const record = window.__admissionFetchProbe?.records?.[0];
-                return Boolean(record && (record.aborted || record.abortedError));
+                return Boolean(record && record.reasonName === 'AbortError' && record.rejectionName === 'AbortError');
             },
             undefined,
             { timeout: 5000 },
@@ -426,6 +458,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
             channel: secondAdmission.room.channel,
             cookieName: null,
             cookieValue: null,
+            closed: false,
         };
         staleTrackedRooms.push(secondRoom);
         const secondCaptured = parseAdmissionCookie(
@@ -454,10 +487,23 @@ export async function verifyRoomLifecycle({ browser, base }) {
         );
         releaseFirst();
         await firstSettled;
+        const jarAfterSettle = await staleContext.cookies(createUrl);
+        assert.ok(
+            jarAfterSettle.some((cookie) => cookie.name === secondRoom.cookieName),
+            'Second admission cookie must remain installed after the held release settles',
+        );
+        assert.equal(
+            jarAfterSettle.some((cookie) => cookie.name === firstRoom.cookieName),
+            false,
+            'Held admission cookie must not be installed by the held release',
+        );
         assert.ok(
             firstFulfillResult === 'fulfilled' ||
-                /abort|cancel|clos|destroy|invalid|no longer|already|intercept/i.test(firstFulfillResult),
-            'Held route release must fulfill or fail from cancellation, got: ' + firstFulfillResult,
+                /(Target page, context or browser has been closed|Route is already handled|Request context destroyed|Invalid InterceptionId)/.test(
+                    firstFulfillResult,
+                ),
+            'Held route fulfilment after proven abort must succeed inertly or fail with the recorded cancellation error, got: ' +
+                firstFulfillResult,
         );
         const staleWrite = await page
             .waitForFunction(
