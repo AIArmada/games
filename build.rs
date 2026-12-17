@@ -177,6 +177,34 @@ fn party_source(party: &[PartyCartridge]) -> String {
         .unwrap();
     }
     source.push_str("_ => None, }}\n");
+    source.push_str("pub fn new_resumable(game: &str, id: String, now: i64, deadline: i64, players: Vec<(String, u32)>, seed: u32) -> Option<Self> { if !Self::eligible(players.len()).contains(&game) || !valid_roster(&players) { return None; } match game {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        let module = cartridge.id.replace('-', "_");
+        if cartridge.timing == Timing::TurnBased {
+            writeln!(
+                source,
+                "{:?} => Some(Self::Game{index}(game_{module}::PartyRound::new_resumable(id, now, deadline, players, seed))),",
+                cartridge.id
+            )
+            .unwrap();
+        } else {
+            writeln!(source, "{:?} => None,", cartridge.id).unwrap();
+        }
+    }
+    source.push_str("_ => None, }}\n");
+    source.push_str("pub fn resumable_progress(&self, opened_at: i64) -> Option<bool> { match self {\n");
+    for (index, cartridge) in party.iter().enumerate() {
+        if cartridge.timing == Timing::TurnBased {
+            writeln!(
+                source,
+                "Self::Game{index}(round) => round.resumable_progress(opened_at),"
+            )
+            .unwrap();
+        } else {
+            writeln!(source, "Self::Game{index}(_) => None,").unwrap();
+        }
+    }
+    source.push_str("}}\n");
     source.push_str("pub fn active(&self, now: i64) -> bool { match self {\n");
     for index in 0..party.len() {
         writeln!(source, "Self::Game{index}(round) => round.active(now),").unwrap();

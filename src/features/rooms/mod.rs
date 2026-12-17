@@ -4,6 +4,7 @@ mod director;
 pub mod http;
 mod limits;
 mod realtime;
+mod resumable;
 mod rounds;
 mod state;
 mod storage;
@@ -144,14 +145,16 @@ enum HostAction {
     StartRound(String),
     StartPlaylist(director::PlaylistOptions),
     StartTournament(String),
+    StartResumable(String),
     StopPlaylist,
+    StopResumable(String),
 }
 
 impl HostAction {
     fn starts_session(&self) -> bool {
         matches!(
             self,
-            Self::StartRound(_) | Self::StartPlaylist(_) | Self::StartTournament(_)
+            Self::StartRound(_) | Self::StartPlaylist(_) | Self::StartTournament(_) | Self::StartResumable(_)
         )
     }
 }
@@ -247,6 +250,15 @@ async fn manage(code: &str, credential: &Credential, action: HostAction) -> lara
                     u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
                 )
                 .map_err(|_| laravel::abort(409))?,
+            HostAction::StartResumable(game) => room
+                .start_resumable(
+                    game,
+                    str::uuid7().to_string(),
+                    at,
+                    u32::from_str_radix(&str::uuid().to_string()[..8], 16).expect("UUID seed"),
+                )
+                .map_err(|_| laravel::abort(409))?,
+            HostAction::StopResumable(id) => room.stop_resumable(id, at).map_err(|_| laravel::abort(409))?,
             HostAction::StopPlaylist => room.stop_playlist(at).map_err(|_| laravel::abort(409))?,
             HostAction::Close => {
                 let control = before.clone();

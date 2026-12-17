@@ -9,6 +9,11 @@ export interface TournamentLimits {
     configurations: TournamentConfiguration[];
 }
 
+export interface ResumableLimits {
+    durationMs: number;
+    games: string[];
+}
+
 export interface PlaylistLimits {
     maxGames: number;
     maxSelectionBytes: number;
@@ -16,6 +21,11 @@ export interface PlaylistLimits {
     maxRounds: number;
     durationsMs: Record<string, number>;
     tournament: TournamentLimits;
+    resumable: ResumableLimits;
+}
+
+export function canStartResumable(limits: PlaylistLimits, remainingMs: number, id: string): boolean {
+    return limits.resumable.games.includes(id) && limits.resumable.durationMs < remainingMs;
 }
 
 export function canStartTournament(limits: PlaylistLimits, players: number, remainingMs: number, id: string): boolean {

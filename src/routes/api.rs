@@ -72,6 +72,12 @@ pub fn routes(route: &mut Router) {
             .post("/rooms/{code}/rounds/{game}", rooms::start_round)
             .middleware(Throttle::per_minute(180).bucket("room-manage"));
         route
+            .post("/rooms/{code}/resumable/{game}", rooms::start_resumable)
+            .middleware(Throttle::per_minute(180).bucket("room-manage"));
+        route
+            .delete("/rooms/{code}/resumable/{id}", rooms::stop_resumable)
+            .middleware(Throttle::per_minute(180).bucket("room-manage"));
+        route
             .post("/rooms/{code}/rounds/{id}/inputs/{sequence}/{value}", rooms::input)
             .middleware(Throttle::per_second(320).bucket("room-input"));
     });

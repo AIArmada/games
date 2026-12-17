@@ -6,6 +6,19 @@ export default async function verify({ page, context, output }) {
     const start = page.getByRole('button', { name: 'Start duel', exact: true });
     await start.waitFor();
     const score = (player) => page.getByTestId('local-score-' + player).textContent();
+    const observedFrames = () =>
+        page.evaluate(
+            () =>
+                new Promise((resolve) => {
+                    let frames = 0;
+                    function step() {
+                        frames += 1;
+                        if (frames < 5) requestAnimationFrame(step);
+                        else resolve();
+                    }
+                    requestAnimationFrame(step);
+                }),
+        );
     const soloBest = await page.evaluate(() => localStorage.getItem('games.fast-tap.best'));
     await page.evaluate(() => {
         const pads = [0, 1].map((index) => ({
@@ -35,16 +48,76 @@ export default async function verify({ page, context, output }) {
         await page.getByRole('button', { name: 'Player 1', exact: true }).click();
         assert.equal(await score(0), '2');
         assert.equal(await score(1), '1');
+        await page.getByTestId('appbar-info').click();
+        await page.getByRole('dialog').waitFor({ timeout: 5000 });
+        await page.waitForFunction(() => document.querySelector('[data-game-input-blocked]'), undefined, {
+            timeout: 5000,
+        });
+        assert.equal(await page.getByTestId('appbar-info').getAttribute('data-game-input-blocked'), '');
+        await page.keyboard.press('KeyA');
+        await page.keyboard.press('KeyL');
+        await observedFrames();
+        assert.equal(await score(0), '2');
+        assert.equal(await score(1), '1');
+        await page.evaluate(() => {
+            window.__localTestPads[0].buttons[0].pressed = true;
+            window.__localTestPads[1].buttons[0].pressed = true;
+        });
+        await observedFrames();
+        assert.equal(await score(0), '2');
+        assert.equal(await score(1), '1');
+        await page.evaluate(() => {
+            window.__localTestPads[0].buttons[0].pressed = false;
+            window.__localTestPads[1].buttons[0].pressed = false;
+        });
+        await observedFrames();
+        assert.equal(await score(0), '2');
+        assert.equal(await score(1), '1');
+        await page.evaluate(() => {
+            window.__localTestPads[0].buttons[0].pressed = true;
+            window.__localTestPads[1].buttons[0].pressed = true;
+        });
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.waitForFunction(() => !document.querySelector('[data-game-input-blocked]'), undefined, {
+            timeout: 5000,
+        });
+        await observedFrames();
+        assert.equal(await score(0), '2');
+        assert.equal(await score(1), '1');
+        await page.keyboard.press('KeyA');
+        await page.keyboard.press('KeyL');
+        await page.getByTestId('local-score-0').filter({ hasText: '3' }).waitFor({ timeout: 5000 });
+        await page.getByTestId('local-score-1').filter({ hasText: '2' }).waitFor({ timeout: 5000 });
+        await page.evaluate(() => {
+            window.__localTestPads[0].buttons[0].pressed = false;
+            window.__localTestPads[1].buttons[0].pressed = false;
+        });
+        await observedFrames();
+        await page.evaluate(() => {
+            window.__localTestPads[0].buttons[0].pressed = true;
+            window.__localTestPads[1].buttons[0].pressed = true;
+        });
+        await page.getByTestId('local-score-0').filter({ hasText: '4' }).waitFor({ timeout: 5000 });
+        await page.getByTestId('local-score-1').filter({ hasText: '3' }).waitFor({ timeout: 5000 });
+        await observedFrames();
+        assert.equal(await score(0), '4');
+        assert.equal(await score(1), '3');
+        await page.evaluate(() => {
+            window.__localTestPads[0].buttons[0].pressed = false;
+            window.__localTestPads[1].buttons[0].pressed = false;
+        });
+        await observedFrames();
         await page.waitForTimeout(50);
         await page.evaluate(() => {
             window.__localTestPads[0].buttons[0].pressed = true;
             window.__localTestPads[1].buttons[0].pressed = true;
         });
-        await page.getByTestId('local-score-0').filter({ hasText: '3' }).waitFor();
-        await page.getByTestId('local-score-1').filter({ hasText: '2' }).waitFor();
+        await page.getByTestId('local-score-0').filter({ hasText: '5' }).waitFor();
+        await page.getByTestId('local-score-1').filter({ hasText: '4' }).waitFor();
         await page.waitForTimeout(150);
-        assert.equal(await score(0), '3');
-        assert.equal(await score(1), '2');
+        assert.equal(await score(0), '5');
+        assert.equal(await score(1), '4');
         await page.evaluate(() => {
             window.__localTestPads[0].connected = false;
         });

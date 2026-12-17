@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{CompletedOutcome, CompletedTeam, RoundView, teams::TeamRoster};
+use super::{CompletedOutcome, CompletedTeam, RoundView, teams::TeamRoster, valid_roster};
 
 const COUNTDOWN_MS: i64 = 3_000;
 const GOAL: u32 = 6;
@@ -50,14 +50,50 @@ impl PartyRound {
     }
 
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
+        Self::build(id, now, now + TOTAL_DURATION_MS, players, seed)
+    }
+
+    pub fn new_resumable(id: String, opened_at: i64, deadline: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
+        Self::build(id, opened_at, deadline, players, seed)
+    }
+
+    fn build(id: String, opened_at: i64, ends_at: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
         Self {
             id,
-            starts_at: now + COUNTDOWN_MS,
-            ends_at: now + TOTAL_DURATION_MS,
+            starts_at: opened_at + COUNTDOWN_MS,
+            ends_at,
             seed,
             progress: [0; 2],
             teams: TeamRoster::new(players),
         }
+    }
+
+    pub fn resumable_progress(&self, opened_at: i64) -> Option<bool> {
+        if opened_at <= 0 || self.id.is_empty() || self.starts_at != opened_at.checked_add(COUNTDOWN_MS)? {
+            return None;
+        }
+        if self.starts_at <= opened_at || self.ends_at <= self.starts_at {
+            return None;
+        }
+        let roster: Vec<_> = self
+            .teams
+            .scores([0, 0])
+            .into_iter()
+            .map(|score| (score.id, score.number))
+            .collect();
+        if roster.len() != 4 || !valid_roster(&roster) {
+            return None;
+        }
+        let mut done = true;
+        for team in 0..2 {
+            let attempts = self.teams.order(team).sequence();
+            let progress = self.progress[team];
+            if attempts > MAX_ATTEMPTS || progress > GOAL || progress > attempts {
+                return None;
+            }
+            done = done && (progress == GOAL || attempts == MAX_ATTEMPTS);
+        }
+        Some(done)
     }
 
     pub fn active(&self, now: i64) -> bool {

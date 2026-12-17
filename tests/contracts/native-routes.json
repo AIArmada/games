@@ -170,6 +170,19 @@
     },
     {
         "domain": null,
+        "handler": "app::features::rooms::http::start_resumable",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/resumable/{game}"
+    },
+    {
+        "domain": null,
         "handler": "app::features::rooms::http::start_round",
         "methods": ["POST"],
         "middleware": [
@@ -206,6 +219,19 @@
             "laravel::http::middleware::throttle::Throttle"
         ],
         "uri": "/api/rooms/{code}/playlist"
+    },
+    {
+        "domain": null,
+        "handler": "app::features::rooms::http::stop_resumable",
+        "methods": ["DELETE"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/resumable/{id}"
     },
     {
         "domain": null,

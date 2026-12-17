@@ -1,5 +1,5 @@
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -24,13 +24,18 @@ export default function AppSheet({
     onSelect,
 }: Props) {
     const selected = useRef<string | undefined>(undefined);
+    const [blocked, setBlocked] = useState(false);
+    const dialogOpen = useRef(false);
 
     return (
         <Dialog
             onOpenChange={(open, details) => {
+                dialogOpen.current = open;
+                if (open) setBlocked(true);
                 selected.current = open ? undefined : details.returnValue || undefined;
             }}
             onOpenChangeComplete={(open) => {
+                if (!open && !dialogOpen.current) setBlocked(false);
                 if (!open && selected.current !== undefined) {
                     const value = selected.current;
                     selected.current = undefined;
@@ -40,6 +45,7 @@ export default function AppSheet({
         >
             <DialogTrigger
                 aria-label={triggerLabel}
+                data-game-input-blocked={blocked ? '' : undefined}
                 data-testid={triggerTestId}
                 className={
                     'grid size-10 shrink-0 place-items-center rounded-full focus-visible:outline-2 ' + triggerClassName
