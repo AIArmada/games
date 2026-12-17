@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -310,9 +310,23 @@ export function sudokuRasterExperimentMetadata({ variant, browserArgs, chromiumV
     };
 }
 
+const BACKEND_EVIDENCE_TIMEOUT_MS = 5000;
+
+function withBackendTimeout(promise, label, timeoutMs) {
+    const guarded = Promise.resolve(promise);
+    guarded.catch(() => {});
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs} ms`)), timeoutMs);
+    });
+    return Promise.race([guarded, timeout]).finally(() => clearTimeout(timer));
+}
+
 // Actual runtime backend evidence from the running browser (browser-level CDP
-// SystemInfo), never inferred from requested launch args alone.
-export async function collectSudokuRasterBackendEvidence(browser) {
+// SystemInfo), never inferred from requested launch args alone. Every CDP
+// operation is timeout-bounded; a session arriving after its creation timed
+// out is still detached.
+export async function collectSudokuRasterBackendEvidence(browser, timeoutMs = BACKEND_EVIDENCE_TIMEOUT_MS) {
     const unavailable = (error) => ({
         available: false,
         glRenderer: null,
@@ -323,8 +337,28 @@ export async function collectSudokuRasterBackendEvidence(browser) {
     });
     let session = null;
     try {
-        session = await browser.newBrowserCDPSession();
-        const info = await session.send('SystemInfo.getInfo');
+        const sessionPromise = Promise.resolve().then(() => browser.newBrowserCDPSession());
+        try {
+            session = await withBackendTimeout(sessionPromise, 'CDP session creation', timeoutMs);
+        } catch (sessionError) {
+            sessionPromise.then(
+                (lateSession) => {
+                    if (lateSession)
+                        withBackendTimeout(
+                            Promise.resolve().then(() => lateSession.detach()),
+                            'Late CDP detach',
+                            timeoutMs,
+                        ).catch(() => {});
+                },
+                () => {},
+            );
+            throw sessionError;
+        }
+        const info = await withBackendTimeout(
+            Promise.resolve().then(() => session.send('SystemInfo.getInfo')),
+            'SystemInfo.getInfo',
+            timeoutMs,
+        );
         const gpu = info?.gpu && typeof info.gpu === 'object' ? info.gpu : {};
         const aux = gpu.auxAttributes && typeof gpu.auxAttributes === 'object' ? gpu.auxAttributes : {};
         const rawFeatureStatus =
@@ -345,8 +379,45 @@ export async function collectSudokuRasterBackendEvidence(browser) {
     } catch (error) {
         return unavailable(error);
     } finally {
-        if (session) await session.detach().catch(() => {});
+        if (session)
+            await withBackendTimeout(Promise.resolve().then(() => session.detach()), 'CDP detach', timeoutMs).catch(
+                () => {},
+            );
     }
+}
+
+function backendSignatureValue(value) {
+    return typeof value === 'string' && value !== '' ? value : null;
+}
+
+// The runtime backend signature used for contrast proof. Requested launch
+// args are deliberately absent: only SystemInfo featureStatus/glRenderer and
+// the trace's own command_line count as evidence.
+export function sudokuRasterBackendSignature({ backendEvidence, traceCommandLineAngle } = {}) {
+    const featureStatus =
+        backendEvidence?.featureStatus && typeof backendEvidence.featureStatus === 'object'
+            ? backendEvidence.featureStatus
+            : {};
+    return {
+        gpu_compositing: backendSignatureValue(featureStatus.gpu_compositing),
+        rasterization: backendSignatureValue(featureStatus.rasterization),
+        glRenderer: backendSignatureValue(backendEvidence?.glRenderer),
+        traceCommandLineAngle: backendSignatureValue(traceCommandLineAngle ?? backendEvidence?.traceCommandLineAngle),
+    };
+}
+
+export function sudokuRasterBackendRelation(left, right) {
+    let different = false;
+    let same = false;
+    for (const field of ['gpu_compositing', 'rasterization', 'glRenderer', 'traceCommandLineAngle']) {
+        const leftValue = left?.[field];
+        const rightValue = right?.[field];
+        if (typeof leftValue === 'string' && leftValue !== '' && typeof rightValue === 'string' && rightValue !== '') {
+            if (leftValue !== rightValue) different = true;
+            else same = true;
+        }
+    }
+    return { different, same };
 }
 
 export function buildSudokuRasterExperimentPlans({ env = process.env, revision, baseUrl } = {}) {
@@ -385,6 +456,7 @@ export function classifySudokuRasterExperimentRun({
     checkPerformance,
     traceFileBytes,
     traceFileValid,
+    traceCommandLineAngle,
 }) {
     const reasons = [];
     if (!plan || typeof plan !== 'object') throw new TypeError('Experiment run plan is missing');
@@ -404,7 +476,7 @@ export function classifySudokuRasterExperimentRun({
     if (trace?.status !== 'complete') reasons.push(`trace-status:${String(trace?.status ?? null)}`);
     if (trace?.truncated !== false) reasons.push('trace-truncated');
     if (trace?.complete?.dataLossOccurred !== false) reasons.push('trace-data-loss-not-disproven');
-    if (typeof trace?.rawTraceFile !== 'string' || trace.rawTraceFile === '') reasons.push('missing-raw-trace');
+    if (trace?.rawTraceFile !== 'sudoku-solo-profile-trace.json') reasons.push('trace-file-name-not-canonical');
     if (
         !Number.isInteger(trace?.retainedBytes) ||
         trace.retainedBytes <= 0 ||
@@ -440,9 +512,6 @@ export function classifySudokuRasterExperimentRun({
 
     const backendEvidence = metadata?.backendEvidence ?? null;
     if (backendEvidence?.available !== true) reasons.push('missing-runtime-backend-evidence');
-    else if (typeof backendEvidence.glRenderer !== 'string' || backendEvidence.glRenderer === '')
-        reasons.push('missing-runtime-gl-renderer');
-    else if (!/swiftshader/i.test(backendEvidence.glRenderer)) reasons.push('runtime-backend-not-swiftshader');
 
     for (const reason of validateSudokuRasterStyleProof(metadata?.sudokuStyleProof, plan.variant)) reasons.push(reason);
 
@@ -492,6 +561,7 @@ export function classifySudokuRasterExperimentRun({
         browserArgs: metadata?.browserArgs ?? null,
         chromium: metadata?.chromium ?? null,
         backendEvidence: metadata?.backendEvidence ?? null,
+        backendSignature: sudokuRasterBackendSignature({ backendEvidence, traceCommandLineAngle }),
         metrics: sample
             ? {
                   playableMs: sample.playableMs ?? null,
@@ -516,16 +586,40 @@ export function classifySudokuRasterExperimentRun({
 
 export function summarizeSudokuRasterExperimentRuns(runs) {
     const byLabel = new Map(runs.map((run) => [run.label, run]));
-    const baselinesComparable =
-        byLabel.get('baseline-before')?.comparable === true &&
-        byLabel.get('baseline-after')?.comparable === true;
+    const baselineBefore = byLabel.get('baseline-before');
+    const baselineAfter = byLabel.get('baseline-after');
+    const baselinesComparable = baselineBefore?.comparable === true && baselineAfter?.comparable === true;
+    const sameBackend = (left, right) => {
+        const relation = sudokuRasterBackendRelation(left?.backendSignature, right?.backendSignature);
+        return relation.same && !relation.different;
+    };
+    const differentBackend = (left, right) =>
+        sudokuRasterBackendRelation(left?.backendSignature, right?.backendSignature).different;
+    const baselinesSameBackend = baselinesComparable && sameBackend(baselineBefore, baselineAfter);
+    // Backend contrast counts only with runtime evidence of a different
+    // compositor/raster backend from both equal bracket baselines; unknown
+    // or equal signatures are noncomparable for the backend contrast only.
+    // Flat-paint is the inverse: it counts only on the same actual backend.
+    const backendContrastValid =
+        baselinesSameBackend &&
+        byLabel.get('webgl-only')?.comparable === true &&
+        differentBackend(baselineBefore, byLabel.get('webgl-only')) &&
+        differentBackend(baselineAfter, byLabel.get('webgl-only'));
+    const flatContrastValid =
+        baselinesComparable &&
+        byLabel.get('flat-paint')?.comparable === true &&
+        sameBackend(baselineBefore, byLabel.get('flat-paint')) &&
+        sameBackend(baselineAfter, byLabel.get('flat-paint'));
     const validContrasts = [];
-    if (baselinesComparable && byLabel.get('webgl-only')?.comparable === true) validContrasts.push('webgl-only');
-    if (baselinesComparable && byLabel.get('flat-paint')?.comparable === true) validContrasts.push('flat-paint');
+    if (backendContrastValid) validContrasts.push('webgl-only');
+    if (flatContrastValid) validContrasts.push('flat-paint');
     return {
         comparableLabels: runs.filter((run) => run.comparable).map((run) => run.label),
         excludedLabels: runs.filter((run) => !run.comparable).map((run) => run.label),
         baselinesComparable,
+        baselinesSameBackend,
+        backendContrastValid,
+        flatContrastValid,
         validContrasts,
     };
 }
@@ -602,18 +696,33 @@ if (isMain) {
             const metadata = await readJsonOrNull(join(plan.outputDir, RASTER_EXPERIMENT_METADATA_FILE));
             let traceFileBytes = null;
             let traceFileValid = false;
+            let traceCommandLineAngle = null;
             const rawTraceFile = profile?.trace?.rawTraceFile;
             if (typeof rawTraceFile === 'string' && rawTraceFile !== '') {
                 try {
-                    const rawTrace = await readFile(join(plan.outputDir, rawTraceFile));
-                    traceFileBytes = rawTrace.length;
-                    const parsedTrace = JSON.parse(rawTrace.toString('utf8'));
-                    traceFileValid = Array.isArray(parsedTrace)
-                        ? true
-                        : Array.isArray(parsedTrace?.traceEvents);
+                    const tracePath = join(plan.outputDir, rawTraceFile);
+                    const traceStat = await stat(tracePath);
+                    traceFileBytes = traceStat.size;
+                    if (traceStat.size > 0 && traceStat.size <= RASTER_EXPERIMENT_MAX_TRACE_BYTES) {
+                        const rawTrace = await readFile(tracePath);
+                        const parsedTrace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawTrace));
+                        const traceEvents = Array.isArray(parsedTrace) ? parsedTrace : parsedTrace?.traceEvents;
+                        traceFileValid = Array.isArray(traceEvents) && traceEvents.length > 0;
+                        if (traceFileValid) {
+                            for (const event of traceEvents) {
+                                if (!event?.args || typeof event.args !== 'object') continue;
+                                const angle = JSON.stringify(event.args).match(/--use-angle=[A-Za-z0-9_-]+/);
+                                if (angle) {
+                                    traceCommandLineAngle = angle[0];
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 } catch {
                     traceFileBytes = null;
                     traceFileValid = false;
+                    traceCommandLineAngle = null;
                 }
             }
             const result = classifySudokuRasterExperimentRun({
@@ -626,6 +735,7 @@ if (isMain) {
                 checkPerformance,
                 traceFileBytes,
                 traceFileValid,
+                traceCommandLineAngle,
             });
             runs.push({ ...result, durationMs: outcome.durationMs });
             console.log(
@@ -645,6 +755,9 @@ if (isMain) {
             comparableLabels: summary.comparableLabels,
             excludedLabels: summary.excludedLabels,
             baselinesComparable: summary.baselinesComparable,
+            baselinesSameBackend: summary.baselinesSameBackend,
+            backendContrastValid: summary.backendContrastValid,
+            flatContrastValid: summary.flatContrastValid,
             validContrasts: summary.validContrasts,
             limitation:
                 'Raw traces are retained per variant for independent review. Measured-window marks are ' +

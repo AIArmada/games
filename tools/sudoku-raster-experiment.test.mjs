@@ -285,6 +285,47 @@ await test('backend evidence is collected from the running browser over CDP and 
     assert.match(failed.error, /no cdp/);
 });
 
+await test('backend evidence CDP operations are timeout-bounded and late sessions detach', async () => {
+    let detached = false;
+    const hanging = await collectSudokuRasterBackendEvidence(
+        {
+            newBrowserCDPSession: async () => ({
+                send: () => new Promise(() => {}),
+                detach: async () => {
+                    detached = true;
+                },
+            }),
+        },
+        20,
+    );
+    assert.equal(hanging.available, false);
+    assert.match(hanging.error, /SystemInfo\.getInfo timed out/);
+    assert.equal(detached, true);
+
+    let lateDetached = false;
+    const lateSession = {
+        send: async () => ({ gpu: {} }),
+        detach: async () => {
+            lateDetached = true;
+        },
+    };
+    const late = await collectSudokuRasterBackendEvidence(
+        {
+            newBrowserCDPSession: () =>
+                new Promise((resolve) => {
+                    setTimeout(() => resolve(lateSession), 30);
+                }),
+        },
+        10,
+    );
+    assert.equal(late.available, false);
+    assert.match(late.error, /CDP session creation timed out/);
+    await new Promise((resolve) => {
+        setTimeout(resolve, 60);
+    });
+    assert.equal(lateDetached, true);
+});
+
 await test('experiment plans are fixed sequential children with exact revision and isolated outputs', () => {
     assert.deepEqual(
         RASTER_EXPERIMENT_RUNS.map((run) => run.label),
@@ -375,6 +416,7 @@ function completeProfile(variant) {
 
 function completeMetadata(variant) {
     const flat = variant === 'flat-paint';
+    const webglOnly = variant === 'webgl-only';
     return {
         diagnosticOnly: true,
         qualifying: false,
@@ -383,10 +425,12 @@ function completeMetadata(variant) {
         chromium: 'fake-chromium',
         backendEvidence: {
             available: true,
-            glRenderer: 'SwiftShader Device (Google Inc.)',
-            glVendor: 'Google Inc.',
-            glVersion: 'OpenGL ES 3.0',
-            featureStatus: { webgl: 'enabled' },
+            glRenderer: webglOnly ? null : 'SwiftShader Device (Google Inc.)',
+            glVendor: webglOnly ? null : 'Google Inc.',
+            glVersion: webglOnly ? null : 'OpenGL ES 3.0',
+            featureStatus: webglOnly
+                ? { gpu_compositing: 'disabled', rasterization: 'disabled', webgl: 'enabled' }
+                : { gpu_compositing: 'enabled', rasterization: 'enabled', webgl: 'enabled' },
             error: null,
         },
         sudokuStyleProof: {
@@ -457,6 +501,19 @@ await test('classification only compares complete proven runs', () => {
     assert.equal(webglWithoutBackend.comparable, false);
     assert.ok(webglWithoutBackend.reasons.includes('missing-runtime-backend-evidence'));
 
+    const webglWithSoftwareCompositing = classifyRun({
+        plan: webglPlan,
+        profile: completeProfile('webgl-only'),
+        metadata: completeMetadata('webgl-only'),
+    });
+    assert.equal(webglWithSoftwareCompositing.comparable, true);
+    assert.deepEqual(webglWithSoftwareCompositing.backendSignature, {
+        gpu_compositing: 'disabled',
+        rasterization: 'disabled',
+        glRenderer: null,
+        traceCommandLineAngle: null,
+    });
+
     const flatPlan = plans[2];
     const flatWithoutProof = classifyRun({
         plan: flatPlan,
@@ -517,6 +574,13 @@ await test('classification only compares complete proven runs', () => {
             metadata: completeMetadata('baseline'),
             traceFileValid: false,
         },
+        {
+            profile: {
+                ...completeProfile('baseline'),
+                trace: { ...completeProfile('baseline').trace, rawTraceFile: 'sudoku-solo-profile-trace-partial.json' },
+            },
+            metadata: completeMetadata('baseline'),
+        },
     ]) {
         const result = classifyRun({ plan: baseline, ...mutated });
         assert.equal(result.comparable, false);
@@ -535,33 +599,73 @@ await test('classification only compares complete proven runs', () => {
     assert.ok(timedOut.reasons.includes('child-timeout'));
 });
 
-await test('a valid contrast requires both baselines plus the variant comparable', () => {
-    const run = (label, comparable) => ({ label, comparable });
-    const both = summarizeSudokuRasterExperimentRuns([
-        run('baseline-before', true),
-        run('webgl-only', true),
-        run('flat-paint', true),
-        run('baseline-after', true),
-    ]);
+await test('contrasts require both baselines comparable and proven-equal backends', () => {
+    const baselineSignature = {
+        gpu_compositing: 'enabled',
+        rasterization: 'enabled',
+        glRenderer: 'SwiftShader Device (Google Inc.)',
+        traceCommandLineAngle: '--use-angle=swiftshader',
+    };
+    const webglSignature = {
+        gpu_compositing: 'disabled',
+        rasterization: 'disabled',
+        glRenderer: null,
+        traceCommandLineAngle: '--use-angle=swiftshader-webgl',
+    };
+    const unknownSignature = {
+        gpu_compositing: null,
+        rasterization: null,
+        glRenderer: null,
+        traceCommandLineAngle: null,
+    };
+    const run = (label, comparable, backendSignature) => ({ label, comparable, backendSignature });
+    const proven = (webglSignatureValue, flatSignatureValue) => [
+        run('baseline-before', true, baselineSignature),
+        run('webgl-only', true, webglSignatureValue),
+        run('flat-paint', true, flatSignatureValue),
+        run('baseline-after', true, baselineSignature),
+    ];
+
+    const both = summarizeSudokuRasterExperimentRuns(proven(webglSignature, baselineSignature));
     assert.equal(both.baselinesComparable, true);
+    assert.equal(both.baselinesSameBackend, true);
+    assert.equal(both.backendContrastValid, true);
+    assert.equal(both.flatContrastValid, true);
     assert.deepEqual(both.validContrasts, ['webgl-only', 'flat-paint']);
 
+    const equalWebgl = summarizeSudokuRasterExperimentRuns(proven(baselineSignature, baselineSignature));
+    assert.equal(equalWebgl.backendContrastValid, false);
+    assert.deepEqual(equalWebgl.validContrasts, ['flat-paint']);
+
+    const unknownWebgl = summarizeSudokuRasterExperimentRuns(proven(unknownSignature, baselineSignature));
+    assert.equal(unknownWebgl.backendContrastValid, false);
+    assert.deepEqual(unknownWebgl.validContrasts, ['flat-paint']);
+
+    const differentFlat = summarizeSudokuRasterExperimentRuns(proven(webglSignature, webglSignature));
+    assert.equal(differentFlat.flatContrastValid, false);
+    assert.deepEqual(differentFlat.validContrasts, ['webgl-only']);
+
+    const unknownFlat = summarizeSudokuRasterExperimentRuns(proven(webglSignature, unknownSignature));
+    assert.equal(unknownFlat.flatContrastValid, false);
+    assert.deepEqual(unknownFlat.validContrasts, ['webgl-only']);
+
     const oneBaseline = summarizeSudokuRasterExperimentRuns([
-        run('baseline-before', true),
-        run('webgl-only', true),
-        run('flat-paint', true),
-        run('baseline-after', false),
+        run('baseline-before', true, baselineSignature),
+        run('webgl-only', true, webglSignature),
+        run('flat-paint', true, baselineSignature),
+        run('baseline-after', false, baselineSignature),
     ]);
     assert.equal(oneBaseline.baselinesComparable, false);
     assert.deepEqual(oneBaseline.validContrasts, []);
 
-    const variantOnly = summarizeSudokuRasterExperimentRuns([
-        run('baseline-before', false),
-        run('webgl-only', true),
-        run('flat-paint', false),
-        run('baseline-after', false),
+    const baselinesDiffer = summarizeSudokuRasterExperimentRuns([
+        run('baseline-before', true, baselineSignature),
+        run('webgl-only', true, webglSignature),
+        run('flat-paint', true, baselineSignature),
+        run('baseline-after', true, webglSignature),
     ]);
-    assert.deepEqual(variantOnly.validContrasts, []);
+    assert.equal(baselinesDiffer.baselinesSameBackend, false);
+    assert.deepEqual(baselinesDiffer.validContrasts, []);
 });
 
 await test('init script sets a document token and installs scoped CSS once', () => {
