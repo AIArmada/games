@@ -347,17 +347,19 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                 console.error('Browser profile diagnostics failed', error);
             }
             const verifyOutcome = await tracedJourney.completeVerify();
-            visibilityEnd = await profile.samplePageVisibility(page);
             if (!verifyOutcome.ok) {
                 journeyFailed = true;
                 journeyError = verifyOutcome.error;
                 journeyStatus = 'failed';
             } else {
                 journeyStatus = 'complete';
+                visibilityEnd = await profile.samplePageVisibility(page);
             }
         } else {
             journeyStatus = journeyFailed ? 'failed' : 'complete';
-            visibilityEnd = await profile.samplePageVisibility(page);
+            // Known failures write diagnostics immediately with a null end
+            // snapshot; sampling a failed journey again could stall.
+            if (!journeyFailed) visibilityEnd = await profile.samplePageVisibility(page);
         }
     } else {
         sample = await runJourney();

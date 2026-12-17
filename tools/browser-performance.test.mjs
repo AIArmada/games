@@ -337,12 +337,19 @@ function endlessMultibyteTraceSession() {
     };
 }
 
-function fakePerformancePage(session, { failSampling = false } = {}) {
+function fakePerformancePage(session, { failSampling = false, hangEndVisibility = false } = {}) {
     let sampleChunks = 0;
     let completedSampleChunks = 0;
+    let visibilityEvaluates = 0;
     return {
         get completedSampleChunks() {
             return completedSampleChunks;
+        },
+        get startedSampleChunks() {
+            return sampleChunks;
+        },
+        get visibilityEvaluateCount() {
+            return visibilityEvaluates;
         },
         url: () => 'http://127.0.0.1:8000/play/sudoku',
         context: () => ({
@@ -366,6 +373,8 @@ function fakePerformancePage(session, { failSampling = false } = {}) {
                     height: 900,
                 };
             }
+            visibilityEvaluates++;
+            if (hangEndVisibility && visibilityEvaluates > 1) return new Promise(() => {});
             return {
                 visibilityState: 'visible',
                 hidden: false,
@@ -680,12 +689,47 @@ await test('profile journey stops sampling promptly on an early falsy verify fai
         );
         await waitFor(() => page.completedSampleChunks >= 1, 'first sampling chunk to complete');
         await flushTicks();
+        assert.equal(page.startedSampleChunks, 1);
         assert.equal(page.completedSampleChunks, 1);
         assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
         const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
         assert.equal(profile.journeyStatus, 'failed');
         assert.equal(profile.sample, null);
         assert.match(profile.errors.join('\n'), /Journey failed: 0/);
+    } finally {
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+        if (directory !== null) await rm(directory, { recursive: true, force: true });
+    }
+});
+
+await test('profile journey writes early-failure diagnostics without sampling end visibility', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    process.env.BROWSER_PROFILE_GAME = 'sudoku';
+    let directory = null;
+    try {
+        directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-hungvis-'));
+        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        const page = fakePerformancePage(session, { hangEndVisibility: true });
+        await assert.rejects(
+            verifyPerformance(
+                performanceArgs(page, directory, async () => {
+                    throw new Error('verify failed early');
+                }),
+            ),
+            /verify failed early/,
+        );
+        await waitFor(() => page.completedSampleChunks >= 1, 'first sampling chunk to complete');
+        await flushTicks();
+        assert.equal(page.startedSampleChunks, 1);
+        assert.equal(page.completedSampleChunks, 1);
+        assert.equal(page.visibilityEvaluateCount, 1);
+        assert.equal(existsSync(join(directory, 'sudoku-solo-performance.json')), false);
+        const profile = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(profile.journeyStatus, 'failed');
+        assert.equal(profile.sample, null);
+        assert.equal(profile.visibility.end, null);
+        assert.match(profile.errors.join('\n'), /verify failed early/);
     } finally {
         if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
         else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
