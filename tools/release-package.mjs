@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
     chmodSync,
     copyFileSync,
+    createReadStream,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -12,11 +13,11 @@ import {
     rmSync,
     writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
 import { offlineWorker } from './offline-worker.mjs';
-import { releaseAssetFiles, verifyBuiltWasm, verifyFixtureIsolation } from './release-preflight.mjs';
+import { releaseAssetFiles, releaseOrigin, verifyBuiltWasm, verifyFixtureIsolation } from './release-preflight.mjs';
 
 const manifestName = 'release.json';
 const binaryName = process.platform === 'win32' ? 'games.exe' : 'games';
@@ -111,6 +112,74 @@ function command(name, args) {
     return execFileSync(name, args, { encoding: 'utf8' }).trim();
 }
 
+function validateExpectedProvenance(expected) {
+    assert.ok(
+        expected && typeof expected === 'object' && !Array.isArray(expected),
+        'Invalid expected release provenance',
+    );
+    assert.ok(
+        typeof expected.revision === 'string' && /^[a-f0-9]{40}$/.test(expected.revision),
+        'Invalid expected release revision',
+    );
+    assert.ok(
+        typeof expected.cargoLock === 'string' && /^[a-f0-9]{64}$/.test(expected.cargoLock),
+        'Invalid expected Cargo.lock hash',
+    );
+    assert.ok(
+        typeof expected.npmLock === 'string' && /^[a-f0-9]{64}$/.test(expected.npmLock),
+        'Invalid expected package-lock.json hash',
+    );
+    assert.ok(
+        typeof expected.compiler === 'string' && expected.compiler.length > 0,
+        'Invalid expected compiler',
+    );
+    assert.ok(
+        typeof expected.node === 'string' && /^v\d+\.\d+\.\d+(?:[-+].+)?$/.test(expected.node),
+        'Invalid expected Node version',
+    );
+}
+
+function trustedCheckoutMetadata(expectedRevision) {
+    assert.ok(
+        typeof expectedRevision === 'string' && /^[a-f0-9]{40}$/.test(expectedRevision),
+        'Invalid expected release revision',
+    );
+    assert.equal(
+        command('git', ['rev-parse', 'HEAD']),
+        expectedRevision,
+        'Trusted checkout revision mismatch',
+    );
+    const cargoLock = digest(execFileSync('git', ['show', 'HEAD:Cargo.lock'], { maxBuffer: 64 * 1024 * 1024 }));
+    assert.equal(
+        digest(readFileSync('Cargo.lock')),
+        cargoLock,
+        'Working Cargo.lock differs from trusted checkout',
+    );
+    const npmLock = digest(
+        execFileSync('git', ['show', 'HEAD:package-lock.json'], { maxBuffer: 64 * 1024 * 1024 }),
+    );
+    assert.equal(
+        digest(readFileSync('package-lock.json')),
+        npmLock,
+        'Working package-lock.json differs from trusted checkout',
+    );
+    return {
+        revision: expectedRevision,
+        cargoLock,
+        npmLock,
+        compiler: command('rustc', ['-vV']),
+        node: process.version,
+    };
+}
+
+async function streamDigest(path) {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path)) {
+        hash.update(chunk);
+    }
+    return hash.digest('hex');
+}
+
 export function createPackage(root, binary, destination, metadata) {
     root = resolve(root);
     destination = resolve(destination);
@@ -141,35 +210,36 @@ export function createPackage(root, binary, destination, metadata) {
         mkdirSync(join(destination, 'storage/logs'), { recursive: true });
         const files = expected.map((path) => ({ path, sha256: digest(readFileSync(checkedFile(destination, path))) }));
         writeFileSync(join(destination, manifestName), JSON.stringify({ ...metadata, files }, null, 2) + '\n');
-        verifyPackage(destination, metadata.revision);
+        verifyPackage(destination, metadata);
     } catch (error) {
         rmSync(destination, { recursive: true, force: true });
         throw error;
     }
 }
 
-export function verifyPackage(root, expectedRevision) {
+export function verifyPackage(root, expected) {
     assert.ok(lstatSync(root).isDirectory() && !lstatSync(root).isSymbolicLink());
+    validateExpectedProvenance(expected);
     const metadata = JSON.parse(readFileSync(checkedFile(root, manifestName), 'utf8'));
-    assert.match(metadata.revision, /^[a-f0-9]{40}$/);
     assert.ok(
-        typeof expectedRevision === 'string' && /^[a-f0-9]{40}$/.test(expectedRevision),
-        'Invalid expected release revision',
+        metadata && typeof metadata === 'object' && !Array.isArray(metadata) && Array.isArray(metadata.files),
+        'Invalid release manifest',
     );
-    assert.equal(metadata.revision, expectedRevision, 'Release revision mismatch');
+    assert.equal(metadata.revision, expected.revision, 'Release revision mismatch');
+    assert.equal(metadata.cargoLock, expected.cargoLock, 'Release Cargo.lock mismatch');
+    assert.equal(metadata.npmLock, expected.npmLock, 'Release package-lock.json mismatch');
+    assert.equal(metadata.compiler, expected.compiler, 'Release compiler mismatch');
+    assert.equal(metadata.node, expected.node, 'Release Node version mismatch');
     assert.equal(metadata.platform, process.platform);
     assert.equal(metadata.arch, process.arch);
-    assert.match(metadata.cargoLock, /^[a-f0-9]{64}$/);
-    assert.match(metadata.npmLock, /^[a-f0-9]{64}$/);
-    assert.ok(typeof metadata.compiler === 'string' && metadata.compiler.length > 0);
-    const expected = [...runtimeFiles(root), binaryName].sort(comparePaths);
+    const payload = [...runtimeFiles(root), binaryName].sort(comparePaths);
     assert.deepEqual(
         metadata.files.map(({ path }) => path),
-        expected,
+        payload,
     );
     assert.deepEqual(
         inventory(root),
-        [...expected, manifestName].sort(comparePaths),
+        [...payload, manifestName].sort(comparePaths),
         'Unexpected or missing release payload',
     );
     for (const { path, sha256 } of metadata.files) {
@@ -182,8 +252,124 @@ export function verifyPackage(root, expectedRevision) {
     return metadata;
 }
 
+export async function createReleaseEvidence(stage, archive, preflightJson, expected) {
+    stage = resolve(stage);
+    archive = resolve(archive);
+    const verified = verifyPackage(stage, expected);
+    const archiveName = basename(archive);
+    assert.ok(archiveName.endsWith('.tar.gz'), 'Release archive must be named *.tar.gz');
+    const archiveInfo = lstatSync(archive);
+    assert.ok(archiveInfo.isFile() && !archiveInfo.isSymbolicLink(), 'Release archive must be a regular file');
+    const archiveSha256 = await streamDigest(archive);
+    const checksumPath = archive + '.sha256';
+    const checksumInfo = lstatSync(checksumPath);
+    assert.ok(checksumInfo.isFile() && !checksumInfo.isSymbolicLink(), 'Release checksum must be a regular file');
+    const checksumText = readFileSync(checksumPath, 'utf8');
+    const checksum = checksumText.endsWith('\n') ? checksumText.slice(0, -1) : checksumText;
+    assert.equal(checksum, archiveSha256 + '  ' + archiveName, 'Release archive checksum mismatch');
+    const report = JSON.parse(readFileSync(resolve(preflightJson), 'utf8'));
+    assert.ok(
+        report && typeof report === 'object' && !Array.isArray(report),
+        'Preflight report must be a JSON object',
+    );
+    assert.equal(report.local, true, 'Release evidence requires a local preflight report');
+    assert.equal(report.integration, false, 'Release evidence requires a non-fixture preflight report');
+    assert.equal(report.withoutRooms, false, 'Release evidence requires a preflight report with rooms');
+    releaseOrigin(report.origin, true);
+    assert.ok(
+        Array.isArray(report.routes) && report.routes.length > 0,
+        'Preflight report requires nonempty routes',
+    );
+    assert.ok(
+        Array.isArray(report.inertia) && report.inertia.length > 0,
+        'Preflight report requires nonempty inertia entries',
+    );
+    assert.ok(
+        Array.isArray(report.assets) && report.assets.length > 0,
+        'Preflight report requires nonempty assets',
+    );
+    for (const route of report.routes) {
+        assert.ok(
+            route &&
+                typeof route === 'object' &&
+                !Array.isArray(route) &&
+                typeof route.path === 'string' &&
+                route.path.startsWith('/') &&
+                Number.isInteger(route.status),
+            'Malformed preflight route entry',
+        );
+    }
+    assert.ok(
+        report.routes.some((route) => route.path === '/up' && route.status === 200),
+        'Preflight report missing successful /up check',
+    );
+    for (const entry of report.inertia) {
+        assert.ok(
+            entry &&
+                typeof entry === 'object' &&
+                !Array.isArray(entry) &&
+                typeof entry.path === 'string' &&
+                entry.path.startsWith('/') &&
+                Number.isInteger(entry.status) &&
+                (entry.component === undefined ||
+                    (typeof entry.component === 'string' && entry.component.length > 0)),
+            'Malformed preflight inertia entry',
+        );
+    }
+    const manifest = JSON.parse(readFileSync(checkedFile(stage, 'public/build/manifest.json'), 'utf8'));
+    const expectedAssets = [...releaseAssetFiles(manifest)].sort(comparePaths);
+    const seen = new Set();
+    for (const asset of report.assets) {
+        assert.ok(
+            asset &&
+                typeof asset === 'object' &&
+                !Array.isArray(asset) &&
+                typeof asset.file === 'string' &&
+                /^assets\/[A-Za-z0-9_./-]+$/.test(asset.file) &&
+                !asset.file.split('/').includes('..') &&
+                typeof asset.sha256 === 'string' &&
+                /^[a-f0-9]{64}$/.test(asset.sha256) &&
+                Number.isInteger(asset.bytes) &&
+                asset.bytes >= 0,
+            'Malformed preflight asset entry',
+        );
+        assert.ok(!seen.has(asset.file), 'Duplicate preflight asset: ' + asset.file);
+        seen.add(asset.file);
+    }
+    assert.deepEqual(
+        [...seen].sort(comparePaths),
+        expectedAssets,
+        'Preflight assets do not match release assets',
+    );
+    const hashes = new Map(verified.files.map(({ path, sha256 }) => [path, sha256]));
+    for (const asset of report.assets) {
+        assert.equal(
+            asset.sha256,
+            hashes.get('public/build/' + asset.file),
+            'Preflight asset hash mismatch: ' + asset.file,
+        );
+        assert.equal(
+            asset.bytes,
+            lstatSync(checkedFile(stage, 'public/build/' + asset.file)).size,
+            'Preflight asset size mismatch: ' + asset.file,
+        );
+    }
+    const evidence = {
+        revision: verified.revision,
+        archive: archiveName,
+        archiveSha256,
+        preflight: report,
+    };
+    writeFileSync(
+        join(dirname(archive), archiveName.slice(0, -'.tar.gz'.length) + '.preflight.json'),
+        JSON.stringify(evidence, null, 2) + '\n',
+        { flag: 'wx' },
+    );
+    return evidence;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-    const [action, source, target] = process.argv.slice(2);
+    const [action, source, target, third, fourth] = process.argv.slice(2);
     if (action === 'build' && source && target && process.argv.length === 5) {
         const root = process.cwd();
         assert.equal(
@@ -201,21 +387,25 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             (path) => readFileSync(join('public/build', path)),
         );
         createPackage(root, source, target, {
-            revision: command('git', ['rev-parse', 'HEAD']),
+            ...trustedCheckoutMetadata(command('git', ['rev-parse', 'HEAD'])),
             platform: process.platform,
             arch: process.arch,
-            compiler: command('rustc', ['-vV']),
-            node: process.version,
-            cargoLock: digest(readFileSync('Cargo.lock')),
-            npmLock: digest(readFileSync('package-lock.json')),
         });
         console.log('Created verified release package: ' + target);
     } else if (action === 'verify' && source && target && process.argv.length === 5) {
-        const metadata = verifyPackage(resolve(source), target);
+        const metadata = verifyPackage(resolve(source), trustedCheckoutMetadata(target));
         console.log('Verified release ' + metadata.revision + ': ' + metadata.files.length + ' payload files');
+    } else if (action === 'evidence' && source && target && third && fourth && process.argv.length === 7) {
+        const evidence = await createReleaseEvidence(
+            resolve(source),
+            resolve(target),
+            resolve(third),
+            trustedCheckoutMetadata(fourth),
+        );
+        console.log('Created release evidence for ' + evidence.archive + ': ' + evidence.revision);
     } else {
         throw new Error(
-            'Usage: release:package -- build <binary> <new release-artifacts/directory> | verify <directory> <expected-revision>',
+            'Usage: release:package -- build <binary> <new release-artifacts/directory> | verify <directory> <expected-revision> | evidence <stage> <archive> <preflight-json> <expected-revision>',
         );
     }
 }
