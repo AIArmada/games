@@ -140,7 +140,7 @@ enum Command {
     Control,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReadyState {
     Pending,
     Ready,
