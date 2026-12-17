@@ -14,10 +14,14 @@ export function verifyPlaylistSelection() {
         maxRounds: 16,
         durationsMs: { 'fast-tap': 13000, 'brain-battle': 27000 },
         tournament: {
-            playerCount: 4,
-            matchCount: 6,
             breakMs: 5000,
-            games: [{ id: 'brain-battle', durationMs: 187000 }],
+            configurations: [
+                { playerCount: 4, matchCount: 6, games: [{ id: 'brain-battle', durationMs: 187000 }] },
+                { playerCount: 5, matchCount: 10, games: [{ id: 'brain-battle', durationMs: 315000 }] },
+                { playerCount: 6, matchCount: 15, games: [{ id: 'brain-battle', durationMs: 475000 }] },
+                { playerCount: 7, matchCount: 21, games: [{ id: 'brain-battle', durationMs: 667000 }] },
+                { playerCount: 8, matchCount: 28, games: [{ id: 'brain-battle', durationMs: 891000 }] },
+            ],
         },
     };
     const games = Array.from({ length: 12 }, (_, index) => 'game-' + index);
@@ -41,9 +45,22 @@ export function verifyPlaylistSelection() {
     assert.equal(plannedRounds(['fast-tap'], 5, 5, 1000000, limits), 16);
     assert.equal(plannedRounds(['missing'], 5, 5, 1000000, limits), 0);
     assert.equal(plannedRounds([], 5, 5, 1000000, limits), 0);
-    assert.equal(canStartTournament(limits, 4, 187001, 'brain-battle'), true);
-    assert.equal(canStartTournament(limits, 4, 187000, 'brain-battle'), false);
+    for (const [players, durationMs] of [[4, 187000], [5, 315000], [6, 475000], [7, 667000], [8, 891000]]) {
+        assert.equal(canStartTournament(limits, players, durationMs + 1, 'brain-battle'), true);
+        assert.equal(canStartTournament(limits, players, durationMs, 'brain-battle'), false);
+        assert.equal(canStartTournament(limits, players, durationMs - 1, 'brain-battle'), false);
+    }
     assert.equal(canStartTournament(limits, 3, 1000000, 'brain-battle'), false);
-    assert.equal(canStartTournament(limits, 4, 1000000, 'fast-tap'), false);
+    assert.equal(canStartTournament(limits, 9, 1000000, 'brain-battle'), false);
+    assert.equal(canStartTournament(limits, 8, 1000000, 'fast-tap'), false);
+    const unsupported = {
+        ...limits,
+        tournament: {
+            breakMs: 5000,
+            configurations: limits.tournament.configurations.filter((entry) => entry.playerCount !== 6),
+        },
+    };
+    assert.equal(canStartTournament(unsupported, 6, 1000000, 'brain-battle'), false);
+    assert.equal(canStartTournament(unsupported, 5, 315001, 'brain-battle'), true);
     console.log('Playlist selection and time budget verified with a larger catalog');
 }

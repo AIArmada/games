@@ -114,6 +114,12 @@ export default function PartyStage({
         playlistLimits,
     );
     const remainingMs = Math.floor(room.expires_at * 1000 - now);
+    const tournamentConfiguration = playlistLimits.tournament.configurations.find(
+        (entry) => entry.playerCount === room.players.length,
+    );
+    const tournamentGames = tournamentConfiguration?.games ?? [];
+    const tournamentMatchCount = tournamentConfiguration?.matchCount ?? 0;
+    const tournamentPlayerCounts = playlistLimits.tournament.configurations.map((entry) => entry.playerCount);
     const title = (id: string) => games.find((game) => game.id === id)?.translations[locale].title ?? id;
     const Cartridge = round ? findPartyCartridge(round.game) : undefined;
     const roundGame = round ? games.find((game) => game.id === round.game) : undefined;
@@ -398,19 +404,32 @@ export default function PartyStage({
                     </div>
                     <h3 className="text-xl font-black">{copy.tournament}</h3>
                     <p>{copy.tournamentIntro}</p>
-                    {playlistLimits.tournament.games.map((game) => (
-                        <button
-                            key={game.id}
-                            type="button"
-                            data-testid={'tournament-start-' + game.id}
-                            disabled={
-                                busy || !canStartTournament(playlistLimits, room.players.length, remainingMs, game.id)
-                            }
-                            onClick={() => onTournament(game.id)}
-                            className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
-                        >
-                            {copy.startTournament.replace('{game}', title(game.id))}
-                        </button>
+                    <p>
+                        {copy.tournamentRange
+                            .replace('{min}', String(tournamentPlayerCounts[0] ?? room.players.length))
+                            .replace('{max}', String(tournamentPlayerCounts.at(-1) ?? room.players.length))}
+                    </p>
+                    {tournamentGames.map((game) => (
+                        <div key={game.id} className="grid gap-1">
+                            <button
+                                type="button"
+                                data-testid={'tournament-start-' + game.id}
+                                disabled={
+                                    busy ||
+                                    !canStartTournament(playlistLimits, room.players.length, remainingMs, game.id)
+                                }
+                                onClick={() => onTournament(game.id)}
+                                className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                            >
+                                {copy.startTournament.replace('{game}', title(game.id))}
+                            </button>
+                            <p data-testid={'tournament-summary-' + game.id} className="text-sm text-[#51645e]">
+                                {copy.tournamentSummary
+                                    .replace('{players}', String(room.players.length))
+                                    .replace('{matches}', String(tournamentMatchCount))
+                                    .replace('{minutes}', String(Math.ceil(game.durationMs / 60_000)))}
+                            </p>
+                        </div>
                     ))}
                     <h3 className="text-xl font-black">{copy.chooseGame}</h3>
                     {!room.players.length && <p>{copy.approveFirst}</p>}
