@@ -14,27 +14,27 @@ function Trial({ Game, manifest }: { Game: ComponentType<GameProps>; manifest: T
     const [locale, setLocale] = useLocale();
     const title = manifest.translations[locale].title;
     return (
-        <div className="min-h-dvh bg-[#fff8ee] text-[#182b29]">
+        <div className="glass-shell min-h-dvh">
             <SkipToContent locale={locale} />
-            <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-8">
+            <header className="glass-surface mx-3 mt-3 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-[1.75rem] px-4 py-3 min-[641px]:mx-6 lg:mx-auto">
                 <div className="flex items-center gap-3">
-                    <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-xl font-black text-white">
+                    <span className="glass-brand-tile grid size-10 place-items-center rounded-2xl text-xl font-black">
                         P
                     </span>
                     <span className="text-xl font-black">Playroom · {locale === 'ms' ? 'Percubaan' : 'Trial'}</span>
                 </div>
-                <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20" />
+                <GameMenuButton locale={locale} className="glass-action glass-action-secondary" />
                 <label className="flex items-center gap-2 text-sm font-semibold">
                     {messages[locale].language}
                     <LocaleSelect
                         locale={locale}
                         onLocaleChange={setLocale}
-                        className="rounded-xl border border-[#d9d4c9] bg-white px-3 py-2"
+                        className="glass-action glass-action-secondary rounded-full px-4 py-2"
                     />
                 </label>
             </header>
-            <main id="main-content" tabIndex={-1} className="grid w-full gap-4 pb-10">
-                <div className="mx-auto w-full max-w-6xl px-4 sm:px-8">
+            <main id="main-content" tabIndex={-1} className="grid w-full gap-4 pt-6 pb-10">
+                <div className="glass-surface glass-surface-thick mx-auto w-full max-w-6xl rounded-[1.75rem] px-5 py-4 sm:px-8">
                     <h1 className="text-3xl font-black sm:text-4xl">{title}</h1>
                     <p className="mt-1 text-sm text-[#51645e]">{manifest.translations[locale].description}</p>
                 </div>

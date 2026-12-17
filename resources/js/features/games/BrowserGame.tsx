@@ -37,7 +37,7 @@ export default function BrowserGame({ game, locale }: { game: GameManifest; loca
                             onClick={() => setSelection({ id: game.id, mode: option })}
                             onMouseEnter={() => prefetchMode(option)}
                             onFocus={() => prefetchMode(option)}
-                            className="rounded-xl border border-[#196f62] px-4 py-3 font-bold aria-pressed:bg-[#196f62] aria-pressed:text-white"
+                            className="glass-choice rounded-full px-5 py-3 font-bold"
                         >
                             {modeLabel(option, locale)}
                         </button>

@@ -33,6 +33,29 @@ page.on('request', (request) => {
 try {
     await page.goto(url);
     await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
+    async function verifyTrialGlassShell(width) {
+        await page.setViewportSize({ width, height: width === 360 ? 800 : 900 });
+        const state = await page.evaluate(() => ({
+            className: document.querySelector('.glass-shell')?.className ?? '',
+            shellCount: document.querySelectorAll('.glass-shell').length,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth,
+        }));
+        assert.ok(state.className.includes('glass-shell'), 'Trial shell must use glass-shell');
+        assert.equal(state.shellCount, 1, 'Trial must render exactly one glass shell');
+        assert.ok(
+            state.scrollWidth <= state.innerWidth + 1,
+            'Trial shell must not scroll horizontally at ' + width + 'px',
+        );
+        const headerBox = await page.locator('header').boundingBox();
+        assert.ok(
+            headerBox && headerBox.x >= 0 && headerBox.x + headerBox.width <= width + 1,
+            'Trial header must fit ' + width + 'px',
+        );
+    }
+    await verifyTrialGlassShell(1280);
+    await verifyTrialGlassShell(360);
+    await page.setViewportSize({ width: 1280, height: 900 });
     const language = page.getByRole('combobox', { name: 'Language' });
     assert.deepEqual(
         await language

@@ -16,18 +16,18 @@ export default function Login() {
     return (
         <PortalLayout locale={locale} onLocaleChange={setLocale} hideAccount>
             <Head title={copy.signIn} />
-            <section className="mx-auto mt-8 max-w-md rounded-3xl border border-[#e5ddcd] bg-white p-6 sm:p-8">
+            <section className="glass-surface glass-surface-thick mx-auto mt-8 max-w-md rounded-[2rem] p-6 sm:p-8">
                 <h1 className="text-3xl font-black">{copy.signIn}</h1>
                 <p className="mt-3 text-[#51645e]">{copy.googleIntro}</p>
                 {notice && (
-                    <p role="status" className="mt-4 rounded-xl bg-[#fff8ee] p-3">
+                    <p role="status" className="glass-surface mt-4 rounded-2xl p-3">
                         {notice}
                     </p>
                 )}
                 {google_enabled ? (
                     <a
                         href="/auth/google/redirect"
-                        className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-[#d9d4c9] bg-white px-4 py-3 font-bold hover:bg-[#fff8ee]"
+                        className="glass-action glass-action-secondary mt-6 flex w-full items-center justify-center gap-3 rounded-full px-4 py-3"
                     >
                         <svg aria-hidden="true" viewBox="0 0 48 48" className="size-5 shrink-0">
                             <path
@@ -47,11 +47,11 @@ export default function Login() {
                         {copy.googleContinue}
                     </a>
                 ) : (
-                    <p role="status" className="mt-6 rounded-xl bg-[#fff8ee] p-3 text-sm">
+                    <p role="status" className="glass-surface mt-6 rounded-2xl p-3 text-sm">
                         {copy.googleUnavailable}
                     </p>
                 )}
-                <Link href="/" className="mt-5 block text-center font-bold text-[#196f62] underline">
+                <Link href="/" className="mt-5 block text-center font-bold text-[#0b6259] underline">
                     {copy.continueGuest}
                 </Link>
             </section>

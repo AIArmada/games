@@ -35,33 +35,41 @@ export default function PortalLayout({
         <div
             className={
                 appFrame
-                    ? 'fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#fff8ee] text-[#182b29] md:static md:block md:overflow-visible md:overscroll-auto'
-                    : 'min-h-dvh bg-[#fff8ee] text-[#182b29]'
+                    ? 'glass-shell fixed inset-0 flex flex-col overflow-hidden overscroll-none md:static md:block md:overflow-visible md:overscroll-auto'
+                    : 'glass-shell min-h-dvh'
             }
         >
             {!presentation && <SkipToContent locale={locale} />}
             {!presentation && !appFrame && (
-                <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8">
-                    <Link href="/" className="flex items-center gap-2 text-2xl font-black tracking-tight">
-                        <span className="grid size-10 place-items-center rounded-2xl bg-[#196f62] text-white">P</span>
+                <header className="glass-surface mx-3 mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 rounded-[1.75rem] px-3 py-2 min-[641px]:mx-6 sm:flex sm:flex-wrap sm:justify-between sm:gap-3 sm:px-6 sm:py-3 lg:mx-auto">
+                    <Link
+                        href="/"
+                        className="glass-brand flex min-w-0 items-center gap-1.5 text-base font-black tracking-tight sm:gap-2 sm:text-2xl"
+                    >
+                        <span className="glass-brand-tile grid size-8 shrink-0 place-items-center rounded-xl sm:size-10 sm:rounded-2xl">
+                            P
+                        </span>
                         {copy.brand}
                     </Link>
-                    <Link href="/party" className="rounded-xl bg-[#196f62] px-4 py-3 text-sm font-bold text-white">
+                    <Link
+                        href="/party"
+                        className="glass-action glass-action-primary w-full justify-self-stretch rounded-full px-3 py-2 text-center text-xs sm:w-auto sm:justify-self-auto sm:px-5 sm:py-3 sm:text-sm"
+                    >
                         {copy.party}
                     </Link>
                     {!hideAccount && <AccountControls locale={locale} />}
-                    <label className="flex items-center gap-2 text-sm font-semibold">
-                        {copy.language}
+                    <label className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                        <span className="sr-only sm:not-sr-only">{copy.language}</span>
                         <LocaleSelect
                             locale={locale}
                             onLocaleChange={onLocaleChange}
-                            className="rounded-xl border border-[#d9d4c9] bg-white px-3 py-2"
+                            className="glass-action glass-action-secondary w-full min-w-0 max-w-full rounded-full px-2 py-2 text-xs sm:w-auto sm:px-4 sm:text-sm"
                         />
                     </label>
                 </header>
             )}
             {appFrame && (
-                <div className="z-40 flex h-[52px] shrink-0 items-center justify-between gap-1 border-b border-white/20 bg-[#196f62]/90 px-2 text-white backdrop-blur md:h-14">
+                <div className="glass-appbar z-40 flex h-[52px] shrink-0 items-center justify-between gap-1 px-2 md:h-14">
                     <div className="flex shrink-0 items-center gap-1">
                         <Link
                             href="/"
@@ -104,7 +112,7 @@ export default function PortalLayout({
                             <p className="mt-3 text-[#51645e]">{copy.appLeaderboardBody}</p>
                             <Link
                                 href="/party"
-                                className="mt-5 inline-block rounded-xl bg-[#196f62] px-4 py-3 text-sm font-bold text-white"
+                                className="glass-action glass-action-primary mt-5 inline-block rounded-full px-5 py-3 text-sm"
                             >
                                 {copy.party}
                             </Link>
@@ -142,7 +150,7 @@ export default function PortalLayout({
                                 <LocaleSelect
                                     locale={locale}
                                     onLocaleChange={onLocaleChange}
-                                    className="rounded-xl border border-[#d9d4c9] bg-white px-3 py-2"
+                                    className="glass-action glass-action-secondary rounded-full px-4 py-2"
                                 />
                             </label>
                         </AppSheet>
@@ -169,7 +177,7 @@ export default function PortalLayout({
                 className={
                     appFrame
                         ? 'min-h-0 flex-1 overflow-hidden px-0 pb-0 md:overflow-visible'
-                        : 'mx-auto max-w-6xl px-5 pb-12 sm:px-8'
+                        : 'mx-auto max-w-6xl px-5 pt-6 pb-12 sm:px-8'
                 }
             >
                 {children}
