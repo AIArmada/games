@@ -963,12 +963,21 @@ mod tests {
             assert_eq!(reservation_token(member).await?, Some(token.clone()));
         }
 
-        let released = Reservation { member: live[0].0.clone(), token: live[0].1.clone() };
+        let released = Reservation {
+            member: live[0].0.clone(),
+            token: live[0].1.clone(),
+        };
         assert!(released.release_inner().await?);
         let replacement = Reservation::acquire("requested", "round-0").await?;
-        let stale = Reservation { member: requested.clone(), token: stale_token };
+        let stale = Reservation {
+            member: requested.clone(),
+            token: stale_token,
+        };
         assert!(!stale.renew().await?, "an expired owner cannot renew its replacement");
-        assert!(!stale.release_inner().await?, "an expired owner cannot release its replacement");
+        assert!(
+            !stale.release_inner().await?,
+            "an expired owner cannot release its replacement"
+        );
         assert_eq!(reservation_token(&requested).await?, Some(replacement.token.clone()));
         assert!(replacement.renew().await?);
         assert!(replacement.release_inner().await?);
