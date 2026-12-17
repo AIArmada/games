@@ -45,7 +45,13 @@ export function verifyPlaylistSelection() {
     assert.equal(plannedRounds(['fast-tap'], 5, 5, 1000000, limits), 16);
     assert.equal(plannedRounds(['missing'], 5, 5, 1000000, limits), 0);
     assert.equal(plannedRounds([], 5, 5, 1000000, limits), 0);
-    for (const [players, durationMs] of [[4, 187000], [5, 315000], [6, 475000], [7, 667000], [8, 891000]]) {
+    for (const [players, durationMs] of [
+        [4, 187000],
+        [5, 315000],
+        [6, 475000],
+        [7, 667000],
+        [8, 891000],
+    ]) {
         assert.equal(canStartTournament(limits, players, durationMs + 1, 'brain-battle'), true);
         assert.equal(canStartTournament(limits, players, durationMs, 'brain-battle'), false);
         assert.equal(canStartTournament(limits, players, durationMs - 1, 'brain-battle'), false);
