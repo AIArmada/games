@@ -1121,7 +1121,7 @@ jobs:
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/release-package.test.mjs tools/portable-output.test.mjs
+              run: node --test tools/release-package.test.mjs tools/portable-output.test.mjs tools/redeploy-staging.test.mjs
 
             - name: Verify cartridge factory
               if: needs.impact.outputs.full == 'true'

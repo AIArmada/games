@@ -5,11 +5,18 @@
 # repo directory behind nginx, so `public/build` and the release binary on
 # disk ARE the deployment. The running server caches its asset manifest at
 # startup: rebuilding assets without restarting it leaves the HTML pointing
-# at hashed files that no longer exist (blank page, asset 404s). This script
-# performs the three steps together: build assets, build the release
-# binary, restart the Supervisor programs, then verify every asset the
-# homepage references. See "Staging redeploy on this host" in
-# docs/engineering/operations.md.
+# at hashed files that no longer exist (blank page, asset 404s).
+#
+# This is an explicit maintenance transaction, not zero-downtime deployment.
+# Both Supervisor programs are stopped before either build can change the
+# served assets or binary. A build failure leaves both stopped. Starts happen
+# only after both builds pass; a start, health or asset failure (or interrupt
+# after the stop) best-effort stops both again. Recovery from a failed deploy
+# is to check out the previous known-good commit and rerun this script. No
+# automatic rollback is attempted: tracked runtime files such as
+# resources/views/app.html and the favicon are part of the served version, so
+# restoring only generated assets could falsely imply version consistency.
+# See "Staging redeploy on this host" in docs/engineering/operations.md.
 #
 # Usage:
 #   tools/redeploy-staging.sh
@@ -26,6 +33,14 @@ site_url="${SITE_URL:-https://games.masyuk.com}"
 web_program="aiarmada-games-staging-web:*"
 reverb_program="aiarmada-games-staging-reverb:*"
 
+maintenance_stopped=0
+stop_attempted=0
+failure_mode="restop"
+
+print_cmd() {
+    printf '+ %s\n' "$*"
+}
+
 run() {
     echo "+ $*"
     if [[ "${DRY_RUN:-0}" != "1" ]]; then
@@ -41,16 +56,132 @@ supervisorctl_cmd() {
     fi
 }
 
-if [[ "${DRY_RUN:-0}" != "1" ]]; then
-    if [[ -n "$(git status --porcelain)" && "${ALLOW_DIRTY_REDEPLOY:-0}" != "1" ]]; then
-        echo "refusing to redeploy a dirty working tree (commit/stash first, or ALLOW_DIRTY_REDEPLOY=1)" >&2
-        git status --short >&2
+stop_both_programs() {
+    local failed=0 program
+    for program in "$web_program" "$reverb_program"; do
+        printf '+ sudo -n supervisorctl stop %s || supervisorctl stop %s\n' "$program" "$program"
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            continue
+        fi
+        if ! supervisorctl_cmd stop "$program"; then
+            echo "failed to stop $program" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+start_both_programs() {
+    local failed=0 program
+    for program in "$web_program" "$reverb_program"; do
+        printf '+ sudo -n supervisorctl start %s || supervisorctl start %s\n' "$program" "$program"
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            continue
+        fi
+        if ! supervisorctl_cmd start "$program"; then
+            echo "failed to start $program" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+on_exit() {
+    local status=$?
+    trap - EXIT INT TERM
+    if [[ "$status" -ne 0 && "$maintenance_stopped" -eq 1 ]]; then
+        if [[ "$failure_mode" == "build" ]]; then
+            echo "redeploy failed; both staging programs remain stopped and mixed output was not restarted" >&2
+        else
+            echo "redeploy failed after maintenance stop; stopping both staging programs again (best effort)" >&2
+            if ! stop_both_programs; then
+                echo "one or more Supervisor stops failed after failure; staging state is unknown, check Supervisor status manually" >&2
+            fi
+        fi
+        echo "recovery: check out the previous known-good commit in a clean tree and rerun tools/redeploy-staging.sh to rebuild and verify; no automatic rollback was performed" >&2
+    fi
+    exit "$status"
+}
+trap on_exit EXIT
+
+on_signal() {
+    local signal_name=$1
+    local status=$2
+    trap - INT TERM
+    echo "interrupted by SIG$signal_name during staging redeploy" >&2
+    if [[ "$maintenance_stopped" -eq 1 ]]; then
+        failure_mode="restop"
+    elif [[ "$stop_attempted" -eq 1 ]]; then
+        echo "interrupted during initial stop; possible partial maintenance, check Supervisor status manually" >&2
+    fi
+    exit "$status"
+}
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+
+port="8000"
+if [[ -f .env ]]; then
+    grep_status=0
+    port_line="$(grep -E '^SERVER_PORT=' .env | tail -n 1)" || grep_status=$?
+    if [[ "$grep_status" -gt 1 ]]; then
+        echo "failed to read SERVER_PORT from .env (grep exit $grep_status)" >&2
         exit 2
     fi
-    if [[ "${ALLOW_DIRTY_REDEPLOY:-0}" == "1" ]]; then
-        echo "warning: redeploying with uncommitted changes (ALLOW_DIRTY_REDEPLOY=1)" >&2
+    if [[ "$grep_status" -eq 0 ]]; then
+        port="${port_line#SERVER_PORT=}"
     fi
+elif [[ -e .env ]]; then
+    echo ".env exists but is not a regular file; refusing to guess SERVER_PORT" >&2
+    exit 2
 fi
+normalized_port="$port"
+while [[ "$normalized_port" == 0* && ${#normalized_port} -gt 1 ]]; do
+    normalized_port="${normalized_port#0}"
+done
+if ! [[ "$port" =~ ^[0-9]+$ ]] || [[ ${#normalized_port} -gt 5 ]] || ((10#$normalized_port < 1 || 10#$normalized_port > 65535)); then
+    echo "invalid SERVER_PORT '$port' in .env (expected numeric 1..65535)" >&2
+    exit 2
+fi
+port="$normalized_port"
+
+if [[ "${DRY_RUN:-0}" == "1" ]]; then
+    print_cmd "git status --porcelain (refuse a dirty tree unless ALLOW_DIRTY_REDEPLOY=1)"
+    echo "== stopping staging programs for maintenance =="
+    stop_both_programs
+    echo "== building frontend assets =="
+    run npm run build
+    echo "== building release binary =="
+    run cargo build --release --locked
+    echo "== starting staging programs =="
+    start_both_programs
+    echo "== waiting for upstream on port $port =="
+    print_cmd "curl --fail --silent http://127.0.0.1:$port/up (bounded retries; sleep 1 between attempts)"
+    print_cmd "curl --fail --silent http://127.0.0.1:$port/up"
+    echo "== verifying $site_url assets =="
+    print_cmd "curl --fail --silent $site_url/"
+    print_cmd "curl -s -o /dev/null -w '%{http_code}' $site_url/build/<each asset referenced by the homepage>"
+    print_cmd "git rev-parse --short HEAD"
+    echo "dry run complete; nothing was built, stopped, started or verified over the network"
+    exit 0
+fi
+
+if [[ -n "$(git status --porcelain)" && "${ALLOW_DIRTY_REDEPLOY:-0}" != "1" ]]; then
+    echo "refusing to redeploy a dirty working tree (commit/stash first, or ALLOW_DIRTY_REDEPLOY=1)" >&2
+    git status --short >&2
+    exit 2
+fi
+if [[ "${ALLOW_DIRTY_REDEPLOY:-0}" == "1" ]]; then
+    echo "warning: redeploying with uncommitted changes (ALLOW_DIRTY_REDEPLOY=1)" >&2
+fi
+
+echo "== stopping staging programs for maintenance =="
+stop_attempted=1
+if ! stop_both_programs; then
+    echo "refusing to build after a failed stop; possible partial maintenance, check Supervisor status manually" >&2
+    exit 1
+fi
+maintenance_stopped=1
+failure_mode="build"
 
 echo "== building frontend assets =="
 run npm run build
@@ -58,17 +189,10 @@ run npm run build
 echo "== building release binary =="
 run cargo build --release --locked
 
-echo "== restarting staging programs =="
-run supervisorctl_cmd restart "$web_program"
-run supervisorctl_cmd restart "$reverb_program"
+failure_mode="restop"
+echo "== starting staging programs =="
+start_both_programs
 
-if [[ "${DRY_RUN:-0}" == "1" ]]; then
-    echo "dry run complete; nothing was built or restarted"
-    exit 0
-fi
-
-port="$(grep -E '^SERVER_PORT=' .env 2>/dev/null | tail -1 | cut -d= -f2)"
-port="${port:-8000}"
 echo "== waiting for upstream on port $port =="
 for _ in $(seq 1 30); do
     if curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null; then
@@ -80,7 +204,12 @@ curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null
 
 echo "== verifying $site_url assets =="
 html="$(curl --fail --silent "$site_url/")"
-assets="$(printf '%s' "$html" | grep -oE '(src|href)="/build/[^"]+"' | sed -E 's/(src|href)="//; s/"$//' | sort -u)"
+assets_status=0
+assets="$(printf '%s' "$html" | grep -oE '(src|href)="/build/[^"]+"' | sed -E 's/(src|href)="//; s/"$//' | sort -u)" || assets_status=$?
+if [[ "$assets_status" -gt 1 ]]; then
+    echo "failed to extract /build assets referenced by $site_url/" >&2
+    exit 1
+fi
 if [[ -z "$assets" ]]; then
     echo "no /build assets referenced by $site_url/" >&2
     exit 1
@@ -98,4 +227,5 @@ if [[ "$failed" != "0" ]]; then
     exit 1
 fi
 
+maintenance_stopped=0
 echo "staging redeployed from $(git rev-parse --short HEAD) and verified against $site_url"
