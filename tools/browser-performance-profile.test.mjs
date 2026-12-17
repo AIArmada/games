@@ -47,6 +47,7 @@ function fakeCdp({
     dataLossOccurred = false,
     closeError = null,
     detachError = null,
+    hangClose = false,
 } = {}) {
     const handlers = {};
     const calls = [];
@@ -84,6 +85,7 @@ function fakeCdp({
                 return remaining.shift() ?? { data: '', eof: true };
             }
             if (method === 'IO.close') {
+                if (hangClose) return new Promise(() => {});
                 if (closeError) throw closeError;
                 return {};
             }
@@ -609,6 +611,37 @@ await test('exhausted drain handles rejecting cleanup and never starts expired o
         assert.ok(!expiredCdp.calls.some((call) => call[1] === 'Tracing.end'));
         assert.ok(!expiredCdp.calls.some((call) => call[0] === 'detach'));
 
+        for (let attempt = 0; attempt < 5; attempt++) await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.deepEqual(unhandled, []);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
+});
+
+await test('hung IO.close is capped at half the remaining cleanup budget and detach still runs once', async () => {
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        const trace = { traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] };
+        const cdp = fakeCdp({ chunks: traceChunks(trace), hangClose: true });
+        const outcome = await runWithBrowserTrace({
+            page: {},
+            run: async () => 'journey',
+            createSession: async () => cdp,
+            timeoutMs: 30000,
+            deadlineMs: 1000,
+        });
+        assert.equal(outcome.result, 'journey');
+        assert.equal(outcome.error, null);
+        assert.match(outcome.errors.join('\n'), /IO\.close timed out/);
+        assert.equal(
+            cdp.calls.filter((call) => call[0] === 'send' && call[1] === 'IO.close' && call[2].handle === 'handle-1')
+                .length,
+            1,
+        );
+        assert.equal(cdp.calls.filter((call) => call[0] === 'detach').length, 1);
+        assert.equal(outcome.trace.summary.watched[0].name, 'RunTask');
         for (let attempt = 0; attempt < 5; attempt++) await new Promise((resolve) => setTimeout(resolve, 0));
         assert.deepEqual(unhandled, []);
     } finally {

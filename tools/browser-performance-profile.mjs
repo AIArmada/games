@@ -310,12 +310,12 @@ export async function runWithBrowserTrace({
     const closedHandles = new Set();
     let tracingCompletePromise = Promise.resolve(null);
     let onTracingComplete = null;
-    const withinDeadline = (label, start, deadline = finalizeDeadline) => {
-        let budgetMs = timeoutMs;
+    const withinDeadline = (label, start, deadline = finalizeDeadline, budgetCapMs = timeoutMs) => {
+        let budgetMs = budgetCapMs;
         if (deadline !== null) {
             const remainingMs = deadline - Date.now();
             if (remainingMs <= 0) throw new Error(`${label} exceeded the global trace deadline`);
-            budgetMs = Math.min(timeoutMs, remainingMs);
+            budgetMs = Math.min(budgetCapMs, remainingMs);
         }
         let promise;
         try {
@@ -329,7 +329,12 @@ export async function runWithBrowserTrace({
         if (!cdp || closedHandles.has(handle)) return;
         closedHandles.add(handle);
         try {
-            await withinDeadline('IO.close', () => cdp.send('IO.close', { handle }));
+            const remainingMs = finalizeDeadline === null ? null : finalizeDeadline - Date.now();
+            if (remainingMs !== null && remainingMs <= 0)
+                throw new Error('IO.close exceeded the global trace deadline');
+            const closeBudgetMs =
+                remainingMs === null ? timeoutMs : Math.min(timeoutMs, Math.max(1, Math.floor(remainingMs / 2)));
+            await withinDeadline('IO.close', () => cdp.send('IO.close', { handle }), finalizeDeadline, closeBudgetMs);
         } catch (closeError) {
             errors.push(`IO.close failed: ${errorMessage(closeError)}`);
         }
@@ -469,20 +474,7 @@ export async function runWithBrowserTrace({
             }
         }
     }
-    let summary = null;
-    let parseError = null;
-    let rawText = null;
     const incomplete = Boolean(stopError || missingStream || drainError || dataLoss);
-    if (!truncated && retainedBytes > 0) {
-        rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
-        if (!incomplete) {
-            try {
-                summary = summarizeTrace(JSON.parse(rawText));
-            } catch (parseTraceError) {
-                parseError = errorMessage(parseTraceError);
-            }
-        }
-    }
     finished = true;
     if (cdp && onTracingComplete) {
         try {
@@ -499,6 +491,19 @@ export async function runWithBrowserTrace({
             await withinDeadline('CDP detach', () => cdp.detach());
         } catch (detachError) {
             errors.push(`CDP detach failed: ${errorMessage(detachError)}`);
+        }
+    }
+    let summary = null;
+    let parseError = null;
+    let rawText = null;
+    if (!truncated && retainedBytes > 0) {
+        rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
+        if (!incomplete) {
+            try {
+                summary = summarizeTrace(JSON.parse(rawText));
+            } catch (parseTraceError) {
+                parseError = errorMessage(parseTraceError);
+            }
         }
     }
     const status = !started
