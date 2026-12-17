@@ -642,9 +642,7 @@ try {
     }
     if (partyModes && (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party))) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();
-        const preadmission = page
-            .getByRole('button', { name: 'Create a room' })
-            .locator('xpath=ancestor::section[1]');
+        const preadmission = page.getByRole('button', { name: 'Create a room' }).locator('xpath=ancestor::section[1]');
         await preadmission.waitFor();
         assert.equal(
             await preadmission.evaluate(

@@ -263,14 +263,20 @@ export default function PartyStage({
                                 </div>
                             ))}
                         {playlist.relationship === 'cooperative' && (
-                            <p className="rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold" data-testid="playlist-goals">
+                            <p
+                                className="rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold"
+                                data-testid="playlist-goals"
+                            >
                                 {copy.playlistGoals}: {playlist.goals_completed}/{playlist.completed}
                             </p>
                         )}
                         {playlist.relationship === 'team' && (
                             <>
                                 {playlist.teams.map((team) => (
-                                    <div key={team.number} className="rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold">
+                                    <div
+                                        key={team.number}
+                                        className="rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold"
+                                    >
                                         <p data-testid={'playlist-team-' + team.number}>
                                             {copy.playlistTeam} {team.number}: {team.wins} {copy.playlistWins}
                                         </p>
@@ -401,7 +407,10 @@ export default function PartyStage({
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
                         {playlistGames.map((game) => (
-                            <label key={game.id} className="flex min-h-12 items-center gap-3 rounded-xl border border-[#196f62]/10 bg-white p-3">
+                            <label
+                                key={game.id}
+                                className="flex min-h-12 items-center gap-3 rounded-xl border border-[#196f62]/10 bg-white p-3"
+                            >
                                 <input
                                     type="checkbox"
                                     className="size-5 accent-[#196f62]"

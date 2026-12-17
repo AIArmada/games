@@ -562,7 +562,10 @@ export default function Index({
                 <h1 className="text-4xl font-black tracking-tight sm:text-5xl">{copy.title}</h1>
                 <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
                 {error !== null && (
-                    <p role="alert" className="mt-5 rounded-xl border border-[#77311c]/30 bg-[#ffe2d5] p-4 text-[#77311c]">
+                    <p
+                        role="alert"
+                        className="mt-5 rounded-xl border border-[#77311c]/30 bg-[#ffe2d5] p-4 text-[#77311c]"
+                    >
                         {errorMessage}
                     </p>
                 )}
@@ -669,7 +672,10 @@ export default function Index({
                         <div className="glass-card grid gap-2 rounded-2xl p-5">
                             <h2 className="text-2xl font-black">{copy.pending}</h2>
                             <p className="mt-2">{copy.match}</p>
-                            <p data-testid="pairing-code" className="mt-5 font-mono text-4xl font-black tracking-widest">
+                            <p
+                                data-testid="pairing-code"
+                                className="mt-5 font-mono text-4xl font-black tracking-widest"
+                            >
                                 {room.pair}
                             </p>
                         </div>
