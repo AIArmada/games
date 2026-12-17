@@ -526,7 +526,7 @@ try {
             await orderedContext.addInitScript(() => {
                 Object.defineProperty(navigator, 'languages', {
                     configurable: true,
-                    get: () => ['fr-FR', 'invalid tag', 'ms-MY'],
+                    get: () => ['fr-FR', 'en--US', 'ms-MY'],
                 });
             });
             const ordered = await orderedContext.newPage();

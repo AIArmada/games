@@ -126,11 +126,12 @@ fn supported_locale_translations_are_exact_unique_and_roundtrip() {
     for locale in ["en", "ms"] {
         let translation = valid()["translations"][locale].to_string();
         let duplicate = text.replace(
-            &format!("\"translations\":{{\"{locale}\":"),
-            &format!("\"translations\":{{\"{locale}\":{translation},\"{locale}\":"),
+            "\"translations\":{",
+            &format!("\"translations\":{{\"{locale}\":{translation},"),
         );
         assert_ne!(duplicate, text);
-        assert!(Manifest::parse("test-game", &duplicate).is_err(), "duplicate {locale}");
+        let error = Manifest::parse("test-game", &duplicate).err().unwrap();
+        assert!(error.contains("duplicate translation locale"), "duplicate {locale}: {error}");
     }
 }
 
