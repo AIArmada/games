@@ -677,6 +677,7 @@ jobs:
                           exit "$preserved_status"
                       fi
                       node tools/offline-smoke.mjs verification-typescript-fixture
+                      timeout 45 node tools/browser-performance-profile-smoke.mjs
                       exit 0
                   fi
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &

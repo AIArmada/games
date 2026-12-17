@@ -327,18 +327,20 @@ export async function runWithBrowserTrace({
         const sessionPromise = Promise.resolve().then(() =>
             createSession ? createSession(page) : page.context().newCDPSession(page),
         );
-        let sessionAdopted = false;
-        sessionPromise.then(
-            (session) => {
-                if (sessionAdopted || !session) return;
-                Promise.resolve()
-                    .then(() => session.detach())
-                    .catch(() => {});
-            },
-            () => {},
-        );
-        cdp = await withTimeout(sessionPromise, timeoutMs, 'CDP session creation');
-        sessionAdopted = true;
+        try {
+            cdp = await withTimeout(sessionPromise, timeoutMs, 'CDP session creation');
+        } catch (sessionError) {
+            sessionPromise.then(
+                (session) => {
+                    if (!session) return;
+                    Promise.resolve()
+                        .then(() => session.detach())
+                        .catch(() => {});
+                },
+                () => {},
+            );
+            throw sessionError;
+        }
         if (typeof cdp.on === 'function') {
             tracingCompletePromise = new Promise((resolveComplete) => {
                 onTracingComplete = (event) => {

@@ -326,8 +326,11 @@ await test('trace runner drains a bounded stream and always closes handles and d
     );
     const detachIndex = cdp.calls.findIndex((call) => call[0] === 'detach');
     const offIndex = cdp.calls.findIndex((call) => call[0] === 'off' && call[1] === 'Tracing.tracingComplete');
+    const tracingEndIndex = cdp.calls.findIndex((call) => call[0] === 'send' && call[1] === 'Tracing.end');
     assert.ok(closeIndex >= 0 && detachIndex > closeIndex);
     assert.ok(offIndex >= 0 && offIndex < detachIndex);
+    assert.equal(cdp.calls.filter((call) => call[0] === 'detach').length, 1);
+    assert.ok(tracingEndIndex >= 0 && detachIndex > tracingEndIndex);
 });
 
 await test('trace runner preserves the journey error and detaches after a journey failure', async () => {
