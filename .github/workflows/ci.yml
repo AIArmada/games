@@ -660,6 +660,7 @@ jobs:
                   BROWSER_REVERB_SCHEME: http
                   QUEUE_CONNECTION: sync
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright/index.mjs
+                  SUDOKU_RASTER_EXPERIMENT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'experiment/132-sudoku-raster-cost' && 'true' || 'false' }}
                   CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
                   CI_SUITE: ${{ matrix.suite }}
               run: |
@@ -709,6 +710,12 @@ jobs:
                       curl --fail --silent "$APP_URL/up" >/dev/null
                       preserved_status=0
                       node tools/browser-performance-profile.mjs run-preserved || preserved_status=$?
+                      experiment_status=0
+                      if [[ "$SUDOKU_RASTER_EXPERIMENT" == "true" ]]; then
+                          echo "Running non-qualifying Sudoku raster experiment (preserved original status: $preserved_status)"
+                          node tools/sudoku-raster-experiment.mjs || experiment_status=$?
+                          echo "Sudoku raster experiment status: $experiment_status (non-qualifying; preserving original status $preserved_status)"
+                      fi
                       if [[ "$preserved_status" -ne 0 ]]; then
                           exit "$preserved_status"
                       fi
@@ -1117,7 +1124,7 @@ jobs:
 
             - name: Verify offline cache isolation, integrity and browser performance gates
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs tools/browser-performance-profile.test.mjs
+              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs tools/browser-performance-profile.test.mjs tools/sudoku-raster-experiment.test.mjs
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'

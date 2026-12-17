@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readSudokuRasterExperimentVariant } from './sudoku-raster-experiment.mjs';
 
 let profileWriteSequence = 0;
 
@@ -13,6 +14,47 @@ export function checkPerformance({ playableMs, frames, medianFrameMs, p95FrameMs
     assert.ok(playableMs <= 30000, 'Time to playable exceeded 30 seconds');
     assert.ok(medianFrameMs <= (renderer === 'webgl2' ? 200 : 1000 / 30 + 1), 'Frame rate below Chromium test floor');
     assert.ok(peakHeapBytes <= 512 * 1024 ** 2, 'JavaScript heap exceeded 512 MiB');
+}
+
+// Diagnostic-only #132 experiment marks. The token guard keeps a mark in the
+// exact document that produced the sampling chunk; a journey reload landing
+// first records applied=false below instead of marking the wrong document.
+async function applySudokuRasterMark(page, { token, startTime, kind }) {
+    if (!token || !Number.isFinite(startTime))
+        return {
+            name: null,
+            applied: false,
+            startTime: Number.isFinite(startTime) ? startTime : null,
+            documentToken: token ?? null,
+            error: 'missing-document-token-or-frame-time',
+        };
+    const name = 'sudoku-raster:' + token + ':' + kind;
+    try {
+        const applied = await page.evaluate(
+            ({ name, startTime, token }) => {
+                if (window.__sudokuRasterExperimentDocToken !== token) return false;
+                performance.clearMarks(name);
+                performance.mark(name, { startTime });
+                return true;
+            },
+            { name, startTime, token },
+        );
+        return {
+            name,
+            applied: applied === true,
+            startTime,
+            documentToken: token,
+            error: applied === true ? null : 'document-changed-before-mark',
+        };
+    } catch (error) {
+        return {
+            name,
+            applied: false,
+            startTime,
+            documentToken: token,
+            error: error instanceof Error ? error.message : String(error),
+        };
+    }
 }
 
 export function createTracedJourney({ sampleFrames, verify }) {
@@ -143,6 +185,7 @@ async function writeDiagnosticProfile({
         id: manifest.id,
         mode,
         profileGame: process.env.BROWSER_PROFILE_GAME,
+        ...(report?.rasterExperiment ? { rasterExperiment: report.rasterExperiment } : {}),
         testRevision: await profile.collectTestRevision(),
         chromium,
         host: await profile.collectHostProfile(),
@@ -208,6 +251,8 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     const profileSlug = profile
         ? profile.resolveProfileSlug(profileEnv, manifest.id, typeof page.url === 'function' ? page.url() : undefined)
         : null;
+    const rasterVariant =
+        manifest.id === 'sudoku' && mode === 'solo' ? readSudokuRasterExperimentVariant(process.env) : null;
     let rawIntervals = null;
     let tracedJourney = null;
     // Sample in short chunks accumulated here: some journeys reload the page
@@ -221,14 +266,19 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         let height = 0;
         let warmed = 0;
         let measuredStart;
+        let measuredFrameTime = null;
+        let lastRasterChunk = null;
+        let rasterStartMark = null;
+        let rasterEndMark = null;
         const deadline = performance.now() + 90000;
         while (performance.now() < deadline) {
             if (isCancelled?.()) throw new Error('Browser frame sampling stopped after the traced journey failed');
             let chunk;
             try {
                 chunk = await page.evaluate(
-                    (chunkMs) =>
+                    (input) =>
                         new Promise((resolve) => {
+                            const chunkMs = typeof input === 'number' ? input : input.chunkMs;
                             const times = [];
                             let peak = 0;
                             const start = performance.now();
@@ -236,11 +286,20 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                                 times.push(now);
                                 peak = Math.max(peak, performance.memory.usedJSHeapSize);
                                 if (now - start < chunkMs) requestAnimationFrame(frame);
-                                else resolve({ times, peakHeapBytes: peak, width: innerWidth, height: innerHeight });
+                                else
+                                    resolve({
+                                        times,
+                                        peakHeapBytes: peak,
+                                        width: innerWidth,
+                                        height: innerHeight,
+                                        ...(typeof input === 'object'
+                                            ? { sudokuRasterDocToken: window.__sudokuRasterExperimentDocToken ?? null }
+                                            : {}),
+                                    });
                             }
                             requestAnimationFrame(frame);
                         }),
-                    250,
+                    rasterVariant ? { chunkMs: 250 } : 250,
                 );
             } catch (error) {
                 if (!/Execution context was destroyed/.test(error.message)) throw error;
@@ -255,10 +314,22 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                 if (!(interval > 0)) continue;
                 if (warmed < 60) {
                     warmed++;
-                    if (warmed === 60) measuredStart = performance.now();
+                    if (warmed === 60) {
+                        measuredStart = performance.now();
+                        measuredFrameTime = chunk.times[index];
+                    }
                     continue;
                 }
                 intervals.push(interval);
+            }
+            if (rasterVariant) {
+                lastRasterChunk = { token: chunk.sudokuRasterDocToken ?? null, times: chunk.times };
+                if (rasterStartMark === null && measuredStart !== undefined)
+                    rasterStartMark = await applySudokuRasterMark(page, {
+                        token: lastRasterChunk.token,
+                        startTime: measuredFrameTime,
+                        kind: 'measured-start',
+                    });
             }
             if (
                 measuredStart !== undefined &&
@@ -269,6 +340,12 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         }
         if (measuredStart === undefined || intervals.length < MIN_FRAME_INTERVALS)
             throw new Error('Browser frame sampling stalled');
+        if (rasterVariant && lastRasterChunk)
+            rasterEndMark = await applySudokuRasterMark(page, {
+                token: lastRasterChunk.token,
+                startTime: lastRasterChunk.times.at(-1),
+                kind: 'measured-end',
+            });
         const chronologicalIntervals = intervals.slice();
         intervals.sort((a, b) => a - b);
         return {
@@ -279,6 +356,15 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
             width,
             height,
             chronologicalIntervals,
+            ...(rasterVariant
+                ? {
+                      rasterExperiment: {
+                          variant: rasterVariant,
+                          measuredStartMark: rasterStartMark,
+                          measuredEndMark: rasterEndMark,
+                      },
+                  }
+                : {}),
         };
     };
     const runJourney = async () => {

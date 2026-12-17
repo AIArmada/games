@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cartridges } from './cartridges.mjs';
@@ -13,6 +13,17 @@ import { verifySkipToContent } from './keyboard-accessibility.mjs';
 import { releaseOrigin } from './release-preflight.mjs';
 import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
+import {
+    FLAT_PAINT_CSS,
+    FLAT_PAINT_SCREENSHOT_FILE,
+    RASTER_EXPERIMENT_METADATA_FILE,
+    collectSudokuFlatPaintProof,
+    installSudokuRasterExperimentInit,
+    resolveSudokuRasterExperiment,
+    sudokuRasterBrowserArgs,
+    sudokuRasterExperimentMetadata,
+    validateFlatPaintProof,
+} from './sudoku-raster-experiment.mjs';
 
 async function installPresentationWakeProbe(page) {
     await page.evaluate(() => {
@@ -264,15 +275,41 @@ const selected = cartridges(process.argv[2]);
 const suite = process.env.BROWSER_TEST_SUITE ?? 'all';
 assert.ok(['all', 'solo-local', 'party', 'application'].includes(suite), 'Unknown browser test suite: ' + suite);
 assert.ok(local || suite === 'all', 'Remote verification cannot select a CI test suite');
+// Disposable #132/#134 experiment: absent variant returns null here and the
+// launch below uses the exact baseline flags with no init script installed.
+const sudokuRasterVariant = resolveSudokuRasterExperiment({
+    env: process.env,
+    slug: process.argv[2] ?? null,
+    pageUrl: requested,
+    suite,
+});
 const browserModes = suite === 'all' || suite === 'solo-local';
 const partyModes = suite === 'all' || suite === 'party';
 assert.ok(suite !== 'application' || !process.argv[2], 'Application suite cannot select a cartridge');
 await mkdir(output, { recursive: true });
 
+const browserArgs = sudokuRasterBrowserArgs(sudokuRasterVariant);
 const browser = await chromium.launch({
-    args: ['--enable-precise-memory-info', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: browserArgs,
 });
+if (sudokuRasterVariant)
+    await writeFile(
+        output + '/' + RASTER_EXPERIMENT_METADATA_FILE,
+        JSON.stringify(
+            sudokuRasterExperimentMetadata({
+                variant: sudokuRasterVariant,
+                browserArgs,
+                chromiumVersion: browser.version(),
+            }),
+            null,
+            2,
+        ) + '\n',
+    );
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+if (sudokuRasterVariant)
+    await context.addInitScript(installSudokuRasterExperimentInit, {
+        css: sudokuRasterVariant === 'flat-paint' ? FLAT_PAINT_CSS : null,
+    });
 await installLifecycleProbe(context);
 const page = await context.newPage();
 const errors = [];
@@ -348,6 +385,42 @@ try {
         await page.setViewportSize({ width: 1280, height: 900 });
         const started = performance.now();
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
+        if (sudokuRasterVariant === 'flat-paint' && manifest.id === 'sudoku') {
+            await page.getByTestId('sudoku-cell-80').waitFor();
+            await page.locator('[data-testid^="sudoku-cell-"][data-given="true"]').first().waitFor();
+            const flatPaintProof = await page.evaluate(collectSudokuFlatPaintProof);
+            const flatPaintReasons = validateFlatPaintProof(flatPaintProof);
+            let screenshot = null;
+            if (flatPaintReasons.length === 0) {
+                await page.screenshot({ path: output + '/' + FLAT_PAINT_SCREENSHOT_FILE, fullPage: true });
+                screenshot = FLAT_PAINT_SCREENSHOT_FILE;
+            }
+            await writeFile(
+                output + '/' + RASTER_EXPERIMENT_METADATA_FILE,
+                JSON.stringify(
+                    {
+                        ...sudokuRasterExperimentMetadata({
+                            variant: sudokuRasterVariant,
+                            browserArgs,
+                            chromiumVersion: browser.version(),
+                        }),
+                        flatPaintProof: {
+                            ...flatPaintProof,
+                            passed: flatPaintReasons.length === 0,
+                            reasons: flatPaintReasons,
+                            screenshot,
+                        },
+                    },
+                    null,
+                    2,
+                ) + '\n',
+            );
+            assert.deepEqual(
+                flatPaintReasons,
+                [],
+                'Sudoku flat-paint proof failed before tracing: ' + flatPaintReasons.join('; '),
+            );
+        }
         const { default: verify, playable } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
         await verifyPerformance({
             page,
