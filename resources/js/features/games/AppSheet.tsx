@@ -54,12 +54,12 @@ export default function AppSheet({
                 {trigger}
             </DialogTrigger>
             <DialogBackdrop className="fixed inset-0 z-50 bg-[#182b29]/50" />
-            <DialogContent className="fixed inset-x-0 top-auto bottom-0 z-50 mx-auto h-fit max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-[#fff8ee] px-6 pt-6 pb-8 text-[#182b29] shadow-2xl">
+            <DialogContent className="glass-surface glass-surface-thick fixed inset-x-0 top-auto bottom-0 z-50 mx-auto h-fit max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl px-6 pt-6 pb-8 text-[#182b29] shadow-2xl">
                 <DialogTitle className="pr-12 text-2xl font-black tracking-tight">{title}</DialogTitle>
                 <DialogClose
                     aria-label={closeLabel}
                     data-testid="app-sheet-close"
-                    className="absolute top-4 right-4 grid size-10 place-items-center rounded-full bg-[#196f62]/10 hover:bg-[#196f62]/20 focus-visible:outline-2"
+                    className="absolute top-4 right-4 grid size-10 place-items-center rounded-full border border-[#196f62]/25 bg-white/90 hover:bg-[#e4f1ed] focus-visible:outline-2"
                 >
                     <svg
                         aria-hidden="true"

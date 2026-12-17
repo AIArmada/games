@@ -35,6 +35,27 @@ export async function verifyMobileMenu(page) {
     const before = await boardValues(page);
     await menu.click();
     await page.getByRole('dialog').waitFor();
+    const triggerContext = await menu.evaluate((trigger) => ({
+        appbar: trigger.closest('.glass-appbar') != null,
+        secondary: trigger.classList.contains('glass-action-secondary'),
+    }));
+    assert.ok(
+        triggerContext.appbar || triggerContext.secondary,
+        'Game menu trigger must be in a recognized appbar or secondary context',
+    );
+    const triggerIcon = await menu.locator('svg').evaluate((icon) => {
+        const style = getComputedStyle(icon);
+        return { color: style.color, stroke: style.stroke };
+    });
+    const expectedTriggerColor = triggerContext.appbar ? 'rgb(255, 255, 255)' : 'rgb(10, 74, 66)';
+    assert.equal(triggerIcon.color, expectedTriggerColor);
+    assert.equal(triggerIcon.stroke, expectedTriggerColor);
+    const itemIconColor = await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /^(Settings|Tetapan)$/ })
+        .locator('svg')
+        .evaluate((icon) => getComputedStyle(icon).color);
+    assert.equal(itemIconColor, 'rgb(11, 79, 71)');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'appbar-game-menu');

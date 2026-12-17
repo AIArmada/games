@@ -62,11 +62,13 @@ export async function verifyPartyCartridgeRecovery({ page, guest, roomCode, host
         assert.ok(blocked > 0, 'Actual party cartridge request must fail');
         await page.getByText('Fast Tap party', { exact: true }).waitFor();
         await guest.unroute(pattern);
-        const snapshot = guest.waitForResponse(
-            (response) => response.url() === snapshotUrl && response.request().method() === 'GET' && response.ok(),
-        );
-        await guest.getByRole('button', { name: 'Reload page' }).click();
-        const restored = await (await snapshot).json();
+        const snapshot = guest
+            .waitForResponse(
+                (response) => response.url() === snapshotUrl && response.request().method() === 'GET' && response.ok(),
+            )
+            .then((response) => response.json());
+        const reload = guest.getByRole('button', { name: 'Reload page' }).click();
+        const [, restored] = await Promise.all([reload, snapshot]);
         assert.equal(restored.own_id, failed.own_id);
         assert.equal(restored.channel, failed.channel);
         assert.equal(restored.round.id, hostRound.id);

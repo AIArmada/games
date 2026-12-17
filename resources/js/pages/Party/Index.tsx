@@ -21,8 +21,8 @@ import type { RealtimeControls, RealtimeStatus } from '../../features/rooms/real
 import { subscribe } from '../../features/rooms/realtime';
 import type { RealtimeEndpoint } from '../../features/rooms/realtime';
 
-const button = 'rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50';
-const secondary = 'rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50';
+const button = 'glass-action glass-action-primary rounded-xl px-4 py-3 disabled:opacity-50';
+const secondary = 'glass-action glass-action-secondary rounded-xl px-4 py-3 disabled:opacity-50';
 const refreshDelay = 500;
 
 type PresentationIntent = { channel: string; screen: HTMLElement | null };
@@ -559,10 +559,13 @@ export default function Index({
         <PortalLayout locale={locale} onLocaleChange={setLocale} presentation={presenting}>
             <Head title={copy.title} />
             <div hidden={presenting}>
-                <h1 className="text-4xl font-black">{copy.title}</h1>
+                <h1 className="text-4xl font-black tracking-tight sm:text-5xl">{copy.title}</h1>
                 <p className="mt-3 max-w-2xl text-[#51645e]">{copy.intro}</p>
                 {error !== null && (
-                    <p role="alert" className="mt-5 rounded-xl bg-[#ffe2d5] p-4 text-[#77311c]">
+                    <p
+                        role="alert"
+                        className="mt-5 rounded-xl border border-[#77311c]/30 bg-[#ffe2d5] p-4 text-[#77311c]"
+                    >
                         {errorMessage}
                     </p>
                 )}
@@ -582,12 +585,12 @@ export default function Index({
                 )}
             </div>
             {!credentials ? (
-                <section className="mt-6 grid max-w-2xl gap-6 rounded-3xl bg-white p-6">
-                    <button type="button" className={button} disabled={busy} onClick={() => void admit('')}>
+                <section className="glass-surface glass-surface-thick mt-6 grid w-full max-w-2xl gap-6 rounded-3xl p-5 sm:p-6">
+                    <button type="button" className={button + ' w-full'} disabled={busy} onClick={() => void admit('')}>
                         {copy.create}
                     </button>
                     <form
-                        className="grid gap-3"
+                        className="grid gap-3 border-t border-[#102d32]/10 pt-5"
                         onSubmit={(event) => {
                             event.preventDefault();
                             if (/^[A-Z]{4}$/.test(code)) void admit('/' + code + '/members');
@@ -598,7 +601,7 @@ export default function Index({
                         </label>
                         <input
                             id="room-code"
-                            className="rounded-xl border border-[#a5b3ad] p-4 text-center text-3xl font-black tracking-widest uppercase"
+                            className="w-full rounded-xl border border-[#a5b3ad] bg-white p-4 text-center font-mono text-3xl font-black tracking-widest uppercase"
                             value={code}
                             maxLength={4}
                             autoComplete="off"
@@ -618,7 +621,7 @@ export default function Index({
                     </form>
                 </section>
             ) : !room ? (
-                <div className="mt-6">
+                <div className="glass-card mt-6 grid w-full max-w-xl gap-3 rounded-3xl p-5">
                     <p role="status">{copy.retry}</p>
                     <button type="button" className={secondary} disabled={busy} onClick={() => void leave()}>
                         {copy.leave}
@@ -633,7 +636,7 @@ export default function Index({
                     className={
                         presenting
                             ? 'fixed inset-0 z-50 grid content-start gap-5 overflow-auto bg-white p-6 sm:p-10'
-                            : 'mt-6 grid gap-5 rounded-3xl bg-white p-6'
+                            : 'glass-surface mt-6 grid w-full gap-5 rounded-3xl bg-white p-5 backdrop-filter-none [-webkit-backdrop-filter:none] sm:p-6'
                     }
                 >
                     {canPresent && (
@@ -659,17 +662,20 @@ export default function Index({
                     )}
                     {presenting && error !== null && <p role="alert">{errorMessage}</p>}
                     {presenting && room.pending.length > 0 && <p role="status">{copy.presentationPending}</p>}
-                    <div className="rounded-2xl bg-[#196f62] p-6 text-white">
+                    <div className="rounded-2xl border border-white/25 bg-[#196f62] p-6 text-white shadow-lg">
                         <p>{copy.code}</p>
-                        <p data-testid="party-code" className="text-5xl font-black tracking-widest">
+                        <p data-testid="party-code" className="font-mono text-5xl font-black tracking-widest">
                             {room.code}
                         </p>
                     </div>
                     {room.role === 'pending' ? (
-                        <div>
+                        <div className="glass-card grid gap-2 rounded-2xl p-5">
                             <h2 className="text-2xl font-black">{copy.pending}</h2>
                             <p className="mt-2">{copy.match}</p>
-                            <p data-testid="pairing-code" className="mt-5 text-4xl font-black tracking-widest">
+                            <p
+                                data-testid="pairing-code"
+                                className="mt-5 font-mono text-4xl font-black tracking-widest"
+                            >
                                 {room.pair}
                             </p>
                         </div>
@@ -690,20 +696,20 @@ export default function Index({
                                             (!room.resumable ||
                                                 room.resumable.status === 'cancelled' ||
                                                 room.resumable.status === 'expired'))) && (
-                                        <div className="grid gap-3">
+                                        <div className="glass-card grid gap-3 rounded-2xl p-4">
                                             <InviteQr url={inviteUrl} label={copy.scan} />
                                             <p className="text-center font-bold">{copy.scan}</p>
                                         </div>
                                     )}
                                     {!presenting && (
-                                        <div className="grid gap-3">
+                                        <div className="glass-card grid gap-3 rounded-2xl p-4">
                                             <label htmlFor="invite-link" className="font-bold">
                                                 {copy.invite}
                                             </label>
                                             <input
                                                 id="invite-link"
                                                 readOnly
-                                                className="rounded-xl border border-[#a5b3ad] p-3"
+                                                className="w-full min-w-0 rounded-xl border border-[#a5b3ad] bg-white p-3"
                                                 value={inviteUrl}
                                                 onFocus={(event) => event.currentTarget.select()}
                                             />
@@ -742,7 +748,7 @@ export default function Index({
                                             {room.pending.map((guest) => (
                                                 <div
                                                     key={guest.id}
-                                                    className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                                    className="flex flex-wrap items-center gap-3 rounded-xl border border-[#196f62]/10 bg-[#f2f6f3] p-3"
                                                 >
                                                     <span className="mr-auto font-mono font-bold">{guest.pair}</span>
                                                     {guest.kind === 'display' && <span>{copy.display}</span>}
@@ -805,7 +811,7 @@ export default function Index({
                                         room.displays.map((display, index) => (
                                             <div
                                                 key={display.id}
-                                                className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#196f62]/10 bg-[#f2f6f3] p-3"
                                             >
                                                 <span className="font-bold">
                                                     {copy.displayLabel} {index + 1}
@@ -823,7 +829,7 @@ export default function Index({
                                     {room.players.map((player) => (
                                         <div
                                             key={player.id}
-                                            className="flex items-center justify-between gap-3 rounded-xl bg-[#f2f6f3] p-3"
+                                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#196f62]/10 bg-[#f2f6f3] p-3"
                                         >
                                             <span className="font-bold">
                                                 {copy.playerLabel} {player.number}

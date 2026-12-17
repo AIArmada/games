@@ -601,6 +601,27 @@ try {
             await mobile.getByTestId('appbar-account').click();
             const mobileLanguage = mobile.getByRole('combobox', { name: 'Language' });
             await assertLocaleOptions(mobileLanguage);
+            await mobile.getByTestId('app-sheet-close').waitFor();
+            await mobile.waitForFunction(() => {
+                const close = document.querySelector('[data-testid="app-sheet-close"]');
+                const panel = close?.closest('.glass-surface-thick');
+                return Boolean(panel && panel.contains(document.activeElement));
+            });
+            const sheetStyle = await mobile.getByTestId('app-sheet-close').evaluate((close) => {
+                const panel = close.closest('.glass-surface-thick');
+                if (!panel) return null;
+                const style = getComputedStyle(panel);
+                return {
+                    position: style.position,
+                    maxHeight: Number.parseFloat(style.maxHeight),
+                    overflowY: style.overflowY,
+                    viewportHeight: window.innerHeight,
+                };
+            });
+            assert.ok(sheetStyle, 'Account sheet thick glass panel must be present');
+            assert.equal(sheetStyle.position, 'fixed');
+            assert.ok(sheetStyle.maxHeight > 0 && sheetStyle.maxHeight <= sheetStyle.viewportHeight * 0.85 + 1);
+            assert.equal(sheetStyle.overflowY, 'auto');
             await mobileLanguage.selectOption('ms');
             await mobile.getByRole('combobox', { name: 'Bahasa' }).waitFor();
             assert.equal(await mobile.locator('html').getAttribute('lang'), 'ms');
@@ -621,6 +642,31 @@ try {
     }
     if (partyModes && (!process.argv[2] || selected.some(({ manifest }) => manifest.modes.party))) {
         await page.getByRole('link', { name: 'Private party', exact: true }).click();
+        const preadmission = page.getByRole('button', { name: 'Create a room' }).locator('xpath=ancestor::section[1]');
+        await preadmission.waitFor();
+        assert.equal(
+            await preadmission.evaluate(
+                (section) =>
+                    section.classList.contains('glass-surface') && section.classList.contains('glass-surface-thick'),
+            ),
+            true,
+            'Pre-admission section must use the thick glass surface',
+        );
+        await page.setViewportSize({ width: 360, height: 900 });
+        assert.equal(
+            await preadmission.evaluate((section) => {
+                const rect = section.getBoundingClientRect();
+                return rect.left >= 0 && rect.right <= window.innerWidth;
+            }),
+            true,
+            'Pre-admission section must fit a 360px viewport',
+        );
+        assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+            true,
+            'Party page must not overflow horizontally at 360px',
+        );
+        await page.setViewportSize({ width: 1280, height: 900 });
         const creation = page.waitForResponse(
             (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
         );
@@ -646,7 +692,36 @@ try {
         const qr = page.getByRole('img', { name: 'Scan to request to join' });
         await qr.waitFor();
         assert.ok((await qr.locator('path').getAttribute('d')).length > 100);
+        assert.equal(await qr.locator('rect').getAttribute('fill'), 'white');
+        assert.equal(await qr.locator('path').getAttribute('fill'), 'black');
+        assert.ok((await qr.getAttribute('viewBox')).startsWith('-4 -4 '));
+        assert.equal(
+            await page.getByTestId('party-presentation').evaluate((section) => {
+                const style = getComputedStyle(section);
+                const backdropFilter = style.backdropFilter;
+                const webkitBackdropFilter = style.getPropertyValue('-webkit-backdrop-filter');
+                return (
+                    section.classList.contains('glass-surface') &&
+                    (backdropFilter === 'none' || backdropFilter === '') &&
+                    (webkitBackdropFilter === 'none' || webkitBackdropFilter === '')
+                );
+            }),
+            true,
+            'Lobby section must use the glass surface without a backdrop filter over gameplay',
+        );
+        const roomCodeBadge = page.getByTestId('party-code').locator('xpath=ancestor::div[1]');
+        assert.equal(
+            await roomCodeBadge.evaluate((badge) => {
+                const style = getComputedStyle(badge);
+                return style.backgroundColor === 'rgb(25, 111, 98)' && style.color === 'rgb(255, 255, 255)';
+            }),
+            true,
+            'Room code badge must remain dark high-contrast',
+        );
         await page.screenshot({ path: output + '/party-invite-qr.png', fullPage: true });
+        await page.setViewportSize({ width: 360, height: 900 });
+        await page.screenshot({ path: output + '/party-invite-qr-mobile.png', fullPage: true });
+        await page.setViewportSize({ width: 1280, height: 900 });
         await installPresentationWakeProbe(page);
         await page.getByRole('button', { name: 'Present on big screen' }).click();
         const presentation = page.getByTestId('party-presentation');
@@ -660,6 +735,19 @@ try {
         await presentation.getByRole('img', { name: 'Scan to request to join' }).waitFor();
         assert.equal(await presentation.getByLabel('Invite link').count(), 0);
         assert.equal(await presentation.getByRole('button', { name: 'Close room' }).count(), 0);
+        assert.equal(
+            await presentation.evaluate((screen) => {
+                const style = getComputedStyle(screen);
+                const backdropFilter = style.backdropFilter;
+                const webkitBackdropFilter = style.getPropertyValue('-webkit-backdrop-filter');
+                return (
+                    (backdropFilter === 'none' || backdropFilter === '') &&
+                    (webkitBackdropFilter === 'none' || webkitBackdropFilter === '')
+                );
+            }),
+            true,
+            'Presentation root must not apply a backdrop filter',
+        );
         await page.screenshot({ path: output + '/party-presentation.png' });
         const sameBrowserGuest = await context.newPage();
         await sameBrowserGuest.goto(invite);

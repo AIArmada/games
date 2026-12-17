@@ -14,7 +14,7 @@ export default function RoundScoreboard({ result, title, ownId, locale }: Props)
     const outcome = result.outcome;
     return (
         <section
-            className="grid gap-3 rounded-2xl bg-[#e4f1ed] p-4"
+            className="glass-surface grid gap-3 rounded-2xl bg-[#e4f1ed] p-4 backdrop-filter-none [-webkit-backdrop-filter:none]"
             aria-label={copy.roundResults}
             data-testid="round-scoreboard"
         >
@@ -52,7 +52,7 @@ export default function RoundScoreboard({ result, title, ownId, locale }: Props)
                 </table>
             )}
             {outcome.relationship === 'cooperative' && (
-                <div className="rounded-xl bg-white p-3">
+                <div className="rounded-xl border border-[#196f62]/10 bg-white p-3">
                     <p className="font-bold">
                         {outcome.progress >= outcome.goal ? copy.goalReached : copy.goalNotReached}
                     </p>
@@ -70,7 +70,7 @@ export default function RoundScoreboard({ result, title, ownId, locale }: Props)
                         {outcome.winner === null ? copy.roundDraw : copy.roundWinner + ' ' + outcome.winner}
                     </p>
                     {outcome.teams.map((team) => (
-                        <div key={team.number} className="rounded-xl bg-white p-3">
+                        <div key={team.number} className="rounded-xl border border-[#196f62]/10 bg-white p-3">
                             <p className="font-bold">
                                 {copy.playlistTeam} {team.number}: {team.score}
                             </p>

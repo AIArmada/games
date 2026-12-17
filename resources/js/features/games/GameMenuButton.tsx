@@ -93,7 +93,7 @@ export default function GameMenuButton({ locale, className }: { locale: Locale; 
                         key={item.id}
                         value={item.id}
                         disabled={item.disabled}
-                        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-bold hover:bg-[#196f62]/10 disabled:opacity-40 focus-visible:outline-2"
+                        className="flex w-full items-center gap-3 rounded-xl border border-[#196f62]/15 bg-white/70 px-3 py-3 text-left font-bold text-[#0b4f47] hover:bg-[#e4f1ed] disabled:opacity-40 focus-visible:outline-2"
                     >
                         <GameMenuItemIcon icon={item.icon} />
                         <span>{item.label}</span>
