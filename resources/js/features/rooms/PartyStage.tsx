@@ -11,7 +11,7 @@ import { partyCopy } from './copy';
 import type { RealtimeControls } from './realtime-socket';
 import PlaylistHistory from './PlaylistHistory';
 import RoundScoreboard from './RoundScoreboard';
-import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
+import { canInclude, canStartTournament, plannedRounds, playlistSelection } from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
 
 function prefetchPartyGame(game: GameManifest) {
@@ -55,6 +55,7 @@ interface Props {
     busy: boolean;
     onStart: (game: string) => void;
     onPlaylist: (minutes: number, breakSeconds: number, games: string[]) => void;
+    onTournament: (game: string) => void;
     onStop: () => void;
     onInput: PartyProps['onInput'];
     realtime: RealtimeControls | null;
@@ -68,6 +69,7 @@ export default function PartyStage({
     busy,
     onStart,
     onPlaylist,
+    onTournament,
     onStop,
     onInput,
     realtime,
@@ -95,6 +97,8 @@ export default function PartyStage({
 
     const round = room.round;
     const playlist = room.playlist;
+    const tournament = playlist?.format === 'round-robin';
+    const progressLabel = tournament ? copy.tournamentMatch : copy.playlistRound;
     const playlistActive = Boolean(playlist && !playlist.finished);
     const eligible = games.filter((game) => {
         const capability = game.modes.party;
@@ -121,31 +125,44 @@ export default function PartyStage({
     return (
         <div className="grid gap-4">
             {playlist && (
-                <section className="grid gap-3 rounded-2xl bg-[#e4f1ed] p-4" aria-label={copy.director}>
+                <section
+                    className="grid gap-3 rounded-2xl bg-[#e4f1ed] p-4"
+                    aria-label={tournament ? copy.tournament : copy.director}
+                >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-xl font-black">
                             {playlist.cancelled
-                                ? copy.playlistCancelled
+                                ? tournament
+                                    ? copy.tournamentCancelled
+                                    : copy.playlistCancelled
                                 : playlist.finished
-                                  ? copy.playlistComplete
-                                  : copy.playlistActive}
+                                  ? tournament
+                                      ? copy.tournamentComplete
+                                      : copy.playlistComplete
+                                  : tournament
+                                    ? copy.tournamentActive
+                                    : copy.playlistActive}
                         </h3>
                         <p
                             data-testid="playlist-progress"
                             className="rounded-full bg-white px-3 py-1 font-bold tabular-nums"
                         >
-                            {copy.playlistRound} {playlist.current}/{playlist.games.length}
+                            {progressLabel} {playlist.current}/{playlist.games.length}
                         </p>
                     </div>
                     <p role="status" aria-atomic="true" className="sr-only">
                         {playlist.cancelled
-                            ? copy.playlistCancelled
+                            ? tournament
+                                ? copy.tournamentCancelled
+                                : copy.playlistCancelled
                             : playlist.finished
-                              ? copy.playlistComplete
-                              : `${copy.playlistRound} ${playlist.current}/${playlist.games.length}: ${title(playlist.games[playlist.current - 1])}`}
+                              ? tournament
+                                  ? copy.tournamentComplete
+                                  : copy.playlistComplete
+                              : `${progressLabel} ${playlist.current}/${playlist.games.length}: ${title(playlist.games[playlist.current - 1])}`}
                     </p>
                     <progress
-                        aria-label={copy.playlistRound}
+                        aria-label={progressLabel}
                         max={playlist.games.length}
                         value={playlist.completed}
                         className="h-3 w-full accent-[#196f62]"
@@ -165,6 +182,30 @@ export default function PartyStage({
                             </li>
                         ))}
                     </ol>
+                    {tournament && playlist.matches && (
+                        <>
+                            <p className="text-sm">{copy.tournamentIntro}</p>
+                            <ol data-testid="tournament-matches" className="flex flex-wrap gap-2 text-sm">
+                                {playlist.matches.map((pair, index) => (
+                                    <li
+                                        key={index}
+                                        data-testid={'tournament-match-' + (index + 1)}
+                                        aria-current={
+                                            index + 1 === playlist.current && !playlist.finished ? 'step' : undefined
+                                        }
+                                        className={
+                                            index < playlist.completed
+                                                ? 'rounded-full bg-[#196f62] px-3 py-1 text-white'
+                                                : 'rounded-full bg-white px-3 py-1'
+                                        }
+                                    >
+                                        {copy.tournamentMatch} {index + 1}: {copy.playerLabel} {pair[0]} {copy.versus}{' '}
+                                        {copy.playerLabel} {pair[1]}
+                                    </li>
+                                ))}
+                            </ol>
+                        </>
+                    )}
                     {playlist.next_round_at !== null && round && now >= round.ends_at && (
                         <p>
                             {copy.playlistNext}: {title(playlist.games[playlist.current])} ·{' '}
@@ -226,7 +267,7 @@ export default function PartyStage({
                             onClick={onStop}
                             className="rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50"
                         >
-                            {copy.playlistStop}
+                            {tournament ? copy.tournamentStop : copy.playlistStop}
                         </button>
                     )}
                 </section>
@@ -355,6 +396,22 @@ export default function PartyStage({
                             );
                         })}
                     </div>
+                    <h3 className="text-xl font-black">{copy.tournament}</h3>
+                    <p>{copy.tournamentIntro}</p>
+                    {playlistLimits.tournament.games.map((game) => (
+                        <button
+                            key={game.id}
+                            type="button"
+                            data-testid={'tournament-start-' + game.id}
+                            disabled={
+                                busy || !canStartTournament(playlistLimits, room.players.length, remainingMs, game.id)
+                            }
+                            onClick={() => onTournament(game.id)}
+                            className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                        >
+                            {copy.startTournament.replace('{game}', title(game.id))}
+                        </button>
+                    ))}
                     <h3 className="text-xl font-black">{copy.chooseGame}</h3>
                     {!room.players.length && <p>{copy.approveFirst}</p>}
                     {games.map((game) => (

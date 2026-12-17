@@ -141,17 +141,22 @@ export function createPackage(root, binary, destination, metadata) {
         mkdirSync(join(destination, 'storage/logs'), { recursive: true });
         const files = expected.map((path) => ({ path, sha256: digest(readFileSync(checkedFile(destination, path))) }));
         writeFileSync(join(destination, manifestName), JSON.stringify({ ...metadata, files }, null, 2) + '\n');
-        verifyPackage(destination);
+        verifyPackage(destination, metadata.revision);
     } catch (error) {
         rmSync(destination, { recursive: true, force: true });
         throw error;
     }
 }
 
-export function verifyPackage(root) {
+export function verifyPackage(root, expectedRevision) {
     assert.ok(lstatSync(root).isDirectory() && !lstatSync(root).isSymbolicLink());
     const metadata = JSON.parse(readFileSync(checkedFile(root, manifestName), 'utf8'));
     assert.match(metadata.revision, /^[a-f0-9]{40}$/);
+    assert.ok(
+        typeof expectedRevision === 'string' && /^[a-f0-9]{40}$/.test(expectedRevision),
+        'Invalid expected release revision',
+    );
+    assert.equal(metadata.revision, expectedRevision, 'Release revision mismatch');
     assert.equal(metadata.platform, process.platform);
     assert.equal(metadata.arch, process.arch);
     assert.match(metadata.cargoLock, /^[a-f0-9]{64}$/);
@@ -178,8 +183,8 @@ export function verifyPackage(root) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-    const [action, source, destination] = process.argv.slice(2);
-    if (action === 'build' && source && destination && process.argv.length === 5) {
+    const [action, source, target] = process.argv.slice(2);
+    if (action === 'build' && source && target && process.argv.length === 5) {
         const root = process.cwd();
         assert.equal(
             command('git', ['status', '--porcelain', '--untracked-files=all']),
@@ -195,7 +200,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             (path) => readFileSync(path),
             (path) => readFileSync(join('public/build', path)),
         );
-        createPackage(root, source, destination, {
+        createPackage(root, source, target, {
             revision: command('git', ['rev-parse', 'HEAD']),
             platform: process.platform,
             arch: process.arch,
@@ -204,13 +209,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             cargoLock: digest(readFileSync('Cargo.lock')),
             npmLock: digest(readFileSync('package-lock.json')),
         });
-        console.log('Created verified release package: ' + destination);
-    } else if (action === 'verify' && source && process.argv.length === 4) {
-        const metadata = verifyPackage(resolve(source));
+        console.log('Created verified release package: ' + target);
+    } else if (action === 'verify' && source && target && process.argv.length === 5) {
+        const metadata = verifyPackage(resolve(source), target);
         console.log('Verified release ' + metadata.revision + ': ' + metadata.files.length + ' payload files');
     } else {
         throw new Error(
-            'Usage: release:package -- build <binary> <new release-artifacts/directory> | verify <directory>',
+            'Usage: release:package -- build <binary> <new release-artifacts/directory> | verify <directory> <expected-revision>',
         );
     }
 }

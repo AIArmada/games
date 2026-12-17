@@ -782,6 +782,7 @@ export default function Index({
                                         'POST',
                                     )
                                 }
+                                onTournament={(game) => void manage('/tournament/' + game, 'POST')}
                                 onStop={() => void manage('/playlist', 'DELETE')}
                                 onInput={input}
                                 realtime={realtimeControls}
