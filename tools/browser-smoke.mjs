@@ -1576,10 +1576,7 @@ try {
                         .getByTestId('tournament-match-28')
                         .filter({
                             hasText:
-                                'Player ' +
-                                eightExpectedMatches[27][0] +
-                                ' vs Player ' +
-                                eightExpectedMatches[27][1],
+                                'Player ' + eightExpectedMatches[27][0] + ' vs Player ' + eightExpectedMatches[27][1],
                         })
                         .waitFor({ timeout: 15000 });
                     await section
