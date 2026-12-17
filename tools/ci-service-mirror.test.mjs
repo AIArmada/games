@@ -77,7 +77,13 @@ function createHarness(options = {}) {
     const logs = [];
 
     async function runCommand(command, args, runOptions = {}) {
-        calls.push({ command, args: [...args], input: runOptions.input, env: runOptions.env, timeoutMs: runOptions.timeoutMs });
+        calls.push({
+            command,
+            args: [...args],
+            input: runOptions.input,
+            env: runOptions.env,
+            timeoutMs: runOptions.timeoutMs,
+        });
         if (args.some((arg) => typeof arg === 'string' && arg.startsWith('docker://') && hasTagAndDigest(arg))) {
             return fail('parsing image name: Docker references with both a tag and digest are currently not supported');
         }
@@ -111,7 +117,8 @@ function createHarness(options = {}) {
                 if (options.destination === 'authError') return fail('401 Unauthorized');
                 if (options.destination === 'present') return ok(indexes[name]);
                 if (options.destination === 'digestOnly') return ref.includes('@') ? ok(indexes[name]) : missing();
-                if (options.destination === 'digestOther') return ref.includes('@') ? ok(otherIndex) : ok(indexes[name]);
+                if (options.destination === 'digestOther')
+                    return ref.includes('@') ? ok(otherIndex) : ok(indexes[name]);
                 if (options.destination === 'tagConflict') return ref.includes('@') ? missing() : ok(otherIndex);
                 if (options.destination === 'tagExact') return ref.includes('@') ? missing() : ok(indexes[name]);
                 if (options.destination === 'genericNotFound') return fail('image not found');
@@ -182,7 +189,7 @@ async function seed(harness, envOverrides = {}, seedOptions = {}) {
     });
 }
 
-test('lock file is the exact pinned postgres and redis object', () => {
+await test('lock file is the exact pinned postgres and redis object', () => {
     assert.deepEqual(realLock, {
         images: {
             postgres: {
@@ -205,25 +212,110 @@ test('lock file is the exact pinned postgres and redis object', () => {
     );
 });
 
-test('lock validation rejects unknown names, fields, tags, digests, sources and destinations', () => {
+await test('lock validation rejects unknown names, fields, tags, digests, sources and destinations', () => {
     const mutations = [
-        ['unknown top-level field', (lock) => { lock.extra = {}; }],
-        ['missing image', (lock) => { delete lock.images.redis; }],
-        ['unknown image', (lock) => { lock.images.mysql = lock.images.redis; }],
-        ['extra image', (lock) => { lock.images.extra = lock.images.redis; }],
-        ['unknown entry field', (lock) => { lock.images.postgres.extra = 'x'; }],
-        ['missing entry field', (lock) => { delete lock.images.postgres.tag; }],
-        ['digest without prefix', (lock) => { lock.images.postgres.digest = 'a'.repeat(64); }],
-        ['uppercase digest', (lock) => { lock.images.redis.digest = 'sha256:' + 'A'.repeat(64); }],
-        ['short digest', (lock) => { lock.images.postgres.digest = 'sha256:' + 'a'.repeat(63); }],
-        ['postgres wrong major', (lock) => { lock.images.postgres.tag = '18.0-bookworm'; }],
-        ['postgres wrong variant', (lock) => { lock.images.postgres.tag = '19.0-alpine'; }],
-        ['redis wrong major', (lock) => { lock.images.redis.tag = '7-alpine'; }],
-        ['redis wrong variant', (lock) => { lock.images.redis.tag = '8-bookworm'; }],
-        ['unknown source', (lock) => { lock.images.postgres.sources[0] = 'evil.example/library/postgres'; }],
-        ['swapped sources', (lock) => { lock.images.redis.sources.reverse(); }],
-        ['wrong destination', (lock) => { lock.images.redis.destination = 'ghcr.io/evil/games-ci-redis'; }],
-        ['sources not an array', (lock) => { lock.images.postgres.sources = 'public.ecr.aws/docker/library/postgres'; }],
+        [
+            'unknown top-level field',
+            (lock) => {
+                lock.extra = {};
+            },
+        ],
+        [
+            'missing image',
+            (lock) => {
+                delete lock.images.redis;
+            },
+        ],
+        [
+            'unknown image',
+            (lock) => {
+                lock.images.mysql = lock.images.redis;
+            },
+        ],
+        [
+            'extra image',
+            (lock) => {
+                lock.images.extra = lock.images.redis;
+            },
+        ],
+        [
+            'unknown entry field',
+            (lock) => {
+                lock.images.postgres.extra = 'x';
+            },
+        ],
+        [
+            'missing entry field',
+            (lock) => {
+                delete lock.images.postgres.tag;
+            },
+        ],
+        [
+            'digest without prefix',
+            (lock) => {
+                lock.images.postgres.digest = 'a'.repeat(64);
+            },
+        ],
+        [
+            'uppercase digest',
+            (lock) => {
+                lock.images.redis.digest = 'sha256:' + 'A'.repeat(64);
+            },
+        ],
+        [
+            'short digest',
+            (lock) => {
+                lock.images.postgres.digest = 'sha256:' + 'a'.repeat(63);
+            },
+        ],
+        [
+            'postgres wrong major',
+            (lock) => {
+                lock.images.postgres.tag = '18.0-bookworm';
+            },
+        ],
+        [
+            'postgres wrong variant',
+            (lock) => {
+                lock.images.postgres.tag = '19.0-alpine';
+            },
+        ],
+        [
+            'redis wrong major',
+            (lock) => {
+                lock.images.redis.tag = '7-alpine';
+            },
+        ],
+        [
+            'redis wrong variant',
+            (lock) => {
+                lock.images.redis.tag = '8-bookworm';
+            },
+        ],
+        [
+            'unknown source',
+            (lock) => {
+                lock.images.postgres.sources[0] = 'evil.example/library/postgres';
+            },
+        ],
+        [
+            'swapped sources',
+            (lock) => {
+                lock.images.redis.sources.reverse();
+            },
+        ],
+        [
+            'wrong destination',
+            (lock) => {
+                lock.images.redis.destination = 'ghcr.io/evil/games-ci-redis';
+            },
+        ],
+        [
+            'sources not an array',
+            (lock) => {
+                lock.images.postgres.sources = 'public.ecr.aws/docker/library/postgres';
+            },
+        ],
     ];
     for (const [label, mutate] of mutations) {
         const lock = structuredClone(realLock);
@@ -232,7 +324,7 @@ test('lock validation rejects unknown names, fields, tags, digests, sources and 
     }
 });
 
-test('image index parsing verifies raw hash, media type and linux/amd64 descriptor', () => {
+await test('image index parsing verifies raw hash, media type and linux/amd64 descriptor', () => {
     const bytes = indexBytes('c');
     const parsed = parseImageIndex(bytes, sha256Digest(bytes));
     assert.equal(parsed.linuxAmd64.digest, 'sha256:' + 'c'.repeat(64));
@@ -286,10 +378,7 @@ test('image index parsing verifies raw hash, media type and linux/amd64 descript
             'fractional size',
             { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: 1.5 },
         ],
-        [
-            'string size',
-            { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: '123' },
-        ],
+        ['string size', { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: '123' }],
         [
             'unsafe size',
             { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: validDigest, size: 9007199254740992 },
@@ -301,7 +390,7 @@ test('image index parsing verifies raw hash, media type and linux/amd64 descript
     }
 });
 
-test('seed guard accepts only workflow_dispatch on main for this repository', () => {
+await test('seed guard accepts only workflow_dispatch on main for this repository', () => {
     const base = {
         GITHUB_ACTIONS: 'true',
         GITHUB_REPOSITORY: 'AIArmada/games',
@@ -322,12 +411,14 @@ test('seed guard accepts only workflow_dispatch on main for this repository', ()
     }
 });
 
-test('missing classifications distinguish manifest absence from auth and quota failures', () => {
+await test('missing classifications distinguish manifest absence from auth and quota failures', () => {
     assert.equal(isExplicitManifestMissing(fail('manifest unknown')), true);
     assert.equal(isExplicitManifestMissing(fail('NAME_UNKNOWN')), true);
     assert.equal(
         isExplicitManifestMissing(
-            fail('retrieving manifest for image: reading manifest sha256:abc in ghcr.io/aiarmada/games-ci-postgres: manifest unknown'),
+            fail(
+                'retrieving manifest for image: reading manifest sha256:abc in ghcr.io/aiarmada/games-ci-postgres: manifest unknown',
+            ),
         ),
         true,
     );
@@ -364,7 +455,12 @@ test('missing classifications distinguish manifest absence from auth and quota f
         false,
     );
     assert.equal(
-        isExplicitManifestMissing({ code: null, stdout: Buffer.alloc(0), stderr: 'manifest unknown', error: 'spawn failed' }),
+        isExplicitManifestMissing({
+            code: null,
+            stdout: Buffer.alloc(0),
+            stderr: 'manifest unknown',
+            error: 'spawn failed',
+        }),
         false,
     );
     assert.equal(isSourceUnavailable(fail('toomanyrequests: Data limit exceeded')), true);
@@ -372,7 +468,7 @@ test('missing classifications distinguish manifest absence from auth and quota f
     assert.equal(isSourceUnavailable({ code: 1, stdout: Buffer.alloc(0), stderr: '', timedOut: true }), true);
 });
 
-test('package metadata API treats only explicit 404 as absent and hides error bodies', async () => {
+await test('package metadata API treats only explicit 404 as absent and hides error bodies', async () => {
     const base = { organization: 'AIArmada', packageName: 'games-ci-redis', token: TOKEN };
     assert.equal(
         await fetchGitHubPackageMetadata({ ...base, fetchImpl: async () => ({ status: 404, ok: false }) }),
@@ -398,14 +494,14 @@ test('package metadata API treats only explicit 404 as absent and hides error bo
     );
 });
 
-test('child environment strips registry tokens', () => {
+await test('child environment strips registry tokens', () => {
     const sanitized = sanitizedChildEnv({ GITHUB_TOKEN: TOKEN, GH_TOKEN: TOKEN, PATH: '/usr/bin' });
     assert.equal(sanitized.GITHUB_TOKEN, undefined);
     assert.equal(sanitized.GH_TOKEN, undefined);
     assert.equal(sanitized.PATH, '/usr/bin');
 });
 
-test('seed refuses PR, fork and branch contexts before running any command', async () => {
+await test('seed refuses PR, fork and branch contexts before running any command', async () => {
     const harness = createHarness();
     try {
         await assert.rejects(seed(harness, { GITHUB_EVENT_NAME: 'pull_request' }), /workflow_dispatch/);
@@ -417,7 +513,7 @@ test('seed refuses PR, fork and branch contexts before running any command', asy
     }
 });
 
-test('seed requires a token before running any command', async () => {
+await test('seed requires a token before running any command', async () => {
     const harness = createHarness();
     try {
         await assert.rejects(seed(harness, { GITHUB_TOKEN: '' }), /token/);
@@ -427,7 +523,7 @@ test('seed requires a token before running any command', async () => {
     }
 });
 
-test('existing exact destination is idempotent and needs no copy or source inspection', async () => {
+await test('existing exact destination is idempotent and needs no copy or source inspection', async () => {
     const harness = createHarness({ destination: 'present', packageMetadata: async () => ({ visibility: 'private' }) });
     try {
         const results = await seed(harness);
@@ -435,8 +531,14 @@ test('existing exact destination is idempotent and needs no copy or source inspe
             results.map((result) => result.status),
             ['present', 'present'],
         );
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'inspect' && !call.args.at(-1).includes('ghcr.io')), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'inspect' && !call.args.at(-1).includes('ghcr.io')),
+            false,
+        );
         assert.equal(harness.state.metadataCalls, 2);
         assert.deepEqual(harness.remainingTempEntries(), []);
     } finally {
@@ -444,28 +546,37 @@ test('existing exact destination is idempotent and needs no copy or source inspe
     }
 });
 
-test('existing exact destination refuses a non-private package on the present path', async () => {
+await test('existing exact destination refuses a non-private package on the present path', async () => {
     const harness = createHarness({ destination: 'present', packageMetadata: async () => ({ visibility: 'public' }) });
     try {
         await assert.rejects(seed(harness), /non-private package/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('existing exact destination is blocked when package metadata is missing', async () => {
+await test('existing exact destination is blocked when package metadata is missing', async () => {
     const harness = createHarness({ destination: 'present', packageMetadata: async () => null });
     try {
         await assert.rejects(seed(harness), /package metadata missing/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('digest present but tag absent copies the same digest after proving the tag absent', async () => {
-    const harness = createHarness({ destination: 'digestOnly', packageMetadata: async () => ({ visibility: 'private' }) });
+await test('digest present but tag absent copies the same digest after proving the tag absent', async () => {
+    const harness = createHarness({
+        destination: 'digestOnly',
+        packageMetadata: async () => ({ visibility: 'private' }),
+    });
     try {
         const results = await seed(harness);
         assert.deepEqual(
@@ -478,67 +589,85 @@ test('digest present but tag absent copies the same digest after proving the tag
     }
 });
 
-test('digest present but tag absent is blocked when package metadata is missing', async () => {
+await test('digest present but tag absent is blocked when package metadata is missing', async () => {
     const harness = createHarness({ destination: 'digestOnly' });
     try {
         await assert.rejects(seed(harness), /package metadata missing/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('tag alone matching the digest is not present success without digest verification', async () => {
+await test('tag alone matching the digest is not present success without digest verification', async () => {
     const harness = createHarness({ destination: 'tagExact' });
     try {
         await assert.rejects(seed(harness), /inconsistent/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('generic not found destination output fails closed instead of counting as absence', async () => {
+await test('generic not found destination output fails closed instead of counting as absence', async () => {
     const harness = createHarness({ destination: 'genericNotFound' });
     try {
         await assert.rejects(seed(harness), /destination inspection failed/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('tag pointing at another digest is a conflict and is never overwritten', async () => {
+await test('tag pointing at another digest is a conflict and is never overwritten', async () => {
     const harness = createHarness({ destination: 'tagConflict' });
     try {
         await assert.rejects(seed(harness), /tag conflict/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('destination raw hash mismatch fails closed without copying', async () => {
+await test('destination raw hash mismatch fails closed without copying', async () => {
     const harness = createHarness({ destination: 'digestOther' });
     try {
         await assert.rejects(seed(harness), /digest mismatch/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('destination auth failure is not interpreted as a missing package', async () => {
+await test('destination auth failure is not interpreted as a missing package', async () => {
     const harness = createHarness({ destination: 'authError' });
     try {
         await assert.rejects(seed(harness), /destination inspection failed/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('primary source quota failure falls back to Docker Hub at the same digest', async () => {
+await test('primary source quota failure falls back to Docker Hub at the same digest', async () => {
     const harness = createHarness({ primarySourceUnavailable: true });
     try {
         const results = await seed(harness);
@@ -554,19 +683,22 @@ test('primary source quota failure falls back to Docker Hub at the same digest',
     }
 });
 
-test('copy failure never falls back to another source', async () => {
+await test('copy failure never falls back to another source', async () => {
     const harness = createHarness({ primaryCopyUnavailable: true });
     try {
         await assert.rejects(seed(harness), /copy failed/);
         assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 1);
-        assert.equal(harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')), false);
+        assert.equal(
+            harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')),
+            false,
+        );
         assert.deepEqual(harness.remainingTempEntries(), []);
     } finally {
         harness.cleanup();
     }
 });
 
-test('malformed source index is a hard failure with no fallback', async () => {
+await test('malformed source index is a hard failure with no fallback', async () => {
     const malformed = indexBytes('c', {
         manifests: [
             {
@@ -579,25 +711,37 @@ test('malformed source index is a hard failure with no fallback', async () => {
     const harness = createHarness({ postgresBytes: malformed });
     try {
         await assert.rejects(seed(harness), /missing linux\/amd64/);
-        assert.equal(harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')), false);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')),
+            false,
+        );
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('source hash mismatch is a hard failure with no fallback', async () => {
+await test('source hash mismatch is a hard failure with no fallback', async () => {
     const harness = createHarness({ primarySourceOther: true });
     try {
         await assert.rejects(seed(harness), /digest mismatch/);
-        assert.equal(harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')), false);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args.at(-1).includes('docker.io/library/postgres')),
+            false,
+        );
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('copy preserves digests, authenticates only the destination and never receives the token as an argument', async () => {
+await test('copy preserves digests, authenticates only the destination and never receives the token as an argument', async () => {
     const harness = createHarness();
     try {
         const results = await seed(harness);
@@ -622,7 +766,10 @@ test('copy preserves digests, authenticates only the destination and never recei
 
         const serializedCalls = JSON.stringify(harness.calls.map((call) => call.args));
         assert.equal(serializedCalls.includes(TOKEN), false);
-        assert.equal(harness.calls.every((call) => call.env?.GITHUB_TOKEN === undefined), true);
+        assert.equal(
+            harness.calls.every((call) => call.env?.GITHUB_TOKEN === undefined),
+            true,
+        );
         assert.equal(harness.logs.join('\n').includes(TOKEN), false);
         assert.equal(JSON.stringify(results).includes(TOKEN), false);
         assert.deepEqual(harness.remainingTempEntries(), []);
@@ -631,7 +778,7 @@ test('copy preserves digests, authenticates only the destination and never recei
     }
 });
 
-test('no emitted docker reference combines a tag and a digest', async () => {
+await test('no emitted docker reference combines a tag and a digest', async () => {
     const harness = createHarness();
     try {
         await seed(harness);
@@ -648,7 +795,7 @@ test('no emitted docker reference combines a tag and a digest', async () => {
     }
 });
 
-test('temporary auth directory is removed after a copy failure', async () => {
+await test('temporary auth directory is removed after a copy failure', async () => {
     const harness = createHarness({ copyAlwaysFails: true });
     try {
         await assert.rejects(seed(harness), /copy failed/);
@@ -658,17 +805,20 @@ test('temporary auth directory is removed after a copy failure', async () => {
     }
 });
 
-test('existing non-private package is refused before copying', async () => {
+await test('existing non-private package is refused before copying', async () => {
     const harness = createHarness({ packageMetadata: async () => ({ visibility: 'public' }) });
     try {
         await assert.rejects(seed(harness), /non-private package/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('existing private package metadata allows copying', async () => {
+await test('existing private package metadata allows copying', async () => {
     const harness = createHarness({ packageMetadata: async () => ({ visibility: 'private' }) });
     try {
         const results = await seed(harness);
@@ -682,7 +832,7 @@ test('existing private package metadata allows copying', async () => {
     }
 });
 
-test('package metadata errors other than explicit absence fail closed before copying', async () => {
+await test('package metadata errors other than explicit absence fail closed before copying', async () => {
     const harness = createHarness({
         packageMetadata: async () => {
             throw new Error('HTTP 500');
@@ -690,13 +840,16 @@ test('package metadata errors other than explicit absence fail closed before cop
     });
     try {
         await assert.rejects(seed(harness), /package metadata check failed/);
-        assert.equal(harness.calls.some((call) => call.args[0] === 'copy'), false);
+        assert.equal(
+            harness.calls.some((call) => call.args[0] === 'copy'),
+            false,
+        );
     } finally {
         harness.cleanup();
     }
 });
 
-test('unreadable package metadata after copying is blocked', async () => {
+await test('unreadable package metadata after copying is blocked', async () => {
     let sequence = 0;
     const harness = createHarness({
         packageMetadata: async () => (++sequence === 1 ? { visibility: 'private' } : null),
@@ -709,7 +862,7 @@ test('unreadable package metadata after copying is blocked', async () => {
     }
 });
 
-test('non-private package metadata after copying is blocked', async () => {
+await test('non-private package metadata after copying is blocked', async () => {
     let sequence = 0;
     const harness = createHarness({
         packageMetadata: async () => (++sequence === 1 ? { visibility: 'private' } : { visibility: 'public' }),
@@ -722,7 +875,7 @@ test('non-private package metadata after copying is blocked', async () => {
     }
 });
 
-test('explicit metadata 404 permits first creation only when digest and tag are both absent', async () => {
+await test('explicit metadata 404 permits first creation only when digest and tag are both absent', async () => {
     const responses = [null, { visibility: 'private' }, null, { visibility: 'private' }];
     let sequence = 0;
     const harness = createHarness({ packageMetadata: async () => responses[sequence++] ?? { visibility: 'private' } });
@@ -739,7 +892,7 @@ test('explicit metadata 404 permits first creation only when digest and tag are 
     }
 });
 
-test('post-copy destination verification fails closed on mismatched or missing digest and tag', async () => {
+await test('post-copy destination verification fails closed on mismatched or missing digest and tag', async () => {
     const cases = [
         ['digest other', { postCopyDigest: 'other' }, /digest mismatch/],
         ['digest missing', { postCopyDigest: 'missing' }, /destination verification failed/],
@@ -758,7 +911,7 @@ test('post-copy destination verification fails closed on mismatched or missing d
     }
 });
 
-test('seed budget exhausted before the first command fails closed without running anything', async () => {
+await test('seed budget exhausted before the first command fails closed without running anything', async () => {
     const harness = createHarness();
     try {
         await assert.rejects(seed(harness, {}, { budgetMs: 1000, now: () => 0 }), /time budget exceeded/);
@@ -769,7 +922,7 @@ test('seed budget exhausted before the first command fails closed without runnin
     }
 });
 
-test('seed budget exhaustion after startup fails closed and cleans up the temp directory', async () => {
+await test('seed budget exhaustion after startup fails closed and cleans up the temp directory', async () => {
     const harness = createHarness();
     let nowCalls = 0;
     try {
@@ -784,7 +937,7 @@ test('seed budget exhaustion after startup fails closed and cleans up the temp d
     }
 });
 
-test('per-command timeouts are capped by the remaining seed budget', async () => {
+await test('per-command timeouts are capped by the remaining seed budget', async () => {
     const harness = createHarness();
     try {
         await seed(harness, {}, { budgetMs: 130000 });
@@ -797,7 +950,7 @@ test('per-command timeouts are capped by the remaining seed budget', async () =>
     }
 });
 
-test('bounded runner terminates children on timeout and output overflow', async () => {
+await test('bounded runner terminates children on timeout and output overflow', async () => {
     const run = createBoundedRunner();
 
     const okResult = await run(process.execPath, ['-e', "process.stdout.write('ok')"], {
@@ -829,7 +982,7 @@ test('bounded runner terminates children on timeout and output overflow', async 
     assert.ok(Date.now() - overflowStarted < 10000);
 });
 
-test('login authfile and temp directory modes are restricted during seeding', async () => {
+await test('login authfile and temp directory modes are restricted during seeding', async () => {
     const harness = createHarness();
     try {
         await seed(harness);
@@ -841,7 +994,7 @@ test('login authfile and temp directory modes are restricted during seeding', as
     }
 });
 
-test('failed login removes the temporary auth directory and runs no further commands', async () => {
+await test('failed login removes the temporary auth directory and runs no further commands', async () => {
     const harness = createHarness({ loginFails: true });
     try {
         await assert.rejects(seed(harness), /ghcr\.io login failed/);

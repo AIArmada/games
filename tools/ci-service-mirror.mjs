@@ -33,12 +33,16 @@ const TEMP_PREFIX = 'games-ci-service-mirror-';
 export const SEED_BUDGET_MS = 13 * 60 * 1000;
 export const SEED_BUDGET_RESERVE_MS = 60 * 1000;
 
+function stringCompare(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function exactKeys(value, keys, label) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         throw new Error(label + ' must be an object');
     }
-    const actual = Object.keys(value).sort();
-    const expected = [...keys].sort();
+    const actual = Object.keys(value).sort(stringCompare);
+    const expected = [...keys].sort(stringCompare);
     if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
         throw new Error(label + ' must contain exactly: ' + expected.join(', '));
     }
@@ -167,7 +171,7 @@ export function assertSeedGuard(env) {
 }
 
 export function sanitizedChildEnv(env) {
-    const sanitized = { ...(env ?? {}) };
+    const sanitized = { ...env };
     delete sanitized.GITHUB_TOKEN;
     delete sanitized.GH_TOKEN;
     return sanitized;
@@ -185,7 +189,12 @@ export function isExplicitManifestMissing(result) {
     if (result.timedOut || result.overflow || result.error) return false;
     const text = commandText(result);
     if (AUTH_FAILURE.test(text)) return false;
-    if (/manifest unknown|manifest_unknown|name unknown|name_unknown|repository name not known|name not known to registry/i.test(text)) return true;
+    if (
+        /manifest unknown|manifest_unknown|name unknown|name_unknown|repository name not known|name not known to registry/i.test(
+            text,
+        )
+    )
+        return true;
     return /\b404\b/i.test(text) && /manifest|repository|registry|name unknown|docker|fetch|inspect|pull/i.test(text);
 }
 
@@ -358,12 +367,7 @@ export async function seedMirror({
 
         const inspectRaw = async (ref, authenticated) =>
             run(
-                [
-                    'inspect',
-                    '--raw',
-                    ...(authenticated ? ['--authfile', authfile] : ['--no-creds']),
-                    'docker://' + ref,
-                ],
+                ['inspect', '--raw', ...(authenticated ? ['--authfile', authfile] : ['--no-creds']), 'docker://' + ref],
                 { timeoutMs: 120000, maxOutputBytes: 4 * 1024 * 1024 },
             );
 
@@ -390,9 +394,7 @@ export async function seedMirror({
                 throw new Error('package metadata unreadable for ' + entry.name + '; blocked');
             }
             if (metadata.visibility !== 'private') {
-                throw new Error(
-                    'refusing non-private package ' + entry.destination + ' (' + metadata.visibility + ')',
-                );
+                throw new Error('refusing non-private package ' + entry.destination + ' (' + metadata.visibility + ')');
             }
         };
 
@@ -422,7 +424,11 @@ export async function seedMirror({
                     };
                 } else if (!isExplicitManifestMissing(destinationTag)) {
                     throw new Error(
-                        'destination tag inspection failed for ' + entry.name + ' (' + describeResult(destinationTag) + ')',
+                        'destination tag inspection failed for ' +
+                            entry.name +
+                            ' (' +
+                            describeResult(destinationTag) +
+                            ')',
                     );
                 } else {
                     needsCopy = true;
@@ -432,14 +438,20 @@ export async function seedMirror({
                 if (destinationTag.code === 0) {
                     if (sha256Digest(destinationTag.stdout) === entry.digest) {
                         throw new Error(
-                            'destination verification inconsistent for ' + entry.name + ': tag matches but digest inspection is missing',
+                            'destination verification inconsistent for ' +
+                                entry.name +
+                                ': tag matches but digest inspection is missing',
                         );
                     }
                     throw new Error('destination tag conflict for ' + entry.name + ': ' + tagRef);
                 }
                 if (!isExplicitManifestMissing(destinationTag)) {
                     throw new Error(
-                        'destination tag inspection failed for ' + entry.name + ' (' + describeResult(destinationTag) + ')',
+                        'destination tag inspection failed for ' +
+                            entry.name +
+                            ' (' +
+                            describeResult(destinationTag) +
+                            ')',
                     );
                 }
                 needsCopy = true;
@@ -502,7 +514,13 @@ export async function seedMirror({
                 const inspected = await inspectRaw(ref, true);
                 if (inspected.code !== 0) {
                     throw new Error(
-                        'destination verification failed for ' + entry.name + ' ' + label + ' (' + describeResult(inspected) + ')',
+                        'destination verification failed for ' +
+                            entry.name +
+                            ' ' +
+                            label +
+                            ' (' +
+                            describeResult(inspected) +
+                            ')',
                     );
                 }
                 const parsed = parseImageIndex(inspected.stdout, entry.digest);
