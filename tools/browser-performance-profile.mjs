@@ -197,16 +197,22 @@ export async function collectTestRevision({ env = process.env, execGit = default
     }
 }
 
-export async function samplePageVisibility(page) {
+export async function samplePageVisibility(page, { timeoutMs = 3000 } = {}) {
     const empty = { visibilityState: null, hidden: null, hasFocus: null, innerWidth: null, innerHeight: null };
     try {
-        const sample = await page.evaluate(() => ({
-            visibilityState: document.visibilityState,
-            hidden: document.hidden,
-            hasFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
-            innerWidth,
-            innerHeight,
-        }));
+        const sample = await withTimeout(
+            Promise.resolve().then(() =>
+                page.evaluate(() => ({
+                    visibilityState: document.visibilityState,
+                    hidden: document.hidden,
+                    hasFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
+                    innerWidth,
+                    innerHeight,
+                })),
+            ),
+            timeoutMs,
+            'Page visibility sampling',
+        );
         return {
             visibilityState: typeof sample?.visibilityState === 'string' ? sample.visibilityState : null,
             hidden: typeof sample?.hidden === 'boolean' ? sample.hidden : null,
@@ -303,6 +309,7 @@ export async function runWithBrowserTrace({
     let started = false;
     let result = null;
     let error = null;
+    let failed = false;
     let traceStreamHandle = null;
     let finished = false;
     let finalizeDeadline = null;
@@ -390,6 +397,7 @@ export async function runWithBrowserTrace({
     try {
         result = await run();
     } catch (runError) {
+        failed = true;
         error = runError;
     }
     const buffers = [];
@@ -456,9 +464,15 @@ export async function runWithBrowserTrace({
                         ? Buffer.from(String(data), 'base64')
                         : Buffer.from(String(data), 'utf8');
                     streamedBytes += bytes.length;
-                    if (!truncated && retainedBytes + bytes.length <= maxTraceBytes) {
-                        buffers.push(bytes);
-                        retainedBytes += bytes.length;
+                    // Keep the bounded prefix: a chunk straddling the cap
+                    // contributes only its fitting part, never later bytes.
+                    if (!truncated && retainedBytes <= maxTraceBytes) {
+                        const retainedFromChunk = Math.min(bytes.length, maxTraceBytes - retainedBytes);
+                        if (retainedFromChunk > 0) {
+                            buffers.push(bytes.subarray(0, retainedFromChunk));
+                            retainedBytes += retainedFromChunk;
+                        }
+                        if (retainedFromChunk < bytes.length) truncated = true;
                     } else {
                         truncated = true;
                     }
@@ -496,10 +510,16 @@ export async function runWithBrowserTrace({
     let summary = null;
     let parseError = null;
     let rawText = null;
-    if (!truncated && retainedBytes > 0) {
-        rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
-        if (!incomplete) {
+    let rawBytes = null;
+    // Truncated or incomplete bytes stay an explicitly partial prefix; they
+    // are never summarized as a complete trace. The retained Buffer is the
+    // artifact source (byte-exact even when the cap splits a multi-byte
+    // character); only a complete, valid UTF-8 stream is decoded and parsed.
+    if (retainedBytes > 0) {
+        rawBytes = Buffer.concat(buffers, retainedBytes);
+        if (!truncated && !incomplete) {
             try {
+                rawText = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
                 summary = summarizeTrace(JSON.parse(rawText));
             } catch (parseTraceError) {
                 parseError = errorMessage(parseTraceError);
@@ -520,13 +540,14 @@ export async function runWithBrowserTrace({
     return {
         result,
         error,
+        failed,
         trace: {
             categories,
             transferMode: 'ReturnAsStream',
             started,
             status,
             streamCount: traceStreamHandle !== null ? 1 : 0,
-            retainedBytes: truncated ? 0 : retainedBytes,
+            retainedBytes,
             streamedBytes,
             maxBytes: maxTraceBytes,
             truncated,
@@ -535,6 +556,7 @@ export async function runWithBrowserTrace({
             parseError,
             stopError,
             rawText,
+            rawBytes,
         },
         errors,
     };
