@@ -16,6 +16,7 @@ import {
     parsePerformanceReport,
     resolveProfileSlug,
     runWithBrowserTrace,
+    samplePageVisibility,
     sudokuDomFloorFailureFromText,
     summarizeTrace,
     TRACE_CATEGORIES,
@@ -116,6 +117,31 @@ await test('profile slug is opt-in, matches the selected cartridge and stays loc
     assert.throws(() => resolveProfileSlug('sudoku', 'treasure-island', 'http://127.0.0.1:8000/play/treasure-island'));
     assert.throws(() => resolveProfileSlug('sudoku', 'sudoku', 'https://example.com/play/sudoku'));
     assert.throws(() => resolveProfileSlug('sudoku', 'sudoku', 'not a url'));
+});
+
+await test('visibility sampling times out a hung evaluation and swallows its late rejection', async () => {
+    const hung = await samplePageVisibility({ evaluate: () => new Promise(() => {}) }, { timeoutMs: 20 });
+    assert.equal(hung.visibilityState, null);
+    assert.equal(hung.hidden, null);
+    assert.match(hung.error, /Page visibility sampling timed out after 20 ms/);
+
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        const late = await samplePageVisibility(
+            {
+                evaluate: () =>
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('late boom')), 30)),
+            },
+            { timeoutMs: 5 },
+        );
+        assert.match(late.error, /Page visibility sampling timed out after 5 ms/);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        assert.deepEqual(unhandled, []);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
 });
 
 await test('trace summary aggregates only watched events by name and thread', () => {

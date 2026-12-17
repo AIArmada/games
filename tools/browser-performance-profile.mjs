@@ -197,16 +197,22 @@ export async function collectTestRevision({ env = process.env, execGit = default
     }
 }
 
-export async function samplePageVisibility(page) {
+export async function samplePageVisibility(page, { timeoutMs = 3000 } = {}) {
     const empty = { visibilityState: null, hidden: null, hasFocus: null, innerWidth: null, innerHeight: null };
     try {
-        const sample = await page.evaluate(() => ({
-            visibilityState: document.visibilityState,
-            hidden: document.hidden,
-            hasFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
-            innerWidth,
-            innerHeight,
-        }));
+        const sample = await withTimeout(
+            Promise.resolve().then(() =>
+                page.evaluate(() => ({
+                    visibilityState: document.visibilityState,
+                    hidden: document.hidden,
+                    hasFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
+                    innerWidth,
+                    innerHeight,
+                })),
+            ),
+            timeoutMs,
+            'Page visibility sampling',
+        );
         return {
             visibilityState: typeof sample?.visibilityState === 'string' ? sample.visibilityState : null,
             hidden: typeof sample?.hidden === 'boolean' ? sample.hidden : null,

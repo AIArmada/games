@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+
+let profileWriteSequence = 0;
 
 export const MIN_FRAME_INTERVALS = 24;
 
@@ -185,7 +187,15 @@ async function writeDiagnosticProfile({
                 : []),
         ],
     };
-    await writeFile(join(output, stem + '-profile.json'), JSON.stringify(profileDocument, null, 2) + '\n');
+    const profilePath = join(output, stem + '-profile.json');
+    const tempProfilePath = join(output, `${stem}-profile.json.tmp-${process.pid}-${++profileWriteSequence}`);
+    try {
+        await writeFile(tempProfilePath, JSON.stringify(profileDocument, null, 2) + '\n');
+        await rename(tempProfilePath, profilePath);
+    } catch (error) {
+        await rm(tempProfilePath, { force: true }).catch(() => {});
+        throw error;
+    }
 }
 
 export async function verifyPerformance({ page, output, manifest, mode, started, playable, verify }) {
@@ -312,10 +322,10 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         journeyError = firstFailure ? firstFailure.error : traceOutcome.error;
         if (!journeyFailed && tracedJourney.peekVerifyOutcome() === null) {
             // Sampling succeeded but verify is still running: persist the
-            // bounded trace and a pending profile before awaiting it, so an
-            // outer timeout cannot lose the already-captured trace.
+            // bounded trace and a pending profile before any further browser
+            // operation or awaiting it, so an outer timeout cannot lose the
+            // already-captured trace.
             journeyStatus = 'pending';
-            visibilityEnd = await profile.samplePageVisibility(page);
             try {
                 await writeDiagnosticProfile({
                     profile,

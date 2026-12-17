@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -596,6 +596,44 @@ await test('profile journey writes byte-exact retained bytes when truncation spl
         if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
         else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
         await rm(directory, { recursive: true, force: true });
+    }
+});
+
+await test('failed profile rewrite preserves the pending profile and leaves no temp file', async () => {
+    const previousProfileGame = process.env.BROWSER_PROFILE_GAME;
+    process.env.BROWSER_PROFILE_GAME = 'sudoku';
+    let directory = null;
+    let run = null;
+    const gate = deferred();
+    try {
+        directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-atomic-'));
+        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        run = verifyPerformance(performanceArgs(fakePerformancePage(session), directory, () => gate.promise));
+        run.catch(() => {});
+        const pending = await waitForPendingProfile(directory);
+        assert.equal(pending.journeyStatus, 'pending');
+        await chmod(directory, 0o500);
+        const failure = new Error('verify failed after pending');
+        gate.reject(failure);
+        await assert.rejects(run, (error) => {
+            assert.equal(error, failure);
+            return true;
+        });
+        await chmod(directory, 0o700);
+        const preserved = JSON.parse(await readFile(join(directory, 'sudoku-solo-profile.json'), 'utf8'));
+        assert.equal(preserved.journeyStatus, 'pending');
+        assert.ok(existsSync(join(directory, 'sudoku-solo-profile-trace.json')));
+        const entries = await readdir(directory);
+        assert.ok(!entries.some((entry) => entry.includes('.tmp-')));
+    } finally {
+        gate.reject(new Error('test cleanup'));
+        if (previousProfileGame === undefined) delete process.env.BROWSER_PROFILE_GAME;
+        else process.env.BROWSER_PROFILE_GAME = previousProfileGame;
+        if (directory !== null) {
+            await chmod(directory, 0o700).catch(() => {});
+            await rm(directory, { recursive: true, force: true });
+        }
+        if (run !== null) await run.catch(() => {});
     }
 });
 
