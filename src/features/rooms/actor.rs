@@ -127,8 +127,7 @@ impl Subscription {
 
     pub(super) fn recovery_requires_close(&self, replacement: Option<&Self>) -> bool {
         self.is_closed()
-            || replacement
-                .is_none_or(|replacement| replacement.is_closed() || !self.is_same_hub(replacement))
+            || replacement.is_none_or(|replacement| replacement.is_closed() || !self.is_same_hub(replacement))
     }
 }
 
@@ -1884,7 +1883,9 @@ mod tests {
         assert_eq!(received["items"][0]["accepted"].as_bool(), Some(false));
         assert_eq!(received["items"][0]["retry_after_ms"].as_u64(), Some(100));
         match receiver.recv().await {
-            Some(Command::Input { admission, sequence, .. }) => {
+            Some(Command::Input {
+                admission, sequence, ..
+            }) => {
                 assert_eq!(admission, "player-0");
                 assert_eq!(sequence, 1);
             }
@@ -1894,9 +1895,17 @@ mod tests {
 
         let wrong_generation = str::uuid7().to_string();
         assert!(
-            publish_overflow_rejection(&hub, "TEST", "round-test", &wrong_generation, &owner_token, "player-0", 78)
-                .await
-                .is_err(),
+            publish_overflow_rejection(
+                &hub,
+                "TEST",
+                "round-test",
+                &wrong_generation,
+                &owner_token,
+                "player-0",
+                78
+            )
+            .await
+            .is_err(),
             "generation loss must fail instead of sending a rejection"
         );
         publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 79).await?;
@@ -1991,7 +2000,9 @@ mod tests {
             "a canonical session that disallows the round must fail the rejection"
         );
         match receiver.recv().await {
-            Some(Command::Input { admission, sequence, .. }) => {
+            Some(Command::Input {
+                admission, sequence, ..
+            }) => {
                 assert_eq!(admission, "player-0");
                 assert_eq!(sequence, 1);
             }

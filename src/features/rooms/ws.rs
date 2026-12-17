@@ -252,7 +252,11 @@ fn projection(room: &Room, role: Role, at: i64, ends_at: i64) -> Snapshot {
 /// result must never be served as this round's end.
 fn terminal_snapshot(room: &Room, role: Role, id: &str, ends_at: i64) -> Option<Snapshot> {
     let snapshot = room.snapshot_filtered(role, ends_at, Some(id));
-    (snapshot.completed_round.as_ref().is_some_and(|completed| completed.id == id)).then_some(snapshot)
+    (snapshot
+        .completed_round
+        .as_ref()
+        .is_some_and(|completed| completed.id == id))
+    .then_some(snapshot)
 }
 
 fn own(state: &Snapshot) -> Option<(&str, u32)> {
@@ -386,7 +390,7 @@ async fn run(session: Session) {
             return;
         }
     };
-    let mut at = 0;
+    let at;
     match storage::read(&key).await {
         Ok(Some(canonical)) if canonical.instance() == admitted_generation.as_str() => {
             if storage::finalized(&code, &id).await.unwrap_or(false) {
@@ -1109,9 +1113,7 @@ mod tests {
         let at = 1_800_000_000_000;
         let (room, credential, id) = pulse_room(at);
         let admitted_generation = room.instance().to_owned();
-        let clone_room = |room: &Room| -> Room {
-            serde_json::from_value(serde_json::to_value(room).unwrap()).unwrap()
-        };
+        let clone_room = |room: &Room| -> Room { serde_json::from_value(serde_json::to_value(room).unwrap()).unwrap() };
 
         let same_watch = std::sync::Arc::new(clone_room(&room));
         let adopted = adopt_initial_room(Some(same_watch.clone()), clone_room(&room), &admitted_generation)
@@ -1121,8 +1123,12 @@ mod tests {
         let (other_room, _, _) = pulse_room(at);
         assert_ne!(other_room.instance(), admitted_generation.as_str());
         assert!(
-            adopt_initial_room(Some(std::sync::Arc::new(other_room)), clone_room(&room), &admitted_generation)
-                .is_none(),
+            adopt_initial_room(
+                Some(std::sync::Arc::new(other_room)),
+                clone_room(&room),
+                &admitted_generation
+            )
+            .is_none(),
             "a watch room from another generation must be rejected before adoption"
         );
 
@@ -1204,7 +1210,10 @@ mod tests {
         assert_ne!(terminal.completed_round.as_ref().unwrap().id, second_id);
         let later = room.snapshot_filtered(role, after_second, Some(&first_id));
         assert!(
-            later.completed_round.as_ref().is_none_or(|completed| completed.id != first_id),
+            later
+                .completed_round
+                .as_ref()
+                .is_none_or(|completed| completed.id != first_id),
             "projecting at the later wall-clock time must not replace the fixed-end terminal"
         );
 

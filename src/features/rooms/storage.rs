@@ -850,7 +850,16 @@ mod tests {
         let stored = version(&key).await?.unwrap();
         let frame = serde_json::json!({ "t": "frame", "epoch": token }).to_string();
         assert!(matches!(
-            publish_fenced("TEST", "round-test", &token, &stored.generation, stored.rev, &frame, Some(500)).await?,
+            publish_fenced(
+                "TEST",
+                "round-test",
+                &token,
+                &stored.generation,
+                stored.rev,
+                &frame,
+                Some(500)
+            )
+            .await?,
             Publish::Sent
         ));
         assert_eq!(published_revision("TEST", "round-test").await?, 500);
@@ -940,18 +949,34 @@ mod tests {
         assert_eq!(second_stored.generation, second_generation);
         assert!(lease_exists(&lease).await?, "the old lease is still valid");
 
-        let stale_payload =
-            serde_json::json!({ "t": "frame", "epoch": token, "gen": first_generation }).to_string();
+        let stale_payload = serde_json::json!({ "t": "frame", "epoch": token, "gen": first_generation }).to_string();
         assert!(matches!(
-            publish_fenced("TEST", "round-gen", &token, &first_generation, 0, &stale_payload, Some(700)).await?,
+            publish_fenced(
+                "TEST",
+                "round-gen",
+                &token,
+                &first_generation,
+                0,
+                &stale_payload,
+                Some(700)
+            )
+            .await?,
             Publish::Lost
         ));
         assert_eq!(published_revision("TEST", "round-gen").await?, 0);
 
-        let payload =
-            serde_json::json!({ "t": "frame", "epoch": token, "gen": second_generation }).to_string();
+        let payload = serde_json::json!({ "t": "frame", "epoch": token, "gen": second_generation }).to_string();
         assert!(matches!(
-            publish_fenced("TEST", "round-gen", &str::random(48), &second_generation, 0, &payload, None).await?,
+            publish_fenced(
+                "TEST",
+                "round-gen",
+                &str::random(48),
+                &second_generation,
+                0,
+                &payload,
+                None
+            )
+            .await?,
             Publish::Lost
         ));
         assert!(matches!(
@@ -960,16 +985,7 @@ mod tests {
         ));
         assert_eq!(published_revision("TEST", "round-gen").await?, 0);
         assert!(matches!(
-            publish_fenced(
-                "TEST",
-                "round-gen",
-                &token,
-                &second_generation,
-                0,
-                &payload,
-                Some(700)
-            )
-            .await?,
+            publish_fenced("TEST", "round-gen", &token, &second_generation, 0, &payload, Some(700)).await?,
             Publish::Sent
         ));
         assert_eq!(published_revision("TEST", "round-gen").await?, 700);
