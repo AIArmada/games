@@ -187,6 +187,205 @@ async fn display_admission_is_read_only_and_independently_revocable(app: Applica
 }
 
 #[laravel::test(app = app::testing::create_without_database)]
+async fn approved_display_is_read_only_across_management_timed_input_and_removal(app: Application) {
+    app.freeze_time();
+    let broadcasts = laravel::broadcast::fake();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let code = created.json()["code"].as_str().unwrap().to_owned();
+    let path = format!("/api/rooms/{code}");
+
+    let joined = app.post(format!("{path}/members")).await;
+    joined.assert_ok();
+    let player = AdmissionAuth::from(&joined);
+    let player_id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{player_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+
+    let joined = app.post(format!("{path}/displays")).await;
+    joined.assert_ok();
+    let display = AdmissionAuth::from(&joined);
+    let display_id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{display_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+
+    let joined = app.post(format!("{path}/displays")).await;
+    joined.assert_ok();
+    let pending_display = AdmissionAuth::from(&joined);
+    let pending_id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+
+    let host_channel = format!("private-{}", host.channel);
+    let player_channel = format!("private-{}", player.channel);
+    let display_channel = format!("private-{}", display.channel);
+    let pending_channel = format!("private-{}", pending_display.channel);
+
+    app.post(format!("{path}/members/{pending_id}/approval"))
+        .party(&pending_display)
+        .await
+        .assert_not_found();
+    let pending_view = app.get(&path).party(&host).await;
+    pending_view.assert_ok();
+    assert_eq!(pending_view.json()["pending"][0]["id"], pending_id.as_str());
+    assert_eq!(pending_view.json()["pending"][0]["kind"], "display");
+
+    let before = broadcasts.broadcast_named("RoomChanged").len();
+    app.delete(format!("{path}/members/{pending_id}"))
+        .party(&host)
+        .await
+        .assert_ok();
+    let records = broadcasts.broadcast_named("RoomChanged");
+    assert_eq!(records.len(), before + 1);
+    let terminal = records.last().unwrap();
+    assert_eq!(terminal.payload, serde_json::json!({}));
+    assert!(!terminal.queued);
+    let mut expected = vec![
+        host_channel.clone(),
+        player_channel.clone(),
+        display_channel.clone(),
+        pending_channel.clone(),
+    ];
+    expected.sort_unstable();
+    assert_eq!(terminal.channels, expected);
+    app.get(&path).party(&pending_display).await.assert_not_found();
+
+    app.post(format!("{path}/lock")).party(&host).await.assert_ok();
+    app.delete(format!("{path}/lock")).party(&host).await.assert_ok();
+    let records = broadcasts.broadcast_named("RoomChanged");
+    for record in &records[records.len() - 2..] {
+        assert_eq!(record.payload, serde_json::json!({}));
+        assert!(!record.queued);
+        assert!(!record.channels.contains(&pending_channel));
+    }
+
+    let baseline_response = app.get(&path).party(&host).await;
+    baseline_response.assert_ok();
+    let baseline = baseline_response.json();
+    let before = broadcasts.broadcast_named("RoomChanged").len();
+
+    app.post(format!("{path}/rounds/brain-battle"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.post(format!("{path}/playlist/1/5/brain-battle,fast-tap"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.delete(format!("{path}/playlist"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.post(format!("{path}/members/{player_id}/approval"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.delete(format!("{path}/members/{player_id}"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.post(format!("{path}/lock"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.delete(format!("{path}/lock"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.delete(&path).party(&display).await.assert_not_found();
+    assert_eq!(broadcasts.broadcast_named("RoomChanged").len(), before);
+
+    let after_response = app.get(&path).party(&host).await;
+    after_response.assert_ok();
+    let after = after_response.json();
+    assert_eq!(after["revision"], baseline["revision"]);
+    assert_eq!(after["players"], baseline["players"]);
+    assert_eq!(after["pending"], baseline["pending"]);
+    assert_eq!(after["displays"], baseline["displays"]);
+    assert_eq!(after["locked"], baseline["locked"]);
+    assert_eq!(after["round"], baseline["round"]);
+    assert_eq!(after["playlist"], baseline["playlist"]);
+
+    let display_view = app.get(&path).party(&display).await;
+    display_view
+        .assert_ok()
+        .assert_json_path("role", "display")
+        .assert_json_count_at("pending", 0)
+        .assert_json_count_at("displays", 0);
+    assert!(display_view.json()["own_id"].is_null());
+
+    let started = app.post(format!("{path}/rounds/brain-battle")).party(&host).await;
+    started.assert_ok();
+    let round = started.json()["round"]["id"].as_str().unwrap().to_owned();
+    app.travel(4.seconds());
+
+    let before_response = app.get(&path).party(&host).await;
+    before_response.assert_ok();
+    let before_room = before_response.json();
+    let before = broadcasts.broadcast_named("RoomChanged").len();
+    let input = format!("{path}/rounds/{round}/inputs/1/0");
+    app.post(&input).party(&display).await.assert_status(409);
+    assert_eq!(broadcasts.broadcast_named("RoomChanged").len(), before);
+    let after_response = app.get(&path).party(&host).await;
+    after_response.assert_ok();
+    let after_display_input = after_response.json();
+    assert_eq!(after_display_input["revision"], before_room["revision"]);
+    assert_eq!(after_display_input["round"]["scores"], before_room["round"]["scores"]);
+
+    let accepted = app.post(&input).party(&player).await;
+    accepted
+        .assert_ok()
+        .assert_json_path("round.data.selected", 0)
+        .assert_json_missing_path("round.data.correct");
+    let records = broadcasts.broadcast_named("RoomChanged");
+    assert_eq!(records.len(), before + 1);
+    let terminal = records.last().unwrap();
+    assert_eq!(terminal.payload, serde_json::json!({}));
+    assert!(!terminal.queued);
+    let mut expected = vec![host_channel.clone(), player_channel.clone(), display_channel.clone()];
+    expected.sort_unstable();
+    assert_eq!(terminal.channels, expected);
+
+    let display_round = app.get(&path).party(&display).await;
+    display_round.assert_ok().assert_json_path("role", "display");
+    assert!(display_round.json()["round"]["data"]["selected"].is_null());
+    assert_eq!(display_round.json()["round"]["data"]["can_answer"], false);
+    assert!(display_round.json()["round"]["data"].get("correct").is_none());
+
+    let before = broadcasts.broadcast_named("RoomChanged").len();
+    app.delete(format!("{path}/members/{display_id}"))
+        .party(&host)
+        .await
+        .assert_ok();
+    let records = broadcasts.broadcast_named("RoomChanged");
+    assert_eq!(records.len(), before + 1);
+    let terminal = records.last().unwrap();
+    assert_eq!(terminal.payload, serde_json::json!({}));
+    assert!(!terminal.queued);
+    let mut expected = vec![host_channel.clone(), player_channel.clone(), display_channel.clone()];
+    expected.sort_unstable();
+    assert_eq!(terminal.channels, expected);
+    app.get(&path).party(&display).await.assert_not_found();
+    app.get(&path).party(&player).await.assert_ok();
+    app.get(&path).party(&host).await.assert_ok();
+
+    app.post(format!("{path}/lock")).party(&host).await.assert_ok();
+    let records = broadcasts.broadcast_named("RoomChanged");
+    let terminal = records.last().unwrap();
+    assert_eq!(terminal.payload, serde_json::json!({}));
+    assert!(!terminal.queued);
+    let mut expected = vec![host_channel.clone(), player_channel.clone()];
+    expected.sort_unstable();
+    assert_eq!(terminal.channels, expected);
+
+    app.delete(&path).party(&host).await.assert_ok();
+    app.get(&path).party(&host).await.assert_not_found();
+}
+
+#[laravel::test(app = app::testing::create_without_database)]
 async fn leaving_revokes_only_own_admission_and_host_departure_closes_room(app: Application) {
     let created = app.post("/api/rooms").await;
     created.assert_ok();
