@@ -73,9 +73,23 @@ await test('release qualification excludes temporary integration cartridge and s
     assert.doesNotThrow(() => verifyFixtureIsolation([game], manifest));
     assert.throws(() => verifyFixtureIsolation([game, fixture], manifest), /cannot enter a release/);
     assert.throws(() => verifyFixtureIsolation([game], integration), /cannot enter a release/);
-    const typescript = { id: 'verification-typescript-fixture', modes: { solo: { runtime: 'typescript' } } };
-    const complete = { ...integration, 'games/verification-typescript-fixture/Game.tsx': {} };
+    const typescript = {
+        id: 'verification-typescript-fixture',
+        modes: { solo: { runtime: 'typescript' }, 'local-turns': { runtime: 'typescript' } },
+    };
+    const complete = {
+        ...integration,
+        'games/verification-typescript-fixture/Game.tsx': {},
+        'games/verification-typescript-fixture/Local.tsx': {},
+    };
     assert.doesNotThrow(() => verifyFixtureIsolation([game, fixture, typescript], complete, true));
+    assert.throws(() =>
+        verifyFixtureIsolation(
+            [game, fixture, typescript],
+            { ...integration, 'games/verification-typescript-fixture/Game.tsx': {} },
+            true,
+        ),
+    );
     assert.throws(() => verifyFixtureIsolation([game, fixture], integration, true));
     assert.throws(() => verifyFixtureIsolation([game, typescript], manifest), /cannot enter a release/);
     assert.throws(

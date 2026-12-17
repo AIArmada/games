@@ -22,6 +22,9 @@
         "games/**/*.ts",
         "games/**/*.tsx",
         "tools/trial-shell.tsx",
-        "tools/offline/*.tsx"
+        "tools/offline/*.tsx",
+        "tools/offline/*.ts",
+        "tools/fixtures/typescript/**/*.ts",
+        "tools/fixtures/typescript/**/*.tsx"
     ]
 }
