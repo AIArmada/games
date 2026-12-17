@@ -707,8 +707,13 @@ jobs:
                           sleep 2
                       done
                       curl --fail --silent "$APP_URL/up" >/dev/null
-                      BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs
+                      preserved_status=0
+                      node tools/browser-performance-profile.mjs run-preserved || preserved_status=$?
+                      if [[ "$preserved_status" -ne 0 ]]; then
+                          exit "$preserved_status"
+                      fi
                       node tools/offline-smoke.mjs verification-typescript-fixture
+                      timeout 45 node tools/browser-performance-profile-smoke.mjs
                       exit 0
                   fi
                   target/debug/games reverb:start > "$RUNNER_TEMP/games-reverb.log" 2>&1 &
@@ -1112,7 +1117,7 @@ jobs:
 
             - name: Verify offline cache isolation, integrity and browser performance gates
               if: needs.impact.outputs.full == 'true'
-              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs
+              run: node --test tools/offline-worker.test.mjs tools/browser-performance.test.mjs tools/browser-performance-profile.test.mjs
 
             - name: Verify release package boundaries
               if: needs.impact.outputs.full == 'true'
