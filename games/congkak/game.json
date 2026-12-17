@@ -1,0 +1,44 @@
+{
+    "id": "congkak",
+    "version": "0.1.0",
+    "modes": {
+        "solo": {
+            "minPlayers": 1,
+            "maxPlayers": 1,
+            "runtime": "typescript",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "personal",
+            "timing": "turn-based",
+            "relationship": "solo",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        },
+        "local-turns": {
+            "minPlayers": 2,
+            "maxPlayers": 2,
+            "runtime": "typescript",
+            "renderer": "dom",
+            "inputs": ["pointer", "keyboard", "touch"],
+            "topology": "device",
+            "display": "shared",
+            "timing": "turn-based",
+            "relationship": "competitive",
+            "authority": "local",
+            "resultEligibility": "practice-only"
+        }
+    },
+    "translations": {
+        "en": {
+            "title": "Congkak",
+            "description": "Sow seeds around the board, relay and capture to fill your store with more seeds than your opponent.",
+            "category": "Board"
+        },
+        "ms": {
+            "title": "Congkak",
+            "description": "Tabur biji mengelilingi papan, relay dan rampas untuk mengisi rumah anda melebihi lawan.",
+            "category": "Permainan papan"
+        }
+    }
+}

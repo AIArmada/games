@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <rect width="640" height="360" fill="#3d2310"/>
+  <rect x="36" y="52" width="568" height="256" rx="42" fill="#8a5a2b"/>
+  <rect x="36" y="52" width="568" height="256" rx="42" fill="none" stroke="#5d3a1a" stroke-width="8"/>
+  <ellipse cx="92" cy="180" rx="34" ry="96" fill="#3d2310"/>
+  <ellipse cx="548" cy="180" rx="34" ry="96" fill="#3d2310"/>
+  <g fill="#241305">
+    <circle cx="92" cy="140" r="7"/><circle cx="104" cy="168" r="7"/><circle cx="84" cy="200" r="7"/><circle cx="100" cy="228" r="7"/>
+    <circle cx="548" cy="140" r="7"/><circle cx="536" cy="168" r="7"/><circle cx="556" cy="200" r="7"/><circle cx="540" cy="228" r="7"/>
+  </g>
+  <g fill="#f1dfba">
+    <circle cx="98" cy="154" r="6"/><circle cx="88" cy="184" r="6"/><circle cx="102" cy="214" r="6"/>
+    <circle cx="542" cy="154" r="6"/><circle cx="552" cy="184" r="6"/><circle cx="538" cy="214" r="6"/>
+  </g>
+  <g>
+    <circle cx="176" cy="118" r="30" fill="#3d2310"/><circle cx="248" cy="118" r="30" fill="#3d2310"/><circle cx="320" cy="118" r="30" fill="#3d2310"/><circle cx="392" cy="118" r="30" fill="#3d2310"/><circle cx="464" cy="118" r="30" fill="#3d2310"/>
+    <circle cx="176" cy="242" r="30" fill="#3d2310"/><circle cx="248" cy="242" r="30" fill="#3d2310"/><circle cx="320" cy="242" r="30" fill="#3d2310"/><circle cx="392" cy="242" r="30" fill="#3d2310"/><circle cx="464" cy="242" r="30" fill="#3d2310"/>
+  </g>
+  <g fill="#f1dfba">
+    <circle cx="168" cy="112" r="6"/><circle cx="182" cy="122" r="6"/><circle cx="240" cy="112" r="6"/><circle cx="254" cy="124" r="6"/><circle cx="314" cy="114" r="6"/><circle cx="328" cy="122" r="6"/><circle cx="386" cy="112" r="6"/><circle cx="458" cy="118" r="6"/>
+    <circle cx="170" cy="236" r="6"/><circle cx="184" cy="248" r="6"/><circle cx="242" cy="236" r="6"/><circle cx="256" cy="248" r="6"/><circle cx="316" cy="238" r="6"/><circle cx="388" cy="244" r="6"/><circle cx="400" cy="234" r="6"/><circle cx="458" cy="242" r="6"/>
+  </g>
+  <g fill="#241305">
+    <circle cx="174" cy="124" r="6"/><circle cx="246" cy="122" r="6"/><circle cx="320" cy="126" r="6"/><circle cx="394" cy="124" r="6"/><circle cx="470" cy="112" r="6"/>
+    <circle cx="176" cy="248" r="6"/><circle cx="248" cy="246" r="6"/><circle cx="324" cy="250" r="6"/><circle cx="394" cy="248" r="6"/><circle cx="452" cy="252" r="6"/>
+  </g>
+</svg>
