@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+
+let profileWriteSequence = 0;
 
 export const MIN_FRAME_INTERVALS = 24;
 
@@ -11,6 +13,94 @@ export function checkPerformance({ playableMs, frames, medianFrameMs, p95FrameMs
     assert.ok(playableMs <= 30000, 'Time to playable exceeded 30 seconds');
     assert.ok(medianFrameMs <= (renderer === 'webgl2' ? 200 : 1000 / 30 + 1), 'Frame rate below Chromium test floor');
     assert.ok(peakHeapBytes <= 512 * 1024 ** 2, 'JavaScript heap exceeded 512 MiB');
+}
+
+export function createTracedJourney({ sampleFrames, verify }) {
+    let sequence = 0;
+    let sampleOutcome = null;
+    let verifyOutcome = null;
+    let verifyCompletion = null;
+    let sampleCompletion = null;
+    let firstFailureSignal = null;
+    let signalFirstFailure = null;
+    const noteFailure = () => {
+        if (signalFirstFailure !== null) {
+            const signal = signalFirstFailure;
+            signalFirstFailure = null;
+            signal();
+        }
+    };
+    const firstFailure = () => {
+        const failures = [sampleOutcome, verifyOutcome]
+            .filter((outcome) => outcome !== null && !outcome.ok)
+            .sort((left, right) => left.order - right.order);
+        return failures[0] ?? null;
+    };
+    const runTraced = async () => {
+        if (verifyCompletion === null) {
+            firstFailureSignal = new Promise((resolve) => {
+                signalFirstFailure = resolve;
+            });
+            let verifyPromise;
+            try {
+                verifyPromise = Promise.resolve(verify());
+            } catch (error) {
+                verifyPromise = Promise.reject(error);
+            }
+            // Attach handlers now so a verify failure landing after sampling
+            // (while the trace stops and drains) cannot become unhandled.
+            verifyCompletion = verifyPromise.then(
+                (value) => {
+                    verifyOutcome = { ok: true, value, order: ++sequence };
+                    return verifyOutcome;
+                },
+                (error) => {
+                    verifyOutcome = { ok: false, error, order: ++sequence };
+                    noteFailure();
+                    return verifyOutcome;
+                },
+            );
+            let samplePromise;
+            try {
+                samplePromise = Promise.resolve(sampleFrames());
+            } catch (error) {
+                samplePromise = Promise.reject(error);
+            }
+            sampleCompletion = samplePromise.then(
+                (value) => {
+                    sampleOutcome = { ok: true, value, order: ++sequence };
+                    return sampleOutcome;
+                },
+                (error) => {
+                    sampleOutcome = { ok: false, error, order: ++sequence };
+                    noteFailure();
+                    return sampleOutcome;
+                },
+            );
+        }
+        return Promise.race([
+            sampleCompletion.then((outcome) => {
+                if (!outcome.ok) throw outcome.error;
+                return outcome.value;
+            }),
+            firstFailureSignal.then(() => {
+                throw firstFailure().error;
+            }),
+        ]);
+    };
+    const completeVerify = async () => verifyCompletion ?? { ok: true, value: undefined };
+    const peekVerifyOutcome = () => verifyOutcome;
+    const peekSampleOutcome = () => sampleOutcome;
+    return { runTraced, completeVerify, firstFailure, peekVerifyOutcome, peekSampleOutcome };
+}
+
+export function diagnosticTraceFile(stem, trace) {
+    if (trace.rawBytes === null || trace.rawBytes === undefined) return null;
+    const partial = trace.status !== 'complete' && trace.status !== 'unparseable';
+    return {
+        fileName: stem + (partial ? '-profile-trace-partial.json' : '-profile-trace.json'),
+        partial,
+    };
 }
 
 async function writeDiagnosticProfile({
@@ -25,14 +115,18 @@ async function writeDiagnosticProfile({
     visibilityEnd,
     outcome,
     journeyError,
+    journeyFailed = false,
+    journeyStatus = null,
+    reuseRawArtifact = false,
 }) {
     const stem = manifest.id + '-' + mode;
     const trace = outcome.trace;
-    const partialTrace = trace.rawText != null && trace.status !== 'complete' && trace.status !== 'unparseable';
+    const traceArtifact = diagnosticTraceFile(stem, trace);
+    const partialTrace = traceArtifact?.partial ?? false;
     let rawTraceFile = null;
-    if (trace.rawText !== null && trace.rawText !== undefined) {
-        rawTraceFile = stem + (partialTrace ? '-profile-trace-partial.json' : '-profile-trace.json');
-        await writeFile(join(output, rawTraceFile), trace.rawText);
+    if (traceArtifact !== null) {
+        rawTraceFile = traceArtifact.fileName;
+        if (!reuseRawArtifact) await writeFile(join(output, rawTraceFile), trace.rawBytes);
     }
     let chromium = report?.chromium ?? null;
     if (chromium === null) {
@@ -45,6 +139,7 @@ async function writeDiagnosticProfile({
     const profileDocument = {
         diagnosticOnly: true,
         qualifying: false,
+        journeyStatus,
         id: manifest.id,
         mode,
         profileGame: process.env.BROWSER_PROFILE_GAME,
@@ -87,12 +182,20 @@ async function writeDiagnosticProfile({
         },
         errors: [
             ...outcome.errors,
-            ...(journeyError
+            ...(journeyFailed
                 ? [`Journey failed: ${journeyError instanceof Error ? journeyError.message : String(journeyError)}`]
                 : []),
         ],
     };
-    await writeFile(join(output, stem + '-profile.json'), JSON.stringify(profileDocument, null, 2) + '\n');
+    const profilePath = join(output, stem + '-profile.json');
+    const tempProfilePath = join(output, `${stem}-profile.json.tmp-${process.pid}-${++profileWriteSequence}`);
+    try {
+        await writeFile(tempProfilePath, JSON.stringify(profileDocument, null, 2) + '\n');
+        await rename(tempProfilePath, profilePath);
+    } catch (error) {
+        await rm(tempProfilePath, { force: true }).catch(() => {});
+        throw error;
+    }
 }
 
 export async function verifyPerformance({ page, output, manifest, mode, started, playable, verify }) {
@@ -106,11 +209,12 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         ? profile.resolveProfileSlug(profileEnv, manifest.id, typeof page.url === 'function' ? page.url() : undefined)
         : null;
     let rawIntervals = null;
+    let tracedJourney = null;
     // Sample in short chunks accumulated here: some journeys reload the page
     // mid-verify, which destroys a single long-lived evaluate context. The
     // first warmup intervals are discarded so one-time JIT and raster/shader
     // priming do not masquerade as the sustained frame rate during play.
-    const sampleFrames = async () => {
+    const sampleFrames = async (isCancelled = null) => {
         const intervals = [];
         let peakHeapBytes = 0;
         let width = 0;
@@ -119,6 +223,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         let measuredStart;
         const deadline = performance.now() + 90000;
         while (performance.now() < deadline) {
+            if (isCancelled?.()) throw new Error('Browser frame sampling stopped after the traced journey failed');
             let chunk;
             try {
                 chunk = await page.evaluate(
@@ -184,20 +289,82 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     };
     let sample = null;
     let journeyError = null;
+    let journeyFailed = false;
+    let journeyStatus = null;
+    let diagnosticRawWritten = false;
     let traceOutcome = null;
     let visibilityStart = null;
     let visibilityEnd = null;
     let profileWriteError = null;
     if (profileSlug) {
         visibilityStart = await profile.samplePageVisibility(page);
-        traceOutcome = await profile.runWithBrowserTrace({ page, run: runJourney });
+        // Scope the trace to frame sampling: verify starts inside the traced
+        // run, sampling completion or the earliest failure stops it without
+        // awaiting the pending peer, and no report or gate check runs until
+        // both operations have succeeded.
+        tracedJourney = createTracedJourney({
+            sampleFrames: async () => {
+                const sampled = await sampleFrames(() => tracedJourney?.firstFailure() !== null);
+                const { chronologicalIntervals, ...tracedSample } = sampled;
+                rawIntervals = chronologicalIntervals;
+                return tracedSample;
+            },
+            verify,
+        });
+        traceOutcome = await profile.runWithBrowserTrace({ page, run: tracedJourney.runTraced });
         sample = traceOutcome.result;
-        journeyError = traceOutcome.error;
-        visibilityEnd = await profile.samplePageVisibility(page);
+        if (sample === null) {
+            const sampleOutcome = tracedJourney.peekSampleOutcome();
+            if (sampleOutcome !== null && sampleOutcome.ok) sample = sampleOutcome.value;
+        }
+        const firstFailure = tracedJourney.firstFailure();
+        journeyFailed = firstFailure !== null || traceOutcome.failed === true;
+        journeyError = firstFailure ? firstFailure.error : traceOutcome.error;
+        if (!journeyFailed && tracedJourney.peekVerifyOutcome() === null) {
+            // Sampling succeeded but verify is still running: persist the
+            // bounded trace and a pending profile before any further browser
+            // operation or awaiting it, so an outer timeout cannot lose the
+            // already-captured trace.
+            journeyStatus = 'pending';
+            try {
+                await writeDiagnosticProfile({
+                    profile,
+                    page,
+                    output,
+                    manifest,
+                    mode,
+                    report: sample ? { id: manifest.id, mode, playableMs, ...sample } : null,
+                    rawIntervals,
+                    visibilityStart,
+                    visibilityEnd,
+                    outcome: traceOutcome,
+                    journeyError,
+                    journeyFailed: false,
+                    journeyStatus,
+                });
+                diagnosticRawWritten = traceOutcome.trace.rawBytes !== null;
+            } catch (error) {
+                console.error('Browser profile diagnostics failed', error);
+            }
+            const verifyOutcome = await tracedJourney.completeVerify();
+            if (!verifyOutcome.ok) {
+                journeyFailed = true;
+                journeyError = verifyOutcome.error;
+                journeyStatus = 'failed';
+            } else {
+                journeyStatus = 'complete';
+                visibilityEnd = await profile.samplePageVisibility(page);
+            }
+        } else {
+            journeyStatus = journeyFailed ? 'failed' : 'complete';
+            // Known failures write diagnostics immediately with a null end
+            // snapshot; sampling a failed journey again could stall.
+            if (!journeyFailed) visibilityEnd = await profile.samplePageVisibility(page);
+        }
     } else {
         sample = await runJourney();
     }
-    if (!sample) {
+    if (!sample || journeyFailed) {
         if (profileSlug) {
             try {
                 await writeDiagnosticProfile({
@@ -206,12 +373,15 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                     output,
                     manifest,
                     mode,
-                    report: null,
+                    report: sample ? { id: manifest.id, mode, playableMs, ...sample } : null,
                     rawIntervals,
                     visibilityStart,
                     visibilityEnd,
                     outcome: traceOutcome,
                     journeyError,
+                    journeyFailed,
+                    journeyStatus: journeyStatus ?? 'failed',
+                    reuseRawArtifact: diagnosticRawWritten,
                 });
             } catch (error) {
                 console.error('Browser profile diagnostics failed', error);
@@ -244,6 +414,9 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                 visibilityEnd,
                 outcome: traceOutcome,
                 journeyError,
+                journeyFailed,
+                journeyStatus,
+                reuseRawArtifact: diagnosticRawWritten,
             });
         } catch (error) {
             profileWriteError = error;
