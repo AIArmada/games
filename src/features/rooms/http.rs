@@ -71,12 +71,22 @@ pub async fn page() -> Page {
             (id, super::rounds::PartyRound::duration(id).expect("party duration"))
         })
         .collect();
+    let tournament_games: Vec<_> = super::director::tournament_games()
+        .into_iter()
+        .map(|(id, duration_ms)| json!({"id": id, "durationMs": duration_ms}))
+        .collect();
     let playlist_limits = json!({
         "maxGames": super::director::MAX_SELECTED_GAMES,
         "maxSelectionBytes": super::director::MAX_SELECTION_BYTES,
         "minRounds": super::director::MIN_ROUNDS,
         "maxRounds": super::director::MAX_ROUNDS,
         "durationsMs": durations,
+        "tournament": {
+            "playerCount": super::director::TOURNAMENT_PLAYER_COUNT,
+            "matchCount": super::director::TOURNAMENT_MATCH_COUNT,
+            "breakMs": super::director::TOURNAMENT_BREAK_MS,
+            "games": tournament_games,
+        },
     });
     let config = laravel::config();
     let allow_insecure = matches!(config.app.env.as_str(), "local" | "testing");
@@ -177,6 +187,13 @@ pub async fn start_playlist(
         games,
     };
     manage(&code, &request, HostAction::StartPlaylist(options)).await
+}
+
+pub async fn start_tournament(
+    Params((code, game)): Params<(String, String)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StartTournament(game)).await
 }
 
 pub async fn stop_playlist(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {

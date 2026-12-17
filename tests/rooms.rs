@@ -1219,6 +1219,8 @@ async fn playlist_advances_on_authoritative_deadlines_and_preserves_frozen_roste
         body["playlist"]["games"],
         serde_json::json!(["brain-battle", "fast-tap"])
     );
+    assert_eq!(body["playlist"]["format"], "series");
+    assert!(body["playlist"]["matches"].is_null());
     let first = body["round"]["id"].as_str().unwrap().to_owned();
     let first_end = body["round"]["ends_at"].as_i64().unwrap();
     let now = body["server_now_ms"].as_i64().unwrap();
@@ -1516,5 +1518,177 @@ async fn team_playlist_keeps_frozen_membership_and_counts_only_completed_rounds(
         .assert_json_path("playlist.teams.0.wins", 1)
         .assert_json_path("playlist.teams.1.wins", 0)
         .assert_json_path("playlist.cancelled", true);
+    app.delete(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test(app = app::testing::create_without_database)]
+async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let path = format!("/api/rooms/{}", created.json()["code"].as_str().unwrap());
+    let mut players = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..4 {
+        let joined = app.post(format!("{path}/members")).await;
+        joined.assert_ok();
+        let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+        players.push(AdmissionAuth::from(&joined));
+        app.post(format!("{path}/members/{id}/approval"))
+            .party(&host)
+            .await
+            .assert_ok();
+        ids.push(id);
+    }
+    let pending = app.post(format!("{path}/members")).await;
+    pending.assert_ok();
+    let pending_auth = AdmissionAuth::from(&pending);
+    let pending_id = pending.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    let display = app.post(format!("{path}/displays")).await;
+    display.assert_ok();
+    let display_auth = AdmissionAuth::from(&display);
+    let display_id = display.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{display_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+
+    let tournament = format!("{path}/tournament/brain-battle");
+    let before = app.get(&path).party(&host).await;
+    before.assert_ok();
+    let revision = before.json()["revision"].as_u64().unwrap();
+    app.post(&tournament).party(&players[0]).await.assert_not_found();
+    app.post(&tournament).party(&pending_auth).await.assert_not_found();
+    app.post(&tournament).party(&display_auth).await.assert_not_found();
+    for game in ["fast-tap", "circuit-relay", "signal-sprint", "sudoku"] {
+        app.post(format!("{path}/tournament/{game}"))
+            .party(&host)
+            .await
+            .assert_status(409);
+    }
+    let unchanged = app.get(&path).party(&host).await;
+    unchanged.assert_ok();
+    assert_eq!(unchanged.json()["revision"].as_u64().unwrap(), revision);
+    assert!(unchanged.json()["playlist"].is_null());
+
+    let started = app.post(&tournament).party(&host).await;
+    started
+        .assert_ok()
+        .assert_json_path("playlist.format", "round-robin")
+        .assert_json_path("playlist.completed", 0)
+        .assert_json_path("playlist.current", 1)
+        .assert_json_path("playlist.cancelled", false)
+        .assert_json_path("round.game", "brain-battle");
+    let started = started.json();
+    assert_eq!(started["revision"].as_u64().unwrap(), revision + 1);
+    assert_eq!(
+        started["playlist"]["matches"],
+        serde_json::json!([[1, 2], [3, 4], [1, 3], [2, 4], [1, 4], [2, 3]])
+    );
+    assert_eq!(
+        started["playlist"]["games"],
+        serde_json::json!(vec!["brain-battle"; 6])
+    );
+    assert_eq!(started["playlist"]["ends_at"].as_i64().unwrap() - started["server_now_ms"].as_i64().unwrap(), 187_000);
+    let round = started["round"]["id"].as_str().unwrap().to_owned();
+    let round_end = started["round"]["ends_at"].as_i64().unwrap();
+
+    app.post(&tournament).party(&host).await.assert_status(409);
+    app.post(format!("{path}/playlist/1/5/fast-tap"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/rounds/fast-tap"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/members/{pending_id}/approval"))
+        .party(&host)
+        .await
+        .assert_status(409);
+
+    let pending_view = app.get(&path).party(&pending_auth).await;
+    pending_view.assert_ok();
+    assert!(pending_view.json()["playlist"].is_null());
+    assert!(pending_view.json()["round"].is_null());
+    let display_view = app.get(&path).party(&display_auth).await;
+    display_view.assert_ok();
+    assert_eq!(display_view.json()["playlist"]["format"], "round-robin");
+    assert_eq!(
+        display_view.json()["playlist"]["matches"],
+        serde_json::json!([[1, 2], [3, 4], [1, 3], [2, 4], [1, 4], [2, 3]])
+    );
+
+    app.travel(3.seconds());
+    for (player, can_answer) in [(&players[0], true), (&players[2], false)] {
+        let view = app.get(&path).party(player).await;
+        view.assert_ok();
+        assert_eq!(view.json()["round"]["data"]["can_answer"], can_answer);
+    }
+    let display_view = app.get(&path).party(&display_auth).await;
+    display_view.assert_ok();
+    assert_eq!(display_view.json()["round"]["data"]["can_answer"], false);
+
+    let input = |round_id: &str, sequence: u32, value: u32| {
+        format!("{path}/rounds/{round_id}/inputs/{sequence}/{value}")
+    };
+    app.post(input(&round, 1, 0)).party(&players[2]).await.assert_status(409);
+    app.post(input(&round, 2, 0)).party(&players[0]).await.assert_status(409);
+    app.post(input("stale-round", 1, 0)).party(&players[0]).await.assert_status(409);
+    app.post(input(&round, 1, 0)).party(&players[0]).await.assert_ok();
+    app.post(input(&round, 1, 0)).party(&players[0]).await.assert_status(409);
+
+    app.delete(format!("{path}/members/{}", ids[1]))
+        .party(&host)
+        .await
+        .assert_ok();
+    app.get(&path).party(&players[1]).await.assert_status(404);
+    app.post(input(&round, 1, 0)).party(&players[1]).await.assert_status(404);
+    let frozen = app.get(&path).party(&host).await;
+    frozen.assert_ok();
+    assert_eq!(
+        frozen.json()["playlist"]["matches"],
+        serde_json::json!([[1, 2], [3, 4], [1, 3], [2, 4], [1, 4], [2, 3]])
+    );
+    assert_eq!(frozen.json()["playlist"]["scores"].as_array().unwrap().len(), 4);
+
+    app.delete(format!("{path}/playlist")).party(&players[0]).await.assert_not_found();
+    app.delete(format!("{path}/playlist")).party(&display_auth).await.assert_not_found();
+
+    let now = frozen.json()["server_now_ms"].as_i64().unwrap();
+    app.travel((round_end - now).milliseconds());
+    let completed = app.get(&path).party(&host).await;
+    completed
+        .assert_ok()
+        .assert_json_path("playlist.completed", 1)
+        .assert_json_path("playlist.cancelled", false);
+    app.travel(6.seconds());
+    let stopped = app.delete(format!("{path}/playlist")).party(&host).await;
+    stopped
+        .assert_ok()
+        .assert_json_path("playlist.format", "round-robin")
+        .assert_json_path("playlist.completed", 1)
+        .assert_json_path("playlist.cancelled", true)
+        .assert_json_path("playlist.finished", true);
+    assert_eq!(
+        stopped.json()["playlist"]["matches"],
+        serde_json::json!([[1, 2], [3, 4], [1, 3], [2, 4], [1, 4], [2, 3]])
+    );
+    assert!(stopped.json()["round"].is_null());
+    for auth in [&players[0], &players[2], &display_auth] {
+        app.get(&path)
+            .party(auth)
+            .await
+            .assert_ok()
+            .assert_json_path("playlist.cancelled", true)
+            .assert_json_path("playlist.completed", 1);
+    }
+    app.post(input(&round, 2, 0)).party(&players[0]).await.assert_status(409);
+
+    let series = app.post(format!("{path}/playlist/1/5/fast-tap")).party(&host).await;
+    series.assert_ok().assert_json_path("playlist.format", "series");
+    assert!(series.json()["playlist"]["matches"].is_null());
+    app.delete(format!("{path}/playlist")).party(&host).await.assert_ok();
     app.delete(&path).party(&host).await.assert_ok();
 }

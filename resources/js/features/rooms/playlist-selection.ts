@@ -1,9 +1,29 @@
+export interface TournamentLimits {
+    playerCount: number;
+    matchCount: number;
+    breakMs: number;
+    games: { id: string; durationMs: number }[];
+}
+
 export interface PlaylistLimits {
     maxGames: number;
     maxSelectionBytes: number;
     minRounds: number;
     maxRounds: number;
     durationsMs: Record<string, number>;
+    tournament: TournamentLimits;
+}
+
+export function canStartTournament(
+    limits: PlaylistLimits,
+    players: number,
+    remainingMs: number,
+    id: string,
+): boolean {
+    return (
+        players === limits.tournament.playerCount &&
+        limits.tournament.games.some((game) => game.id === id && game.durationMs < remainingMs)
+    );
 }
 
 export function canInclude(selected: string[], id: string, limits: PlaylistLimits): boolean {

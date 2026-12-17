@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { canInclude, plannedRounds, playlistSelection } from '../resources/js/features/rooms/playlist-selection.ts';
+import {
+    canInclude,
+    canStartTournament,
+    plannedRounds,
+    playlistSelection,
+} from '../resources/js/features/rooms/playlist-selection.ts';
 
 export function verifyPlaylistSelection() {
     const limits = {
@@ -8,6 +13,12 @@ export function verifyPlaylistSelection() {
         minRounds: 2,
         maxRounds: 16,
         durationsMs: { 'fast-tap': 13000, 'brain-battle': 27000 },
+        tournament: {
+            playerCount: 4,
+            matchCount: 6,
+            breakMs: 5000,
+            games: [{ id: 'brain-battle', durationMs: 187000 }],
+        },
     };
     const games = Array.from({ length: 12 }, (_, index) => 'game-' + index);
     const initial = playlistSelection(games, null, limits);
@@ -30,5 +41,9 @@ export function verifyPlaylistSelection() {
     assert.equal(plannedRounds(['fast-tap'], 5, 5, 1000000, limits), 16);
     assert.equal(plannedRounds(['missing'], 5, 5, 1000000, limits), 0);
     assert.equal(plannedRounds([], 5, 5, 1000000, limits), 0);
+    assert.equal(canStartTournament(limits, 4, 187001, 'brain-battle'), true);
+    assert.equal(canStartTournament(limits, 4, 187000, 'brain-battle'), false);
+    assert.equal(canStartTournament(limits, 3, 1000000, 'brain-battle'), false);
+    assert.equal(canStartTournament(limits, 4, 1000000, 'fast-tap'), false);
     console.log('Playlist selection and time budget verified with a larger catalog');
 }
