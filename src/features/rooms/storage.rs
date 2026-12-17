@@ -341,6 +341,7 @@ return 1
 "#;
 const FENCED_PUBLISH: &str = r#"
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('HGET', KEYS[3], 'gen') ~= ARGV[6] then return 0 end
 local rev = redis.call('HGET', KEYS[3], 'rev')
 if not rev or tonumber(rev) ~= tonumber(ARGV[4]) then return -1 end
 redis.call('PUBLISH', KEYS[2], ARGV[2])
@@ -593,6 +594,7 @@ pub(super) async fn publish_fenced(
     code: &str,
     round: &str,
     token: &str,
+    generation: &str,
     expected_rev: u64,
     payload: &str,
     revision: Option<u64>,
@@ -608,6 +610,7 @@ pub(super) async fn publish_fenced(
         .arg(revision.map(|revision| revision.to_string()).unwrap_or_default())
         .arg(expected_rev)
         .arg(MAX_ROOM_AGE)
+        .arg(generation)
         .await?;
     Ok(match published {
         1 => Publish::Sent,
@@ -847,7 +850,7 @@ mod tests {
         let stored = version(&key).await?.unwrap();
         let frame = serde_json::json!({ "t": "frame", "epoch": token }).to_string();
         assert!(matches!(
-            publish_fenced("TEST", "round-test", &token, stored.rev, &frame, Some(500)).await?,
+            publish_fenced("TEST", "round-test", &token, &stored.generation, stored.rev, &frame, Some(500)).await?,
             Publish::Sent
         ));
         assert_eq!(published_revision("TEST", "round-test").await?, 500);
@@ -865,7 +868,16 @@ mod tests {
         let refreshed = version(&key).await?.unwrap();
         assert!(refreshed.room.revision() < 600);
         assert!(matches!(
-            publish_fenced("TEST", "round-test", &token, refreshed.rev, &frame, Some(600)).await?,
+            publish_fenced(
+                "TEST",
+                "round-test",
+                &token,
+                &refreshed.generation,
+                refreshed.rev,
+                &frame,
+                Some(600),
+            )
+            .await?,
             Publish::Sent
         ));
         assert_eq!(published_revision("TEST", "round-test").await?, 600);
@@ -886,9 +898,94 @@ mod tests {
         // The actor's next publication under its stale expected revision must Refresh, never
         // emit a frame at or below the watermark the lifecycle snapshot established.
         assert!(matches!(
-            publish_fenced("TEST", "round-test", &token, refreshed.rev, &frame, Some(600)).await?,
+            publish_fenced(
+                "TEST",
+                "round-test",
+                &token,
+                &refreshed.generation,
+                refreshed.rev,
+                &frame,
+                Some(600),
+            )
+            .await?,
             Publish::Refresh
         ));
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
+    async fn fenced_publish_rejects_a_replaced_generation_under_the_same_lease() -> laravel::Result<()> {
+        use laravel::stream::StreamExt;
+
+        let key = key("TEST")?;
+        let first_room = room("TEST");
+        let first_generation = first_room.instance().to_owned();
+        assert!(create(&key, &first_room).await?);
+        let lease = lease_key("TEST", "round-gen")?;
+        let token = str::random(48);
+        assert!(acquire_lease(&lease, &token, 4_000).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(output_channel("TEST", "round-gen")?)
+            .await?;
+
+        let first_stored = version(&key).await?.unwrap();
+        assert_eq!(first_stored.rev, 0);
+        assert!(delete(&key, &first_stored).await?);
+        let second_room = room("TEST");
+        let second_generation = second_room.instance().to_owned();
+        assert_ne!(first_generation, second_generation);
+        assert!(create(&key, &second_room).await?);
+        let second_stored = version(&key).await?.unwrap();
+        assert_eq!(second_stored.rev, 0);
+        assert_eq!(second_stored.generation, second_generation);
+        assert!(lease_exists(&lease).await?, "the old lease is still valid");
+
+        let stale_payload =
+            serde_json::json!({ "t": "frame", "epoch": token, "gen": first_generation }).to_string();
+        assert!(matches!(
+            publish_fenced("TEST", "round-gen", &token, &first_generation, 0, &stale_payload, Some(700)).await?,
+            Publish::Lost
+        ));
+        assert_eq!(published_revision("TEST", "round-gen").await?, 0);
+
+        let payload =
+            serde_json::json!({ "t": "frame", "epoch": token, "gen": second_generation }).to_string();
+        assert!(matches!(
+            publish_fenced("TEST", "round-gen", &str::random(48), &second_generation, 0, &payload, None).await?,
+            Publish::Lost
+        ));
+        assert!(matches!(
+            publish_fenced("TEST", "round-gen", &token, &second_generation, 99, &payload, None).await?,
+            Publish::Refresh
+        ));
+        assert_eq!(published_revision("TEST", "round-gen").await?, 0);
+        assert!(matches!(
+            publish_fenced(
+                "TEST",
+                "round-gen",
+                &token,
+                &second_generation,
+                0,
+                &payload,
+                Some(700)
+            )
+            .await?,
+            Publish::Sent
+        ));
+        assert_eq!(published_revision("TEST", "round-gen").await?, 700);
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("fenced frame")
+            .expect("redis message");
+        let received: serde_json::Value = received.json()?;
+        assert_eq!(received, serde_json::from_str::<serde_json::Value>(&payload)?);
+
+        let current = version(&key).await?.unwrap();
+        assert!(delete(&key, &current).await?);
+        for member in [lease, published_key("TEST", "round-gen")?] {
+            let _: i64 = redis::default_connection()?.command("DEL").arg(&member).await?;
+        }
+        drop(messages);
         Ok(())
     }
 
