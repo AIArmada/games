@@ -7,8 +7,7 @@ async function installRealtimeProbe(context) {
         window.__realtimeProbe = probe;
         const NativeWebSocket = window.WebSocket;
         const messageDescriptor = Object.getOwnPropertyDescriptor(NativeWebSocket.prototype, 'onmessage');
-        const nativeSetter = messageDescriptor?.set ?? null;
-        probe.nativeSetter = Boolean(nativeSetter);
+        probe.nativeSetter = typeof messageDescriptor?.set === 'function';
         class ProbedWebSocket extends NativeWebSocket {
             constructor(url, protocols) {
                 super(url, protocols);
@@ -36,7 +35,7 @@ async function installRealtimeProbe(context) {
                     get: () => original,
                     set: (handler) => {
                         original = handler ?? null;
-                        if (nativeSetter) nativeSetter.call(this, original ? wrapper : null);
+                        if (probe.nativeSetter) messageDescriptor.set.call(this, original ? wrapper : null);
                         else if (original && !registered) {
                             this.addEventListener('message', wrapper);
                             registered = true;
@@ -404,9 +403,6 @@ export async function verifyRoomLifecycle({ browser, base }) {
     const firstSettled = new Promise((resolve) => {
         markFirstSettled = resolve;
     });
-    firstSettled.then(() => {
-        handlerSettled = true;
-    });
     const createUrl = base + '/api/rooms';
     try {
         await installLifecycleProbe(staleContext);
@@ -453,6 +449,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
                 firstFulfillResult = 'upstream-failed';
                 markFirstReady();
             } finally {
+                handlerSettled = true;
                 markFirstSettled();
             }
         });
