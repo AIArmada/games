@@ -46,7 +46,7 @@ export default function PlaylistHistory({ room, games, locale }: Props) {
     return (
         <details
             data-testid="playlist-history"
-            className="rounded-xl bg-white p-3"
+            className="glass-card rounded-xl p-3"
             onToggle={(event) => setOpen(event.currentTarget.open)}
         >
             <summary className="cursor-pointer font-bold">{copy.roundHistory}</summary>
@@ -57,7 +57,7 @@ export default function PlaylistHistory({ room, games, locale }: Props) {
                             <p role="alert">{copy.historyUnavailable}</p>
                             <button
                                 type="button"
-                                className="font-bold underline"
+                                className="inline-flex min-h-11 items-center font-bold underline"
                                 onClick={() => setAttempt((value) => value + 1)}
                             >
                                 {copy.historyRetry}

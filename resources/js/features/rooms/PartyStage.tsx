@@ -155,7 +155,7 @@ export default function PartyStage({
         <div className="grid gap-4">
             {playlist && (
                 <section
-                    className="grid gap-3 rounded-2xl bg-[#e4f1ed] p-4"
+                    className="glass-surface grid gap-3 rounded-2xl bg-[#e4f1ed] p-4 backdrop-filter-none [-webkit-backdrop-filter:none]"
                     aria-label={tournament ? copy.tournament : copy.director}
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,7 +174,7 @@ export default function PartyStage({
                         </h3>
                         <p
                             data-testid="playlist-progress"
-                            className="rounded-full bg-white px-3 py-1 font-bold tabular-nums"
+                            className="rounded-full border border-[#196f62]/30 bg-white px-3 py-1 font-bold tabular-nums"
                         >
                             {progressLabel} {playlist.current}/{playlist.games.length}
                         </p>
@@ -203,8 +203,10 @@ export default function PartyStage({
                                 aria-current={index + 1 === playlist.current && !playlist.finished ? 'step' : undefined}
                                 className={
                                     index < playlist.completed
-                                        ? 'rounded-full bg-[#196f62] px-3 py-1 text-white'
-                                        : 'rounded-full bg-white px-3 py-1'
+                                        ? 'rounded-full border border-[#0b3d36] bg-[#196f62] px-3 py-1 text-white'
+                                        : index + 1 === playlist.current && !playlist.finished
+                                          ? 'rounded-full border border-[#196f62] bg-white px-3 py-1 font-bold'
+                                          : 'rounded-full border border-[#196f62]/20 bg-white px-3 py-1'
                                 }
                             >
                                 {index + 1}. {title(game)}
@@ -224,8 +226,10 @@ export default function PartyStage({
                                         }
                                         className={
                                             index < playlist.completed
-                                                ? 'rounded-full bg-[#196f62] px-3 py-1 text-white'
-                                                : 'rounded-full bg-white px-3 py-1'
+                                                ? 'rounded-full border border-[#0b3d36] bg-[#196f62] px-3 py-1 text-white'
+                                                : index + 1 === playlist.current && !playlist.finished
+                                                  ? 'rounded-full border border-[#196f62] bg-white px-3 py-1 font-bold'
+                                                  : 'rounded-full border border-[#196f62]/20 bg-white px-3 py-1'
                                         }
                                     >
                                         {copy.tournamentMatch} {index + 1}: {copy.playerLabel} {pair[0]} {copy.versus}{' '}
@@ -246,7 +250,7 @@ export default function PartyStage({
                             playlist.scores.map((score) => (
                                 <div
                                     key={score.id}
-                                    className="flex items-center justify-between gap-2 rounded-xl bg-white p-3 font-bold"
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold"
                                 >
                                     <span>
                                         {playlist.completed > 0 ? '#' + score.rank + ' · ' : ''}
@@ -259,14 +263,14 @@ export default function PartyStage({
                                 </div>
                             ))}
                         {playlist.relationship === 'cooperative' && (
-                            <p className="rounded-xl bg-white p-3 font-bold" data-testid="playlist-goals">
+                            <p className="rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold" data-testid="playlist-goals">
                                 {copy.playlistGoals}: {playlist.goals_completed}/{playlist.completed}
                             </p>
                         )}
                         {playlist.relationship === 'team' && (
                             <>
                                 {playlist.teams.map((team) => (
-                                    <div key={team.number} className="rounded-xl bg-white p-3 font-bold">
+                                    <div key={team.number} className="rounded-xl border border-[#196f62]/10 bg-white p-3 font-bold">
                                         <p data-testid={'playlist-team-' + team.number}>
                                             {copy.playlistTeam} {team.number}: {team.wins} {copy.playlistWins}
                                         </p>
@@ -294,7 +298,7 @@ export default function PartyStage({
                             type="button"
                             disabled={busy}
                             onClick={onStop}
-                            className="rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50"
+                            className="glass-action glass-action-secondary rounded-xl px-4 py-3 disabled:opacity-50"
                         >
                             {tournament ? copy.tournamentStop : copy.playlistStop}
                         </button>
@@ -303,7 +307,7 @@ export default function PartyStage({
             )}
             {resumable && (
                 <section
-                    className="grid gap-2 rounded-2xl bg-[#e4f1ed] p-4"
+                    className="glass-surface grid gap-2 rounded-2xl bg-[#e4f1ed] p-4 backdrop-filter-none [-webkit-backdrop-filter:none]"
                     aria-label={copy.resumable}
                     data-testid="resumable-session"
                 >
@@ -312,7 +316,7 @@ export default function PartyStage({
                     </h3>
                     {resumableActive && (
                         <>
-                            <p data-testid="resumable-time-remaining">
+                            <p data-testid="resumable-time-remaining" className="font-bold tabular-nums">
                                 {copy.resumableTimeRemaining.replace('{time}', resumableTime)}
                             </p>
                             <p>{copy.resumableReturn}</p>
@@ -322,7 +326,7 @@ export default function PartyStage({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => onStopResumable(resumable.id)}
-                                    className="rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50"
+                                    className="glass-action glass-action-secondary rounded-xl px-4 py-3 disabled:opacity-50"
                                 >
                                     {copy.resumableStop}
                                 </button>
@@ -366,13 +370,13 @@ export default function PartyStage({
                 />
             )}
             {room.role === 'host' && !playlistActive && !resumableActive && (!round || now >= round.ends_at) && (
-                <section className="grid gap-3 rounded-2xl bg-[#f2f6f3] p-4">
+                <section className="glass-surface grid gap-3 rounded-2xl bg-[#f2f6f3] p-4 backdrop-filter-none [-webkit-backdrop-filter:none] sm:p-5">
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
                     <label className="grid gap-2 font-bold">
                         {copy.playlistRelationship}
                         <select
-                            className="min-h-12 rounded-xl border border-[#a5b3ad] bg-white p-3"
+                            className="min-h-12 w-full rounded-xl border border-[#a5b3ad] bg-white p-3"
                             value={relationship}
                             disabled={busy}
                             onChange={(event) => {
@@ -397,7 +401,7 @@ export default function PartyStage({
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 font-bold">{copy.playlistGames}</legend>
                         {playlistGames.map((game) => (
-                            <label key={game.id} className="flex min-h-12 items-center gap-3 rounded-xl bg-white p-3">
+                            <label key={game.id} className="flex min-h-12 items-center gap-3 rounded-xl border border-[#196f62]/10 bg-white p-3">
                                 <input
                                     type="checkbox"
                                     className="size-5 accent-[#196f62]"
@@ -422,7 +426,7 @@ export default function PartyStage({
                     <label className="grid gap-2 font-bold">
                         {copy.playlistBreak}
                         <select
-                            className="min-h-12 rounded-xl border border-[#a5b3ad] bg-white p-3"
+                            className="min-h-12 w-full rounded-xl border border-[#a5b3ad] bg-white p-3"
                             value={breakSeconds}
                             disabled={busy}
                             onChange={(event) => setBreakSeconds(Number(event.target.value))}
@@ -448,14 +452,14 @@ export default function PartyStage({
                                     type="button"
                                     disabled={busy || count < playlistLimits.minRounds}
                                     onClick={() => onPlaylist(minutes, breakSeconds, selected)}
-                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                                    className="glass-action glass-action-primary rounded-xl px-4 py-3 disabled:opacity-50"
                                 >
                                     {copy.startPlaylist.replace('{minutes}', String(minutes))}
                                 </button>
                             );
                         })}
                     </div>
-                    <h3 className="text-xl font-black">{copy.tournament}</h3>
+                    <h3 className="mt-2 border-t border-[#196f62]/15 pt-4 text-xl font-black">{copy.tournament}</h3>
                     <p>{copy.tournamentIntro}</p>
                     <p>
                         {copy.tournamentRange
@@ -472,7 +476,7 @@ export default function PartyStage({
                                     !canStartTournament(playlistLimits, room.players.length, remainingMs, game.id)
                                 }
                                 onClick={() => onTournament(game.id)}
-                                className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                                className="glass-action glass-action-primary rounded-xl px-4 py-3 disabled:opacity-50"
                             >
                                 {copy.startTournament.replace('{game}', title(game.id))}
                             </button>
@@ -484,7 +488,7 @@ export default function PartyStage({
                             </p>
                         </div>
                     ))}
-                    <h3 className="text-xl font-black">{copy.resumable}</h3>
+                    <h3 className="mt-2 border-t border-[#196f62]/15 pt-4 text-xl font-black">{copy.resumable}</h3>
                     <p>{copy.resumableDeadline}</p>
                     {games.map(
                         (game) =>
@@ -501,13 +505,13 @@ export default function PartyStage({
                                     onClick={() => onResumable(game.id)}
                                     onMouseEnter={() => prefetchPartyGame(game)}
                                     onFocus={() => prefetchPartyGame(game)}
-                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                                    className="glass-action glass-action-primary rounded-xl px-4 py-3 disabled:opacity-50"
                                 >
                                     {copy.startResumable.replace('{game}', game.translations[locale].title)}
                                 </button>
                             ),
                     )}
-                    <h3 className="text-xl font-black">{copy.chooseGame}</h3>
+                    <h3 className="mt-2 border-t border-[#196f62]/15 pt-4 text-xl font-black">{copy.chooseGame}</h3>
                     {!room.players.length && <p>{copy.approveFirst}</p>}
                     {games.map((game) => (
                         <button
@@ -519,7 +523,7 @@ export default function PartyStage({
                             onClick={() => onStart(game.id)}
                             onMouseEnter={() => prefetchPartyGame(game)}
                             onFocus={() => prefetchPartyGame(game)}
-                            className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                            className="glass-action glass-action-primary rounded-xl px-4 py-3 disabled:opacity-50"
                         >
                             {copy.startGame} {game.translations[locale].title}
                         </button>
