@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +16,7 @@ import {
     parsePerformanceReport,
     resolveProfileSlug,
     runWithBrowserTrace,
+    samplePageVisibility,
     sudokuDomFloorFailureFromText,
     summarizeTrace,
     TRACE_CATEGORIES,
@@ -116,6 +117,30 @@ await test('profile slug is opt-in, matches the selected cartridge and stays loc
     assert.throws(() => resolveProfileSlug('sudoku', 'treasure-island', 'http://127.0.0.1:8000/play/treasure-island'));
     assert.throws(() => resolveProfileSlug('sudoku', 'sudoku', 'https://example.com/play/sudoku'));
     assert.throws(() => resolveProfileSlug('sudoku', 'sudoku', 'not a url'));
+});
+
+await test('visibility sampling times out a hung evaluation and swallows its late rejection', async () => {
+    const hung = await samplePageVisibility({ evaluate: () => new Promise(() => {}) }, { timeoutMs: 20 });
+    assert.equal(hung.visibilityState, null);
+    assert.equal(hung.hidden, null);
+    assert.match(hung.error, /Page visibility sampling timed out after 20 ms/);
+
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        const late = await samplePageVisibility(
+            {
+                evaluate: () => new Promise((_, reject) => setTimeout(() => reject(new Error('late boom')), 30)),
+            },
+            { timeoutMs: 5 },
+        );
+        assert.match(late.error, /Page visibility sampling timed out after 5 ms/);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        assert.deepEqual(unhandled, []);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
 });
 
 await test('trace summary aggregates only watched events by name and thread', () => {
@@ -278,8 +303,11 @@ await test('diagnostic decision preserves the original outcome and never runs on
     });
 });
 
-await test('floor-check CLI exits zero only for a Sudoku DOM floor failure', async () => {
+await test('floor-check CLI exits zero only for a Sudoku DOM floor failure', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'browser-profile-'));
+    t.after(async () => {
+        await rm(directory, { recursive: true, force: true });
+    });
     const script = join(process.cwd(), 'tools/browser-performance-profile.mjs');
     const floorPath = join(directory, 'sudoku-solo-performance.json');
     await writeFile(floorPath, JSON.stringify({ ...passingReport, medianFrameMs: 50 }));
@@ -313,9 +341,11 @@ await test('trace runner drains a bounded stream and always closes handles and d
     const cdp = fakeCdp({ chunks: traceChunks(trace) });
     const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
     assert.equal(outcome.result, 'journey');
+    assert.equal(outcome.failed, false);
     assert.equal(outcome.error, null);
     assert.deepEqual(outcome.errors, []);
     assert.equal(outcome.trace.rawText, JSON.stringify(trace));
+    assert.deepEqual(outcome.trace.rawBytes, Buffer.from(JSON.stringify(trace), 'utf8'));
     assert.equal(outcome.trace.status, 'complete');
     assert.equal(outcome.trace.streamCount, 1);
     assert.equal(outcome.trace.retainedBytes, Buffer.byteLength(JSON.stringify(trace)));
@@ -360,6 +390,7 @@ await test('trace runner preserves the journey error and detaches after a journe
         },
         createSession: async () => cdp,
     });
+    assert.equal(outcome.failed, true);
     assert.equal(outcome.error, failure);
     assert.equal(outcome.result, null);
     assert.equal(outcome.trace.status, 'complete');
@@ -377,6 +408,7 @@ await test('trace runner reports start, truncation and drain failures without in
     assert.equal(started.trace.status, 'not-started');
     assert.equal(started.trace.summary, null);
     assert.equal(started.trace.rawText, null);
+    assert.equal(started.trace.rawBytes, null);
     assert.ok(startCdp.calls.some((call) => call[0] === 'detach'));
     assert.ok(!startCdp.calls.some((call) => call[1] === 'Tracing.end'));
 
@@ -395,8 +427,11 @@ await test('trace runner reports start, truncation and drain failures without in
     assert.equal(truncated.trace.status, 'truncated');
     assert.equal(truncated.trace.truncated, true);
     assert.equal(truncated.trace.streamedBytes, 11);
+    assert.equal(truncated.trace.retainedBytes, 10);
     assert.equal(truncated.trace.rawText, null);
+    assert.deepEqual(truncated.trace.rawBytes, Buffer.from('1234567890', 'utf8'));
     assert.equal(truncated.trace.summary, null);
+    assert.equal(truncated.trace.parseError, null);
     assert.ok(truncatedCdp.calls.some((call) => call[0] === 'detach'));
 
     const readCdp = fakeCdp({ readError: new Error('stream broke') });
@@ -409,7 +444,138 @@ await test('trace runner reports start, truncation and drain failures without in
     assert.equal(drained.trace.status, 'incomplete');
     assert.equal(drained.trace.summary, null);
     assert.equal(drained.trace.rawText, null);
+    assert.equal(drained.trace.rawBytes, null);
     assert.ok(readCdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('trace runner retains only the bounded prefix when a chunk straddles or exceeds the cap', async () => {
+    const straddleCdp = fakeCdp({
+        chunks: [
+            { data: '123456', eof: false },
+            { data: '7890ABCDEF', eof: false },
+            { data: 'must-not-be-read', eof: true },
+        ],
+    });
+    const straddled = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => straddleCdp,
+        maxTraceBytes: 10,
+    });
+    assert.equal(straddled.trace.status, 'truncated');
+    assert.equal(straddled.trace.truncated, true);
+    assert.equal(straddled.trace.streamedBytes, 16);
+    assert.equal(straddled.trace.retainedBytes, 10);
+    assert.equal(straddled.trace.rawText, null);
+    assert.deepEqual(straddled.trace.rawBytes, Buffer.from('1234567890', 'utf8'));
+    assert.equal(straddled.trace.summary, null);
+    assert.equal(straddled.trace.parseError, null);
+    assert.equal(straddleCdp.calls.filter((call) => call[1] === 'IO.read').length, 2);
+    assert.ok(straddleCdp.calls.some((call) => call[0] === 'detach'));
+
+    const overCapCdp = fakeCdp({ chunks: [{ data: '0123456789XYZ', eof: true }] });
+    const overCap = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => overCapCdp,
+        maxTraceBytes: 10,
+    });
+    assert.equal(overCap.trace.status, 'truncated');
+    assert.equal(overCap.trace.streamedBytes, 13);
+    assert.equal(overCap.trace.retainedBytes, 10);
+    assert.equal(overCap.trace.rawText, null);
+    assert.deepEqual(overCap.trace.rawBytes, Buffer.from('0123456789', 'utf8'));
+    assert.equal(overCap.trace.summary, null);
+    assert.ok(overCapCdp.calls.some((call) => call[0] === 'detach'));
+
+    const trace = { traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] };
+    const exactBytes = Buffer.byteLength(JSON.stringify(trace));
+    const exactCdp = fakeCdp({ chunks: traceChunks(trace) });
+    const exact = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => exactCdp,
+        maxTraceBytes: exactBytes,
+    });
+    assert.equal(exact.trace.status, 'complete');
+    assert.equal(exact.trace.truncated, false);
+    assert.equal(exact.trace.retainedBytes, exactBytes);
+    assert.equal(exact.trace.streamedBytes, exactBytes);
+    assert.equal(exact.trace.rawText, JSON.stringify(trace));
+    assert.deepEqual(exact.trace.rawBytes, Buffer.from(JSON.stringify(trace), 'utf8'));
+    assert.equal(exact.trace.summary.watched[0].name, 'RunTask');
+});
+
+await test('trace runner keeps exact bytes when the cap splits a multi-byte character in a base64 chunk', async () => {
+    const fullBytes = Buffer.concat([
+        Buffer.from('{"x":"', 'utf8'),
+        Buffer.from([0xe2, 0x82, 0xac]),
+        Buffer.from('"}', 'utf8'),
+    ]);
+    const cdp = fakeCdp({
+        chunks: [{ data: fullBytes.toString('base64'), base64Encoded: true, eof: false }],
+    });
+    const outcome = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: async () => cdp,
+        maxTraceBytes: 8,
+    });
+    assert.equal(outcome.trace.status, 'truncated');
+    assert.equal(outcome.trace.streamedBytes, fullBytes.length);
+    assert.equal(outcome.trace.retainedBytes, 8);
+    assert.equal(outcome.trace.rawBytes.length, 8);
+    assert.deepEqual(outcome.trace.rawBytes, fullBytes.subarray(0, 8));
+    assert.equal(outcome.trace.rawBytes[6], 0xe2);
+    assert.equal(outcome.trace.rawBytes[7], 0x82);
+    assert.equal(outcome.trace.rawText, null);
+    assert.equal(outcome.trace.summary, null);
+    assert.equal(outcome.trace.parseError, null);
+});
+
+await test('trace runner tags a falsy journey rejection as failed with the exact reason', async () => {
+    const cdp = fakeCdp({ chunks: traceChunks({ traceEvents: [] }) });
+    const outcome = await runWithBrowserTrace({
+        page: {},
+        run: () => Promise.reject(0),
+        createSession: async () => cdp,
+    });
+    assert.equal(outcome.failed, true);
+    assert.equal(outcome.error, 0);
+    assert.equal(outcome.result, null);
+});
+
+await test('trace runner bounds stream reads and still closes the handle and detaches', async () => {
+    const cdp = fakeCdp({
+        chunks: Array.from({ length: 1030 }, () => ({ data: 'x', eof: false })),
+    });
+    const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
+    assert.equal(outcome.trace.status, 'truncated');
+    assert.equal(outcome.trace.truncated, true);
+    assert.match(outcome.errors.join('\n'), /bounded read count/);
+    assert.equal(outcome.trace.retainedBytes, 1024);
+    assert.equal(outcome.trace.rawBytes.length, 1024);
+    assert.equal(outcome.trace.summary, null);
+    assert.ok(cdp.calls.some((call) => call[1] === 'IO.close'));
+    assert.ok(cdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('trace runner reports a complete invalid UTF-8 stream as unparseable with exact bytes', async () => {
+    const bytes = Buffer.from([0xff, 0xfe, 0x41, 0x42]);
+    const cdp = fakeCdp({
+        chunks: [
+            { data: bytes.toString('base64'), base64Encoded: true, eof: false },
+            { data: '', eof: true },
+        ],
+    });
+    const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
+    assert.equal(outcome.trace.status, 'unparseable');
+    assert.equal(outcome.trace.truncated, false);
+    assert.equal(outcome.trace.retainedBytes, bytes.length);
+    assert.deepEqual(outcome.trace.rawBytes, bytes);
+    assert.equal(outcome.trace.rawText, null);
+    assert.equal(outcome.trace.summary, null);
+    assert.ok(outcome.trace.parseError);
 });
 
 await test('trace runner distinguishes empty and incomplete traces and bounds hung operations', async () => {
@@ -421,6 +587,7 @@ await test('trace runner distinguishes empty and incomplete traces and bounds hu
     });
     assert.equal(empty.trace.status, 'empty');
     assert.equal(empty.trace.rawText, null);
+    assert.equal(empty.trace.rawBytes, null);
     assert.equal(empty.trace.summary, null);
     assert.deepEqual(empty.errors, []);
 
@@ -437,6 +604,7 @@ await test('trace runner distinguishes empty and incomplete traces and bounds hu
     assert.match(noStream.errors.join('\n'), /did not provide a stream handle/);
     assert.equal(noStream.trace.summary, null);
     assert.equal(noStream.trace.rawText, null);
+    assert.equal(noStream.trace.rawBytes, null);
     assert.ok(noStreamCdp.calls.some((call) => call[0] === 'detach'));
 
     const hungCompleteCdp = fakeCdp({ omitComplete: true });
@@ -472,7 +640,8 @@ await test('data loss keeps partial raw labelled incomplete with no complete sum
     assert.equal(outcome.trace.status, 'incomplete');
     assert.equal(outcome.trace.complete.dataLossOccurred, true);
     assert.equal(outcome.trace.summary, null);
-    assert.equal(outcome.trace.rawText, JSON.stringify(trace));
+    assert.equal(outcome.trace.rawText, null);
+    assert.deepEqual(outcome.trace.rawBytes, Buffer.from(JSON.stringify(trace), 'utf8'));
     assert.match(outcome.errors.join('\n'), /data loss/);
     assert.ok(cdp.calls.some((call) => call[0] === 'detach'));
 });
@@ -502,7 +671,11 @@ await test('an abandoned late CDP session is detached when it eventually arrives
     assert.equal(lateSession.detachCalls, 1);
 });
 
-await test('run-preserved CLI preserves the original exit across diagnostic outcomes', async () => {
+await test('run-preserved CLI preserves the original exit across diagnostic outcomes', async (t) => {
+    const directories = [];
+    t.after(async () => {
+        for (const directory of directories) await rm(directory, { recursive: true, force: true });
+    });
     const script = join(process.cwd(), 'tools/browser-performance-profile.mjs');
     const fakeSmoke = [
         "import { mkdir, writeFile } from 'node:fs/promises';",
@@ -521,6 +694,7 @@ await test('run-preserved CLI preserves the original exit across diagnostic outc
     ].join('\n');
     async function workspace() {
         const directory = await mkdtemp(join(tmpdir(), 'browser-profile-flow-'));
+        directories.push(directory);
         await mkdir(join(directory, 'tools'), { recursive: true });
         await writeFile(join(directory, 'tools/browser-smoke.mjs'), fakeSmoke);
         return directory;
