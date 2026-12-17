@@ -145,6 +145,7 @@ function frame({
                 : null,
         completed_round: completed,
         playlist: null,
+        resumable: null,
         server_now_ms: server,
         next_admission_expiry_at: null,
     };

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::resumable::{Resumable, ResumableView};
 use super::rounds::{
     CompletedOutcome, CompletedParticipant, CompletedRound, PartyRound, RoundView, rank_scores, team_participants,
     valid_roster,
@@ -130,6 +131,7 @@ impl PlaylistOptions {
 pub enum Session {
     Single(PartyRound),
     Playlist(Playlist),
+    Resumable(Resumable),
 }
 
 #[derive(Serialize)]
@@ -222,17 +224,23 @@ impl Session {
         match self {
             Self::Single(round) => round.active(now),
             Self::Playlist(playlist) => playlist.active(now),
+            Self::Resumable(resumable) => resumable.active(now),
         }
     }
 
-    pub fn playlist_active(&self, now: i64) -> bool {
-        matches!(self, Self::Playlist(playlist) if playlist.active(now))
+    pub fn roster_frozen(&self, now: i64) -> bool {
+        match self {
+            Self::Single(_) => false,
+            Self::Playlist(playlist) => playlist.active(now),
+            Self::Resumable(resumable) => resumable.active(now),
+        }
     }
 
     pub fn input(&mut self, id: &str, player: &str, sequence: u32, value: u32, now: i64) -> bool {
         match self {
             Self::Single(round) => round.input(id, player, sequence, value, now),
             Self::Playlist(playlist) => playlist.input(id, player, sequence, value, now),
+            Self::Resumable(resumable) => resumable.input(id, player, sequence, value, now),
         }
     }
 
@@ -244,7 +252,7 @@ impl Session {
                     scheduled.round.tick(now);
                 }
             }
-            Self::Single(_) => {}
+            Self::Single(_) | Self::Resumable(_) => {}
         }
     }
 
@@ -310,6 +318,7 @@ impl Session {
                 })
                 .map(|round| round.round.id().to_owned())
                 .collect(),
+            Self::Resumable(_) => Vec::new(),
         }
     }
 
@@ -334,6 +343,7 @@ impl Session {
                 })
                 .map(|round| (round.round.id().to_owned(), round.starts_at))
                 .collect(),
+            Self::Resumable(_) => Vec::new(),
         }
     }
 
@@ -341,6 +351,7 @@ impl Session {
         match self {
             Self::Single(round) => Some(round.view(now, viewer)),
             Self::Playlist(playlist) => playlist.round_view(now, viewer),
+            Self::Resumable(resumable) => resumable.round_view(now, viewer),
         }
     }
 
@@ -353,6 +364,7 @@ impl Session {
                 .iter()
                 .find(|round| round.round.id() == id)
                 .map(|round| round.round.view(now, None)),
+            Self::Resumable(resumable) => resumable.round_view_by_id(id, now),
         }
     }
 
@@ -364,12 +376,14 @@ impl Session {
             Self::Playlist(playlist) => playlist.rounds.iter().any(|round| {
                 round.round.id() == id && playlist.cancelled_at.is_none_or(|cutoff| round.ends_at <= cutoff)
             }),
+            Self::Resumable(_) => false,
         }
     }
 
     pub(super) fn completed_view(&self, now: i64) -> Option<CompletedRound> {
         match self {
             Self::Single(round) => round.completed_result(now),
+            Self::Resumable(resumable) => resumable.completed_view(now),
             Self::Playlist(playlist) => {
                 let cutoff = now.min(playlist.end());
                 let round = &playlist.rounds[playlist.index(cutoff)];
@@ -390,13 +404,21 @@ impl Session {
         match self {
             Self::Single(round) => round.completed_result(now).into_iter().collect(),
             Self::Playlist(playlist) => playlist.completed_results(now).collect(),
+            Self::Resumable(resumable) => resumable.completed_results(now),
         }
     }
 
     pub fn playlist_view(&self, now: i64) -> Option<PlaylistView> {
         match self {
-            Self::Single(_) => None,
+            Self::Single(_) | Self::Resumable(_) => None,
             Self::Playlist(playlist) => Some(playlist.view(now)),
+        }
+    }
+
+    pub fn resumable_view(&self, now: i64) -> Option<ResumableView> {
+        match self {
+            Self::Resumable(resumable) => Some(resumable.resumable_view(now)),
+            Self::Single(_) | Self::Playlist(_) => None,
         }
     }
 }

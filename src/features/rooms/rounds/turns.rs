@@ -57,6 +57,10 @@ impl TurnOrder {
         self.sequence.saturating_add(1)
     }
 
+    pub(super) fn sequence(&self) -> u32 {
+        self.sequence
+    }
+
     pub(super) fn contains(&self, player: &str) -> bool {
         self.players.iter().any(|entry| entry.id == player)
     }

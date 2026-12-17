@@ -684,7 +684,12 @@ export default function Index({
                             </h2>
                             {room.role === 'host' ? (
                                 <>
-                                    {(!presenting || (!room.round && !room.playlist)) && (
+                                    {(!presenting ||
+                                        (!room.round &&
+                                            !room.playlist &&
+                                            (!room.resumable ||
+                                                room.resumable.status === 'cancelled' ||
+                                                room.resumable.status === 'expired'))) && (
                                         <div className="grid gap-3">
                                             <InviteQr url={inviteUrl} label={copy.scan} />
                                             <p className="text-center font-bold">{copy.scan}</p>
@@ -716,11 +721,13 @@ export default function Index({
                                             </button>
                                             <p>{copy.private}</p>
                                             <p>
-                                                {room.playlist && !room.playlist.finished
-                                                    ? copy.playlistAdmission
-                                                    : room.locked
-                                                      ? copy.locked
-                                                      : copy.available}
+                                                {room.resumable?.status === 'active'
+                                                    ? copy.resumableAdmission
+                                                    : room.playlist && !room.playlist.finished
+                                                      ? copy.playlistAdmission
+                                                      : room.locked
+                                                        ? copy.locked
+                                                        : copy.available}
                                             </p>
                                             <button
                                                 type="button"
@@ -745,7 +752,8 @@ export default function Index({
                                                         disabled={
                                                             busy ||
                                                             (guest.kind === 'player' &&
-                                                                Boolean(room.playlist && !room.playlist.finished))
+                                                                (Boolean(room.playlist && !room.playlist.finished) ||
+                                                                    room.resumable?.status === 'active'))
                                                         }
                                                         onClick={() =>
                                                             void manage('/members/' + guest.id + '/approval', 'POST')
@@ -783,6 +791,8 @@ export default function Index({
                                     )
                                 }
                                 onTournament={(game) => void manage('/tournament/' + game, 'POST')}
+                                onResumable={(game) => void manage('/resumable/' + game, 'POST')}
+                                onStopResumable={(id) => void manage('/resumable/' + id, 'DELETE')}
                                 onStop={() => void manage('/playlist', 'DELETE')}
                                 onInput={input}
                                 realtime={realtimeControls}

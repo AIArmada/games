@@ -11,7 +11,13 @@ import { partyCopy } from './copy';
 import type { RealtimeControls } from './realtime-socket';
 import PlaylistHistory from './PlaylistHistory';
 import RoundScoreboard from './RoundScoreboard';
-import { canInclude, canStartTournament, plannedRounds, playlistSelection } from './playlist-selection';
+import {
+    canInclude,
+    canStartResumable,
+    canStartTournament,
+    plannedRounds,
+    playlistSelection,
+} from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
 
 function prefetchPartyGame(game: GameManifest) {
@@ -56,6 +62,8 @@ interface Props {
     onStart: (game: string) => void;
     onPlaylist: (minutes: number, breakSeconds: number, games: string[]) => void;
     onTournament: (game: string) => void;
+    onResumable: (game: string) => void;
+    onStopResumable: (id: string) => void;
     onStop: () => void;
     onInput: PartyProps['onInput'];
     realtime: RealtimeControls | null;
@@ -70,6 +78,8 @@ export default function PartyStage({
     onStart,
     onPlaylist,
     onTournament,
+    onResumable,
+    onStopResumable,
     onStop,
     onInput,
     realtime,
@@ -114,6 +124,20 @@ export default function PartyStage({
         playlistLimits,
     );
     const remainingMs = Math.floor(room.expires_at * 1000 - now);
+    const resumable = room.resumable;
+    const resumableActive = resumable?.status === 'active';
+    const resumableSeconds = resumable ? Math.ceil(Math.max(0, resumable.deadline - now) / 1000) : 0;
+    const resumableTime =
+        Math.floor(resumableSeconds / 60) + ':' + String(resumableSeconds % 60).padStart(2, '0');
+    const resumableLabel = !resumable
+        ? ''
+        : resumable.status === 'active'
+          ? copy.resumableActive
+          : resumable.status === 'completed'
+            ? copy.resumableCompleted
+            : resumable.status === 'cancelled'
+              ? copy.resumableCancelled
+              : copy.resumableExpired;
     const tournamentConfiguration = playlistLimits.tournament.configurations.find(
         (entry) => entry.playerCount === room.players.length,
     );
@@ -278,6 +302,36 @@ export default function PartyStage({
                     )}
                 </section>
             )}
+            {resumable && (
+                <section
+                    className="grid gap-2 rounded-2xl bg-[#e4f1ed] p-4"
+                    aria-label={copy.resumable}
+                    data-testid="resumable-session"
+                >
+                    <h3 className="text-xl font-black" data-testid="resumable-status">
+                        {resumableLabel}
+                    </h3>
+                    {resumableActive && (
+                        <>
+                            <p data-testid="resumable-time-remaining">
+                                {copy.resumableTimeRemaining.replace('{time}', resumableTime)}
+                            </p>
+                            <p>{copy.resumableReturn}</p>
+                            <p>{copy.resumableDeadline}</p>
+                            {room.role === 'host' && (
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => onStopResumable(resumable.id)}
+                                    className="rounded-xl border border-[#196f62] px-4 py-3 font-bold text-[#196f62] disabled:opacity-50"
+                                >
+                                    {copy.resumableStop}
+                                </button>
+                            )}
+                        </>
+                    )}
+                </section>
+            )}
             {round && (
                 <CartridgeBoundary key={round.id} fallback={<CartridgeFailure locale={locale} />}>
                     <Suspense fallback={<p role="status">{messages[locale].loading}</p>}>
@@ -312,7 +366,7 @@ export default function PartyStage({
                     locale={locale}
                 />
             )}
-            {room.role === 'host' && !playlistActive && (!round || now >= round.ends_at) && (
+            {room.role === 'host' && !playlistActive && !resumableActive && (!round || now >= round.ends_at) && (
                 <section className="grid gap-3 rounded-2xl bg-[#f2f6f3] p-4">
                     <h3 className="text-xl font-black">{copy.director}</h3>
                     <p>{copy.directorIntro}</p>
@@ -431,6 +485,29 @@ export default function PartyStage({
                             </p>
                         </div>
                     ))}
+                    <h3 className="text-xl font-black">{copy.resumable}</h3>
+                    <p>{copy.resumableDeadline}</p>
+                    {games.map(
+                        (game) =>
+                            playlistLimits.resumable.games.includes(game.id) && (
+                                <button
+                                    key={game.id}
+                                    type="button"
+                                    data-testid={'resumable-start-' + game.id}
+                                    disabled={
+                                        busy ||
+                                        !eligible.includes(game) ||
+                                        !canStartResumable(playlistLimits, remainingMs, game.id)
+                                    }
+                                    onClick={() => onResumable(game.id)}
+                                    onMouseEnter={() => prefetchPartyGame(game)}
+                                    onFocus={() => prefetchPartyGame(game)}
+                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
+                                >
+                                    {copy.startResumable.replace('{game}', game.translations[locale].title)}
+                                </button>
+                            ),
+                    )}
                     <h3 className="text-xl font-black">{copy.chooseGame}</h3>
                     {!room.players.length && <p>{copy.approveFirst}</p>}
                     {games.map((game) => (

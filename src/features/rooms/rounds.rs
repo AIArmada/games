@@ -207,9 +207,35 @@ mod contract_tests {
                 assert_eq!(PartyRound::relationship(id), game.party_relationship());
                 let round = PartyRound::new(id, "round".into(), now, players.clone(), 42);
                 assert_eq!(round.is_some(), expected, "{id}/{count}");
+                let resumable = PartyRound::new_resumable(
+                    id,
+                    "round".into(),
+                    now,
+                    now + super::super::resumable::RESUMABLE_DURATION_MS,
+                    players.clone(),
+                    42,
+                );
+                if game.party_timing() == Some(catalog::Timing::TurnBased) {
+                    assert_eq!(resumable.is_some(), expected, "{id}/{count} resumable eligibility");
+                    if let Some(resumable) = &resumable {
+                        assert!(resumable.starts_at() > now && resumable.starts_at() < resumable.ends_at());
+                        assert_eq!(
+                            resumable.ends_at(),
+                            now + super::super::resumable::RESUMABLE_DURATION_MS,
+                            "{id} resumable duration"
+                        );
+                        assert_eq!(resumable.resumable_progress(now), Some(false), "{id} fresh resumable");
+                        assert_eq!(resumable.resumable_progress(now + 1), None, "{id} invalid resumable start");
+                    }
+                } else {
+                    assert!(resumable.is_none(), "{id}/{count} resumable requires turn-based timing");
+                }
                 let Some(mut round) = round else {
                     continue;
                 };
+                if game.party_timing() != Some(catalog::Timing::TurnBased) {
+                    assert_eq!(round.resumable_progress(now), None, "{id} resumable progress dispatch");
+                }
                 let start = round.view(now, None);
                 assert_eq!(round.game(), id);
                 assert_eq!(round.version(), game.version());
