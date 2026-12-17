@@ -161,16 +161,16 @@ export function verifyBuiltWasm(games, manifest, readSource, readAsset) {
 }
 
 export function verifyFixtureIsolation(games, manifest, integration = false) {
-    for (const [id, mode, file] of [
-        ['verification-party-fixture', 'party', 'Party.tsx'],
-        ['verification-typescript-fixture', 'solo', 'Game.tsx'],
+    for (const [id, modes, files] of [
+        ['verification-party-fixture', ['party'], ['Party.tsx']],
+        ['verification-typescript-fixture', ['solo', 'local-turns'], ['Game.tsx', 'Local.tsx']],
     ]) {
         const game = games.find((entry) => entry.id === id);
         const prefix = 'games/' + id + '/';
         const entries = Object.keys(manifest).filter((key) => key.startsWith(prefix));
         if (integration) {
-            assert.deepEqual(Object.keys(game?.modes ?? {}), [mode], 'Missing integration fixture: ' + id);
-            assert.ok(entries.includes(prefix + file));
+            assert.deepEqual(Object.keys(game?.modes ?? {}), modes, 'Missing integration fixture: ' + id);
+            for (const file of files) assert.ok(entries.includes(prefix + file));
         } else {
             assert.equal(game, undefined, 'Temporary verification game cannot enter a release');
             assert.equal(entries.length, 0, 'Temporary verification game assets cannot enter a release');
