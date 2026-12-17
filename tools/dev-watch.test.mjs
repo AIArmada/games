@@ -29,7 +29,13 @@ await test(
     async (t) => {
         const cwd = mkdtempSync(join(tmpdir(), 'game-dev-watch-'));
         const write = (path, content) => writeFileSync(join(cwd, path), content);
-        for (const directory of ['src', 'database/migrations', 'database/schema', 'games/demo/.wasm-build-test']) {
+        for (const directory of [
+            'src',
+            'database/migrations',
+            'database/schema',
+            'resources/js/features/games',
+            'games/demo/.wasm-build-test',
+        ]) {
             mkdirSync(join(cwd, directory), { recursive: true });
         }
         for (const path of [
@@ -37,6 +43,7 @@ await test(
             'Cargo.toml',
             'Cargo.lock',
             '.env',
+            'resources/js/features/games/supported-locales.json',
             'games/demo/rules.rs',
             'games/demo/game.json',
         ]) {
@@ -92,10 +99,12 @@ await test(
         await waitForStarts(3);
         write('build.rs', 'changed');
         await waitForStarts(4);
+        write('resources/js/features/games/supported-locales.json', 'changed');
+        await waitForStarts(5);
         write('games/demo/rules.wasm', 'generated');
         write('games/demo/.wasm-cache.json', 'generated');
         write('games/demo/.wasm-build-test/dependency.json', 'generated');
         await delay(1000);
-        assert.equal(starts, 4, output);
+        assert.equal(starts, 5, output);
     },
 );

@@ -1,3 +1,10 @@
+import { readFileSync } from 'node:fs';
+
+const supportedLocales = JSON.parse(
+    readFileSync(new URL('../resources/js/features/games/supported-locales.json', import.meta.url), 'utf8'),
+);
+const supportedLocaleKeys = Object.keys(supportedLocales);
+
 export const modeIds = (game) => Object.keys(game.modes);
 export const hasBrowser = (game) => modeIds(game).some((mode) => mode !== 'party');
 
@@ -41,8 +48,8 @@ export function validateModes(game) {
     ) {
         throw new Error('Version must be major.minor.patch');
     }
-    if (!object(game.translations) || !game.translations.en || !game.translations.ms) {
-        throw new Error('English and Malay translations are required');
+    if (!exact(game.translations, supportedLocaleKeys)) {
+        throw new Error('Translations must exactly match the supported locales');
     }
     for (const [locale, translation] of Object.entries(game.translations)) {
         if (

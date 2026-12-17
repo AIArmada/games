@@ -33,6 +33,22 @@ page.on('request', (request) => {
 try {
     await page.goto(url);
     await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
+    const language = page.getByRole('combobox', { name: 'Language' });
+    assert.deepEqual(
+        await language
+            .locator('option')
+            .evaluateAll((options) => options.map((option) => [option.value, option.textContent, option.lang])),
+        [
+            ['en', 'English', 'en'],
+            ['ms', 'Bahasa Melayu', 'ms'],
+        ],
+    );
+    await language.selectOption('ms');
+    await page.getByRole('heading', { name: manifest.translations.ms.title, exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ms');
+    await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await verifySkipToContent(page);
     await verify({ page, output });
     const notices = await page.locator('#third-party-notices pre').textContent();
