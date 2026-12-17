@@ -1188,6 +1188,9 @@ try {
                     return response.json();
                 }, roomCode);
             }
+            function tournamentSection(participant) {
+                return participant.getByRole('region', { name: 'Four-player tournament' });
+            }
             const guestDetails = await Promise.all(
                 guests.map(async (participant) => {
                     const snapshot = await snapshotFor(participant);
@@ -1229,12 +1232,18 @@ try {
                 .filter((number, index, all) => all.indexOf(number) === index && !expectedMatches[0].includes(number))
                 .map((number) => pageByNumber.get(number));
             for (const participant of allParticipants) {
-                await participant.getByRole('heading', { name: 'Tournament in progress' }).waitFor({ timeout: 15000 });
-                await participant
+                const section = tournamentSection(participant);
+                await section.getByRole('heading', { name: 'Tournament in progress' }).waitFor({ timeout: 15000 });
+                await section
+                    .getByRole('status')
+                    .filter({ hasText: 'Match 1/6: Brain Battle' })
+                    .waitFor({ timeout: 15000 });
+                assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
+                await section
                     .getByTestId('tournament-match-1')
                     .filter({ hasText: 'Player ' + winnerNumber + ' vs Player ' + loserNumber })
                     .waitFor({ timeout: 15000 });
-                await participant.getByTestId('playlist-progress').filter({ hasText: '1/6' }).waitFor({
+                await section.getByTestId('playlist-progress').filter({ hasText: 'Match 1/6' }).waitFor({
                     timeout: 15000,
                 });
             }
@@ -1281,7 +1290,7 @@ try {
             }
             await Promise.all([answerQuestion(winnerPage, true), answerQuestion(loserPage, false)]);
             for (const participant of allParticipants) {
-                await participant.getByTestId('playlist-progress').filter({ hasText: '2/6' }).waitFor({
+                await participant.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({
                     timeout: 45000,
                 });
             }
@@ -1320,6 +1329,8 @@ try {
                 .filter({ hasText: '1/3' })
                 .waitFor({ timeout: 15000 });
             assert.equal(await winnerPage.getByTestId('party-quiz-option-0').isDisabled(), true);
+            await answerQuestion(pageByNumber.get(nextFirst), true);
+            await page.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({ timeout: 15000 });
             const tournamentStopped = page.waitForResponse(
                 (response) =>
                     response.request().method() === 'DELETE' &&
@@ -1336,17 +1347,30 @@ try {
             for (const entry of stopped.playlist.scores) {
                 assert.equal(entry.points, entry.number === winnerNumber ? 3 : 0);
             }
+            for (const number of [nextFirst, nextSecond]) {
+                assert.equal(stopped.playlist.scores.find((entry) => entry.number === number)?.points, 0);
+            }
+            assert.equal(stopped.playlist.scores.find((entry) => entry.number === winnerNumber)?.points, 3);
             for (const participant of allParticipants) {
-                await participant.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
-                await participant
+                const section = tournamentSection(participant);
+                await section.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
+                await section
+                    .getByRole('status')
+                    .filter({ hasText: 'Tournament stopped' })
+                    .waitFor({ timeout: 15000 });
+                assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
+                await section.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({
+                    timeout: 15000,
+                });
+                await section
                     .getByTestId('playlist-score-' + winnerNumber)
                     .filter({ hasText: '3 Points' })
                     .waitFor({ timeout: 15000 });
+                assert.ok(
+                    !/champion/i.test(await section.textContent()),
+                    'Cancelled tournament must not declare a champion',
+                );
             }
-            assert.ok(
-                !/champion/i.test(await page.getByTestId('tournament-matches').textContent()),
-                'Cancelled tournament must not declare a champion',
-            );
             console.log('Browser four-player round-robin tournament passed');
         }
         await shrinkRoster(1);

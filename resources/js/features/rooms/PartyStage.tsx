@@ -98,6 +98,7 @@ export default function PartyStage({
     const round = room.round;
     const playlist = room.playlist;
     const tournament = playlist?.format === 'round-robin';
+    const progressLabel = tournament ? copy.tournamentMatch : copy.playlistRound;
     const playlistActive = Boolean(playlist && !playlist.finished);
     const eligible = games.filter((game) => {
         const capability = game.modes.party;
@@ -124,7 +125,10 @@ export default function PartyStage({
     return (
         <div className="grid gap-4">
             {playlist && (
-                <section className="grid gap-3 rounded-2xl bg-[#e4f1ed] p-4" aria-label={copy.director}>
+                <section
+                    className="grid gap-3 rounded-2xl bg-[#e4f1ed] p-4"
+                    aria-label={tournament ? copy.tournament : copy.director}
+                >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-xl font-black">
                             {playlist.cancelled
@@ -143,18 +147,22 @@ export default function PartyStage({
                             data-testid="playlist-progress"
                             className="rounded-full bg-white px-3 py-1 font-bold tabular-nums"
                         >
-                            {copy.playlistRound} {playlist.current}/{playlist.games.length}
+                            {progressLabel} {playlist.current}/{playlist.games.length}
                         </p>
                     </div>
                     <p role="status" aria-atomic="true" className="sr-only">
                         {playlist.cancelled
-                            ? copy.playlistCancelled
+                            ? tournament
+                                ? copy.tournamentCancelled
+                                : copy.playlistCancelled
                             : playlist.finished
-                              ? copy.playlistComplete
-                              : `${copy.playlistRound} ${playlist.current}/${playlist.games.length}: ${title(playlist.games[playlist.current - 1])}`}
+                              ? tournament
+                                  ? copy.tournamentComplete
+                                  : copy.playlistComplete
+                              : `${progressLabel} ${playlist.current}/${playlist.games.length}: ${title(playlist.games[playlist.current - 1])}`}
                     </p>
                     <progress
-                        aria-label={copy.playlistRound}
+                        aria-label={progressLabel}
                         max={playlist.games.length}
                         value={playlist.completed}
                         className="h-3 w-full accent-[#196f62]"
