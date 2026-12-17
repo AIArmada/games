@@ -71,22 +71,22 @@ pub async fn page() -> Page {
             (id, super::rounds::PartyRound::duration(id).expect("party duration"))
         })
         .collect();
-    let tournament_configurations: Vec<_> =
-        (super::director::MIN_TOURNAMENT_PLAYERS..=super::director::MAX_TOURNAMENT_PLAYERS)
-            .map(|players| {
-                let games: Vec<_> = super::director::tournament_games(players)
-                    .into_iter()
-                    .map(|(id, duration_ms)| json!({"id": id, "durationMs": duration_ms}))
-                    .collect();
-                json!({
-                    "playerCount": players,
-                    "matchCount": super::director::tournament_pairs(players)
-                        .expect("bounded tournament player count")
-                        .len(),
-                    "games": games,
-                })
+    let tournament_configurations: Vec<_> = (super::director::MIN_TOURNAMENT_PLAYERS
+        ..=super::director::MAX_TOURNAMENT_PLAYERS)
+        .map(|players| {
+            let games: Vec<_> = super::director::tournament_games(players)
+                .into_iter()
+                .map(|(id, duration_ms)| json!({"id": id, "durationMs": duration_ms}))
+                .collect();
+            json!({
+                "playerCount": players,
+                "matchCount": super::director::tournament_pairs(players)
+                    .expect("bounded tournament player count")
+                    .len(),
+                "games": games,
             })
-            .collect();
+        })
+        .collect();
     let playlist_limits = json!({
         "maxGames": super::director::MAX_SELECTED_GAMES,
         "maxSelectionBytes": super::director::MAX_SELECTION_BYTES,

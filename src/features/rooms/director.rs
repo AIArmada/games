@@ -47,15 +47,8 @@ pub(super) fn tournament_pairs(players: usize) -> Option<Vec<[usize; 2]>> {
     Some(pairs)
 }
 
-fn tournament_total_duration(game: &str, players: usize) -> Option<i64> {
+fn bounded_tournament_duration(duration: i64, players: usize) -> Option<i64> {
     let pairs = tournament_pairs(players)?;
-    if !PartyRound::eligible(2).contains(&game)
-        || PartyRound::relationship(game) != Some(Relationship::Competitive)
-        || crate::features::catalog::find(game)?.party_timing() != Some(crate::features::catalog::Timing::TimedRound)
-    {
-        return None;
-    }
-    let duration = PartyRound::duration(game)?;
     if duration <= 0 {
         return None;
     }
@@ -68,6 +61,17 @@ fn tournament_total_duration(game: &str, players: usize) -> Option<i64> {
         TOURNAMENT_MAX_DURATION_MS
     };
     (total <= cap).then_some(total)
+}
+
+fn tournament_total_duration(game: &str, players: usize) -> Option<i64> {
+    if !PartyRound::eligible(2).contains(&game)
+        || PartyRound::relationship(game) != Some(Relationship::Competitive)
+        || crate::features::catalog::find(game)?.party_timing() != Some(crate::features::catalog::Timing::TimedRound)
+    {
+        return None;
+    }
+    let duration = PartyRound::duration(game)?;
+    bounded_tournament_duration(duration, players)
 }
 
 pub(super) fn tournament_games(players: usize) -> Vec<(&'static str, i64)> {
@@ -787,10 +791,11 @@ impl Playlist {
             );
         }
         let matches = (self.format == PlaylistFormat::RoundRobin).then(|| {
-            let mut sorted = self.roster.clone();
-            sorted.sort_by_key(|(_, number)| *number);
-            let pairs = tournament_pairs(sorted.len()).unwrap_or_default();
-            pairs.iter().map(|pair| [sorted[pair[0]].1, sorted[pair[1]].1]).collect()
+            let pairs = tournament_pairs(self.roster.len()).expect("validated tournament roster");
+            pairs
+                .iter()
+                .map(|pair| [self.roster[pair[0]].1, self.roster[pair[1]].1])
+                .collect()
         });
         PlaylistView {
             format: self.format,
@@ -1085,6 +1090,22 @@ mod tests {
     }
 
     #[test]
+    fn tournament_duration_caps_are_enforced_per_player_count() {
+        assert_eq!(bounded_tournament_duration(45_833, 4), Some(299_998));
+        assert_eq!(bounded_tournament_duration(45_834, 4), None);
+        assert_eq!(bounded_tournament_duration(85_500, 5), Some(900_000));
+        assert_eq!(bounded_tournament_duration(85_501, 5), None);
+        assert_eq!(bounded_tournament_duration(27_321, 8), Some(899_988));
+        assert_eq!(bounded_tournament_duration(27_322, 8), None);
+        for duration in [0, -1, i64::MAX] {
+            assert_eq!(bounded_tournament_duration(duration, 4), None, "{duration}");
+            assert_eq!(bounded_tournament_duration(duration, 8), None, "{duration}");
+        }
+        assert_eq!(bounded_tournament_duration(27_000, 3), None);
+        assert_eq!(bounded_tournament_duration(27_000, 9), None);
+    }
+
+    #[test]
     fn tournament_pairs_cover_every_unordered_pair_once_for_four_to_eight_players() {
         assert_eq!(tournament_pairs(usize::MAX), None);
         assert_eq!(tournament_pairs(0), None);
@@ -1137,8 +1158,8 @@ mod tests {
     fn tournament_roster_order_does_not_change_the_frozen_schedule() {
         let mut reversed = tournament_roster_n(5);
         reversed.reverse();
-        let first = Playlist::new_tournament("brain-battle", "t".into(), 0, 315_001, tournament_roster_n(5), 5)
-            .unwrap();
+        let first =
+            Playlist::new_tournament("brain-battle", "t".into(), 0, 315_001, tournament_roster_n(5), 5).unwrap();
         let second = Playlist::new_tournament("brain-battle", "t".into(), 0, 315_001, reversed, 5).unwrap();
         assert_eq!(
             serde_json::to_value(first.view(0)).unwrap(),
@@ -1166,14 +1187,28 @@ mod tests {
                 "{players} players at exact expiry"
             );
             assert!(
-                Playlist::new_tournament("brain-battle", "t".into(), 0, total + 1, tournament_roster_n(players), 1)
-                    .is_some(),
+                Playlist::new_tournament(
+                    "brain-battle",
+                    "t".into(),
+                    0,
+                    total + 1,
+                    tournament_roster_n(players),
+                    1
+                )
+                .is_some(),
                 "{players} players one ms before expiry"
             );
         }
         assert!(
-            Playlist::new_tournament("brain-battle", "t".into(), i64::MAX - 1_000, i64::MAX, tournament_roster_n(8), 1)
-                .is_none()
+            Playlist::new_tournament(
+                "brain-battle",
+                "t".into(),
+                i64::MAX - 1_000,
+                i64::MAX,
+                tournament_roster_n(8),
+                1
+            )
+            .is_none()
         );
     }
 
@@ -1397,12 +1432,8 @@ mod tests {
                 "{game}"
             );
         }
-        assert!(
-            Playlist::new_tournament("brain-battle", "t".into(), 0, 300_000, tournament_roster_n(5), 1).is_none()
-        );
-        assert!(
-            Playlist::new_tournament("brain-battle", "t".into(), 0, 315_001, tournament_roster_n(5), 1).is_some()
-        );
+        assert!(Playlist::new_tournament("brain-battle", "t".into(), 0, 300_000, tournament_roster_n(5), 1).is_none());
+        assert!(Playlist::new_tournament("brain-battle", "t".into(), 0, 315_001, tournament_roster_n(5), 1).is_some());
         for roster in [
             vec![("a".into(), 1), ("b".into(), 2), ("c".into(), 3)],
             vec![
@@ -1515,7 +1546,10 @@ mod tests {
         assert!(serde_json::from_value::<Playlist>(wrong_participant).is_err());
 
         let mut too_many_players = canonical.clone();
-        too_many_players["roster"].as_array_mut().unwrap().push(serde_json::json!(["player-9", 1]));
+        too_many_players["roster"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!(["player-9", 1]));
         assert!(serde_json::from_value::<Playlist>(too_many_players).is_err());
 
         let mut unsorted_roster = canonical.clone();
