@@ -149,7 +149,10 @@ enum HostAction {
 
 impl HostAction {
     fn starts_session(&self) -> bool {
-        matches!(self, Self::StartRound(_) | Self::StartPlaylist(_) | Self::StartTournament(_))
+        matches!(
+            self,
+            Self::StartRound(_) | Self::StartPlaylist(_) | Self::StartTournament(_)
+        )
     }
 }
 

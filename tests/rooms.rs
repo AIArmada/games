@@ -1586,11 +1586,11 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
         started["playlist"]["matches"],
         serde_json::json!([[1, 2], [3, 4], [1, 3], [2, 4], [1, 4], [2, 3]])
     );
+    assert_eq!(started["playlist"]["games"], serde_json::json!(vec!["brain-battle"; 6]));
     assert_eq!(
-        started["playlist"]["games"],
-        serde_json::json!(vec!["brain-battle"; 6])
+        started["playlist"]["ends_at"].as_i64().unwrap() - started["server_now_ms"].as_i64().unwrap(),
+        187_000
     );
-    assert_eq!(started["playlist"]["ends_at"].as_i64().unwrap() - started["server_now_ms"].as_i64().unwrap(), 187_000);
     let round = started["round"]["id"].as_str().unwrap().to_owned();
     let round_end = started["round"]["ends_at"].as_i64().unwrap();
 
@@ -1630,12 +1630,20 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
     display_view.assert_ok();
     assert_eq!(display_view.json()["round"]["data"]["can_answer"], false);
 
-    let input = |round_id: &str, sequence: u32, value: u32| {
-        format!("{path}/rounds/{round_id}/inputs/{sequence}/{value}")
-    };
-    app.post(input(&round, 1, 0)).party(&players[2]).await.assert_status(409);
-    app.post(input(&round, 2, 0)).party(&players[0]).await.assert_status(409);
-    app.post(input("stale-round", 1, 0)).party(&players[0]).await.assert_status(409);
+    let input =
+        |round_id: &str, sequence: u32, value: u32| format!("{path}/rounds/{round_id}/inputs/{sequence}/{value}");
+    app.post(input(&round, 1, 0))
+        .party(&players[2])
+        .await
+        .assert_status(409);
+    app.post(input(&round, 2, 0))
+        .party(&players[0])
+        .await
+        .assert_status(409);
+    app.post(input("stale-round", 1, 0))
+        .party(&players[0])
+        .await
+        .assert_status(409);
     app.post(input(&round, 1, 0)).party(&players[0]).await.assert_ok();
     app.post(input(&round, 1, 0)).party(&players[0]).await.assert_status(409);
 
@@ -1644,7 +1652,10 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
         .await
         .assert_ok();
     app.get(&path).party(&players[1]).await.assert_status(404);
-    app.post(input(&round, 1, 0)).party(&players[1]).await.assert_status(404);
+    app.post(input(&round, 1, 0))
+        .party(&players[1])
+        .await
+        .assert_status(404);
     let frozen = app.get(&path).party(&host).await;
     frozen.assert_ok();
     assert_eq!(
@@ -1653,8 +1664,14 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
     );
     assert_eq!(frozen.json()["playlist"]["scores"].as_array().unwrap().len(), 4);
 
-    app.delete(format!("{path}/playlist")).party(&players[0]).await.assert_not_found();
-    app.delete(format!("{path}/playlist")).party(&display_auth).await.assert_not_found();
+    app.delete(format!("{path}/playlist"))
+        .party(&players[0])
+        .await
+        .assert_not_found();
+    app.delete(format!("{path}/playlist"))
+        .party(&display_auth)
+        .await
+        .assert_not_found();
 
     let now = frozen.json()["server_now_ms"].as_i64().unwrap();
     app.travel((round_end - now).milliseconds());
@@ -1684,7 +1701,10 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
             .assert_json_path("playlist.cancelled", true)
             .assert_json_path("playlist.completed", 1);
     }
-    app.post(input(&round, 2, 0)).party(&players[0]).await.assert_status(409);
+    app.post(input(&round, 2, 0))
+        .party(&players[0])
+        .await
+        .assert_status(409);
 
     let series = app.post(format!("{path}/playlist/1/5/fast-tap")).party(&host).await;
     series.assert_ok().assert_json_path("playlist.format", "series");

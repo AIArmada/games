@@ -14,12 +14,7 @@ export interface PlaylistLimits {
     tournament: TournamentLimits;
 }
 
-export function canStartTournament(
-    limits: PlaylistLimits,
-    players: number,
-    remainingMs: number,
-    id: string,
-): boolean {
+export function canStartTournament(limits: PlaylistLimits, players: number, remainingMs: number, id: string): boolean {
     return (
         players === limits.tournament.playerCount &&
         limits.tournament.games.some((game) => game.id === id && game.durationMs < remainingMs)

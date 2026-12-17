@@ -399,15 +399,8 @@ impl Room {
         if self.session_active(now) {
             return Err(());
         }
-        let playlist = Playlist::new_tournament(
-            game,
-            id,
-            now,
-            self.expires_at * 1_000,
-            self.approved_players(),
-            seed,
-        )
-        .ok_or(())?;
+        let playlist =
+            Playlist::new_tournament(game, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
         self.session = Some(Session::Playlist(playlist));
         self.revision += 1;
         Ok(())

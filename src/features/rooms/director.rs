@@ -57,7 +57,7 @@ fn round_robin_match_points(first: u32, second: u32) -> (u32, u32) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlaylistFormat {
     Series,
@@ -702,8 +702,7 @@ impl Playlist {
                 (Standings::Competitive { scores }, CompletedOutcome::Competitive { scores: round_scores }) => {
                     if self.format == PlaylistFormat::RoundRobin {
                         if let [first, second] = round_scores.as_slice() {
-                            let (first_points, second_points) =
-                                round_robin_match_points(first.score, second.score);
+                            let (first_points, second_points) = round_robin_match_points(first.score, second.score);
                             for (entry, points) in [(first, first_points), (second, second_points)] {
                                 if let Some(score) = scores.iter_mut().find(|score| score.id == entry.id) {
                                     score.points += points;
@@ -1018,9 +1017,7 @@ mod tests {
 
     #[test]
     fn round_robin_tournament_completes_six_deterministic_matches() {
-        assert!(
-            Playlist::new_tournament("brain-battle", "t".into(), 0, 187_000, tournament_roster(), 7).is_none()
-        );
+        assert!(Playlist::new_tournament("brain-battle", "t".into(), 0, 187_000, tournament_roster(), 7).is_none());
         let mut tournament =
             Playlist::new_tournament("brain-battle", "t".into(), 0, 187_001, tournament_roster(), 7).unwrap();
         let initial = tournament.view(0);
@@ -1045,7 +1042,13 @@ mod tests {
             );
         }
         assert_eq!(
-            initial.matches.as_ref().unwrap().iter().collect::<std::collections::HashSet<_>>().len(),
+            initial
+                .matches
+                .as_ref()
+                .unwrap()
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
             TOURNAMENT_MATCH_COUNT
         );
 
@@ -1118,7 +1121,14 @@ mod tests {
 
     #[test]
     fn round_robin_tournament_rejects_wrong_games_rosters_and_deadlines() {
-        for game in ["fast-tap", "pulse-dash", "circuit-relay", "signal-sprint", "number-trail", "sudoku"] {
+        for game in [
+            "fast-tap",
+            "pulse-dash",
+            "circuit-relay",
+            "signal-sprint",
+            "number-trail",
+            "sudoku",
+        ] {
             assert!(
                 Playlist::new_tournament(game, "t".into(), 0, 300_000, tournament_roster(), 1).is_none(),
                 "{game}"
