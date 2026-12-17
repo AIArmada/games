@@ -124,6 +124,12 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
                     textRect: rect(hero?.firstElementChild),
                     svgRect: rect(svg),
                     headerRect: rect(header),
+                    headerChildren: header
+                        ? [...header.children].map((child) => {
+                              const box = child.getBoundingClientRect();
+                              return { top: box.top, bottom: box.bottom };
+                          })
+                        : [],
                     headerClass: header?.className ?? '',
                     shellClass: shell?.className ?? '',
                     svgCanvasCount: svg ? svg.querySelectorAll('canvas').length : -1,
@@ -159,6 +165,12 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
                     metrics.headerRect.height <= 160,
                     'Guest portal header must fit two compact rows at 360px in English: ' + metrics.headerRect.height,
                 );
+                if (metrics.headerChildren.length === 4) {
+                    assert.ok(
+                        metrics.headerChildren[2].top >= metrics.headerChildren[0].bottom - 1,
+                        'Guest header second row must start below the brand row at 360px',
+                    );
+                }
             }
             assert.ok(
                 metrics.svgRect && metrics.svgRect.width >= 240,
@@ -285,6 +297,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
                 headerBox && headerBox.height <= 160,
                 'Guest portal header must fit two compact rows at 360px in Malay: ' + headerBox?.height,
             );
+            await localized.screenshot({ path: output + '/glass-catalog-360-ms.png', fullPage: true });
         } finally {
             await localizedContext.close();
         }
