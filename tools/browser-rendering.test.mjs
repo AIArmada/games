@@ -293,9 +293,12 @@ await test('cleanup helper fails closed on success and preserves the original fa
 
     const closeFailure = new Error('close broke');
     await assert.rejects(
-        runWithCleanup(async () => 42, async () => {
-            throw closeFailure;
-        }),
+        runWithCleanup(
+            async () => 42,
+            async () => {
+                throw closeFailure;
+            },
+        ),
         (error) => error === closeFailure,
     );
 
@@ -317,12 +320,9 @@ await test('cleanup helper fails closed on success and preserves the original fa
             );
         }
         await assert.rejects(
-            runWithCleanup(
-                async () => {
-                    throw 0;
-                },
-                cleanup,
-            ),
+            runWithCleanup(async () => {
+                throw 0;
+            }, cleanup),
             (error) => error === 0,
         );
     } finally {
