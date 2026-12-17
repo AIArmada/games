@@ -1479,27 +1479,29 @@ export default function Game({ locale }: GameProps) {
                                 {score}
                             </span>
                         </div>
-                        {saved !== null && (
-                            <p
-                                data-testid="sudoku-save-status"
-                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 md:text-[#51645e] sm:px-3 sm:py-1.5 md:col-span-3 md:bg-black/5"
-                            >
-                                <span
-                                    aria-hidden="true"
-                                    className={
-                                        'size-1.5 shrink-0 rounded-full ' + (saved ? 'bg-emerald-300' : 'bg-rose-300')
-                                    }
-                                />
-                                <span className="truncate md:sr-only">
-                                    {resumed ? copy.resumed + ' · ' : ''}
-                                    {saved ? copy.saved : copy.unsaved}
-                                </span>
-                                <span className="hidden md:inline">
-                                    {resumed ? copy.resumedShort + ' · ' : ''}
-                                    {saved ? copy.savedShort : copy.unsavedShort}
-                                </span>
-                            </p>
-                        )}
+                        <p
+                            data-testid="sudoku-save-status"
+                            aria-hidden={saved === null || undefined}
+                            className={
+                                (saved === null ? 'invisible ' : '') +
+                                'flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-[0.65rem] font-semibold text-teal-100/60 md:text-[#51645e] sm:px-3 sm:py-1.5 md:col-span-3 md:bg-black/5'
+                            }
+                        >
+                            <span
+                                aria-hidden="true"
+                                className={
+                                    'size-1.5 shrink-0 rounded-full ' + (saved ? 'bg-emerald-300' : 'bg-rose-300')
+                                }
+                            />
+                            <span className="truncate md:sr-only">
+                                {resumed ? copy.resumed + ' · ' : ''}
+                                {saved ? copy.saved : copy.unsaved}
+                            </span>
+                            <span className="hidden md:inline">
+                                {resumed ? copy.resumedShort + ' · ' : ''}
+                                {saved ? copy.savedShort : copy.unsavedShort}
+                            </span>
+                        </p>
                         <div className="contents md:col-span-3 md:flex md:flex-wrap md:items-center md:gap-2">
                             {cascade >= 2 && (
                                 <span
