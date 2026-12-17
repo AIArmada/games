@@ -10,12 +10,15 @@ import {
     SUDOKU_RASTER_EXPERIMENT_ENV,
     buildSudokuRasterExperimentPlans,
     classifySudokuRasterExperimentRun,
+    collectSudokuFlatPaintProof,
+    collectSudokuRasterBackendEvidence,
     installSudokuRasterExperimentInit,
     pickSudokuRasterExperimentRevision,
     readSudokuRasterExperimentVariant,
     resolveSudokuRasterExperiment,
     sudokuRasterBrowserArgs,
-    validateFlatPaintProof,
+    summarizeSudokuRasterExperimentRuns,
+    validateSudokuRasterStyleProof,
 } from './sudoku-raster-experiment.mjs';
 
 const REVISION = '574e261e7bbdbcef1e44cf8434ac3d6e04ce02ff';
@@ -116,31 +119,170 @@ await test('flat-paint CSS removes only the blurred board shadow and cell gradie
     assert.equal(gardenColors.size, 9 + 4);
 });
 
-await test('flat-paint proof validation fails closed without fabricated fields', () => {
-    const passing = {
+await test('style proof validation is per-variant and fails closed without fabricated fields', () => {
+    const flatPassing = {
         stageCount: 1,
         boardCount: 1,
         cellCount: 81,
         cellOrderMatchesDomOrder: true,
         stylePresent: true,
-        boardBoxShadowFlat: true,
+        boardShadowIsFlat: true,
+        boardShadowIsOriginal: false,
         allCellBackgroundsFlat: true,
+        gradientCellCount: 0,
         distinctCellBackgroundColorCount: 12,
         minContrastRatio: 4.5,
     };
-    assert.deepEqual(validateFlatPaintProof(passing), []);
-    assert.deepEqual(validateFlatPaintProof(null), ['missing-flat-paint-proof']);
-    assert.deepEqual(validateFlatPaintProof({ ...passing, cellCount: 80 }), ['cell-count:80']);
+    const baselinePassing = {
+        ...flatPassing,
+        stylePresent: false,
+        boardShadowIsFlat: false,
+        boardShadowIsOriginal: true,
+        allCellBackgroundsFlat: false,
+        gradientCellCount: 81,
+        minContrastRatio: 1.2,
+    };
+    assert.deepEqual(validateSudokuRasterStyleProof(flatPassing, 'flat-paint'), []);
+    assert.deepEqual(validateSudokuRasterStyleProof(baselinePassing, 'baseline'), []);
+    assert.deepEqual(validateSudokuRasterStyleProof(baselinePassing, 'webgl-only'), []);
+    assert.deepEqual(validateSudokuRasterStyleProof(null, 'baseline'), ['missing-style-proof']);
+    assert.deepEqual(validateSudokuRasterStyleProof({ ...flatPassing, cellCount: 80 }, 'flat-paint'), ['cell-count:80']);
     assert.ok(
-        validateFlatPaintProof({ ...passing, boardBoxShadowFlat: false }).includes('board-blurred-shadow-not-removed'),
+        validateSudokuRasterStyleProof({ ...flatPassing, boardShadowIsFlat: false }, 'flat-paint').includes(
+            'board-blurred-shadow-not-removed',
+        ),
     );
     assert.ok(
-        validateFlatPaintProof({ ...passing, allCellBackgroundsFlat: false }).includes('cell-gradient-not-removed'),
+        validateSudokuRasterStyleProof({ ...flatPassing, minContrastRatio: 2.9 }, 'flat-paint').includes(
+            'insufficient-measured-contrast',
+        ),
     );
-    assert.ok(validateFlatPaintProof({ ...passing, minContrastRatio: 2.9 }).includes('insufficient-measured-contrast'));
     assert.ok(
-        validateFlatPaintProof({ ...passing, minContrastRatio: null }).includes('insufficient-measured-contrast'),
+        validateSudokuRasterStyleProof({ ...baselinePassing, stylePresent: true }, 'baseline').includes(
+            'unexpected-experiment-style',
+        ),
     );
+    assert.ok(validateSudokuRasterStyleProof(baselinePassing, 'flat-paint').length > 0);
+    assert.ok(validateSudokuRasterStyleProof(flatPassing, 'baseline').length > 0);
+});
+
+await test('style proof compares browser-normalized shadows and canvas-converted colors', () => {
+    const canonicalFlat = 'rgba(120, 90, 20, 0.35) 0px 0px 0px 1px inset';
+    const canonicalOriginal =
+        'rgba(0, 0, 0, 0.35) 0px 18px 40px 0px, rgba(120, 90, 20, 0.35) 0px 0px 0px 1px inset';
+    const darkCellColors = ['oklch(0.45 0.06 210)', 'oklch(0.55 0.07 150)', 'oklch(0.6 0.08 80)'];
+    const colorBytes = new Map([
+        ['rgb(230, 215, 168)', [230, 215, 168, 255]],
+        ['oklch(0.99 0.02 180)', [240, 253, 244, 255]],
+        [darkCellColors[0], [35, 101, 117, 255]],
+        [darkCellColors[1], [39, 116, 93, 255]],
+        [darkCellColors[2], [101, 116, 52, 255]],
+        ['rgba(0, 0, 0, 0)', [0, 0, 0, 0]],
+    ]);
+    const context = {
+        fillStyle: '',
+        fillRect() {},
+        getImageData() {
+            return { data: colorBytes.get(this.fillStyle) ?? [0, 0, 0, 255] };
+        },
+    };
+    const collectWith = (flat) => {
+        const cells = Array.from({ length: 81 }, (_, index) => ({
+            dataset: { testid: `sudoku-cell-${index}` },
+            __computed: {
+                backgroundImage: flat ? 'none' : 'linear-gradient(160deg, #1d4e5f, #2a7d8c)',
+                backgroundColor: flat ? darkCellColors[index % 3] : 'rgba(0, 0, 0, 0)',
+                color: 'oklch(0.99 0.02 180)',
+            },
+        }));
+        const board = {
+            children: cells,
+            __computed: { boxShadow: flat ? canonicalFlat : canonicalOriginal, backgroundColor: 'rgb(230, 215, 168)' },
+            querySelectorAll: () => cells,
+        };
+        const stage = {};
+        const previousDocument = globalThis.document;
+        const previousComputed = globalThis.getComputedStyle;
+        globalThis.document = {
+            createElement: (tag) =>
+                tag === 'canvas'
+                    ? { width: 0, height: 0, getContext: () => context }
+                    : {
+                          style: {},
+                          remove() {},
+                      },
+            body: { appendChild() {} },
+            documentElement: { appendChild() {} },
+            querySelector: () => (flat ? {} : null),
+            querySelectorAll: (selector) => (selector.includes(':has') ? [board] : [stage]),
+        };
+        globalThis.getComputedStyle = (element) => {
+            if (element.style?.boxShadow)
+                return { boxShadow: element.style.boxShadow.includes('40px') ? canonicalOriginal : canonicalFlat };
+            return element.__computed;
+        };
+        try {
+            return collectSudokuFlatPaintProof();
+        } finally {
+            if (previousDocument === undefined) delete globalThis.document;
+            else globalThis.document = previousDocument;
+            if (previousComputed === undefined) delete globalThis.getComputedStyle;
+            else globalThis.getComputedStyle = previousComputed;
+        }
+    };
+    const flatProof = collectWith(true);
+    assert.equal(flatProof.boardShadowIsFlat, true);
+    assert.equal(flatProof.boardShadowIsOriginal, false);
+    assert.equal(flatProof.allCellBackgroundsFlat, true);
+    assert.equal(flatProof.gradientCellCount, 0);
+    assert.ok(flatProof.minContrastRatio >= 3);
+    assert.deepEqual(validateSudokuRasterStyleProof(flatProof, 'flat-paint'), []);
+
+    const baselineProof = collectWith(false);
+    assert.equal(baselineProof.boardShadowIsOriginal, true);
+    assert.equal(baselineProof.gradientCellCount, 81);
+    assert.equal(baselineProof.stylePresent, false);
+    assert.ok(baselineProof.minContrastRatio < 3);
+    assert.deepEqual(validateSudokuRasterStyleProof(baselineProof, 'baseline'), []);
+    assert.ok(validateSudokuRasterStyleProof(baselineProof, 'flat-paint').length > 0);
+});
+
+await test('backend evidence is collected from the running browser over CDP and detached', async () => {
+    let sent = null;
+    let detached = false;
+    const session = {
+        send: async (method) => {
+            sent = method;
+            return {
+                gpu: {
+                    featureStatus: { webgl: 'enabled', oop_compositing: 'disabled', nested: { ignored: true } },
+                    auxAttributes: {
+                        glRenderer: 'SwiftShader Device (Google Inc.)',
+                        glVendor: 'Google Inc.',
+                        glVersion: 'OpenGL ES 3.0',
+                        glExtensions: ['extension-a'],
+                    },
+                },
+            };
+        },
+        detach: async () => {
+            detached = true;
+        },
+    };
+    const evidence = await collectSudokuRasterBackendEvidence({ newBrowserCDPSession: async () => session });
+    assert.equal(sent, 'SystemInfo.getInfo');
+    assert.equal(detached, true);
+    assert.equal(evidence.available, true);
+    assert.equal(evidence.glRenderer, 'SwiftShader Device (Google Inc.)');
+    assert.deepEqual(evidence.featureStatus, { webgl: 'enabled', oop_compositing: 'disabled' });
+
+    const failed = await collectSudokuRasterBackendEvidence({
+        newBrowserCDPSession: async () => {
+            throw new Error('no cdp');
+        },
+    });
+    assert.equal(failed.available, false);
+    assert.match(failed.error, /no cdp/);
 });
 
 await test('experiment plans are fixed sequential children with exact revision and isolated outputs', () => {
@@ -183,14 +325,41 @@ await test('experiment plans are fixed sequential children with exact revision a
     assert.equal(pickSudokuRasterExperimentRevision({ BROWSER_PROFILE_SHA: 'bogus', GITHUB_SHA: REVISION }), REVISION);
 });
 
+function fakeCheckPerformance(sample) {
+    if (!Number.isInteger(sample.frames) || sample.frames < 24) throw new Error('frames');
+    for (const value of [sample.playableMs, sample.medianFrameMs, sample.p95FrameMs, sample.peakHeapBytes])
+        if (!Number.isFinite(value) || value <= 0) throw new Error('measurement');
+    if (sample.playableMs > 30000) throw new Error('playable');
+    if (sample.medianFrameMs > 1000 / 30 + 1) throw new Error('median floor');
+    if (sample.peakHeapBytes > 512 * 1024 ** 2) throw new Error('heap');
+}
+
+function classifyRun({ plan, exitCode = 0, timedOut = false, profile, metadata, ...rest }) {
+    return classifySudokuRasterExperimentRun({
+        plan,
+        exitCode,
+        timedOut,
+        profile,
+        metadata,
+        revision: REVISION,
+        checkPerformance: fakeCheckPerformance,
+        traceFileBytes: 1024,
+        traceFileValid: true,
+        ...rest,
+    });
+}
+
 function completeProfile(variant) {
     return {
         diagnosticOnly: true,
+        qualifying: false,
         journeyStatus: 'complete',
         id: 'sudoku',
         mode: 'solo',
         profileGame: 'sudoku',
+        chromium: 'fake-chromium',
         testRevision: { sha: REVISION, source: 'BROWSER_PROFILE_SHA' },
+        errors: [],
         trace: {
             status: 'complete',
             truncated: false,
@@ -199,33 +368,40 @@ function completeProfile(variant) {
             retainedBytes: 1024,
             summary: { totalEvents: 42, watched: [] },
         },
-        sample: { playableMs: 900, frames: 30, medianFrameMs: 40, p95FrameMs: 90, peakHeapBytes: 2 ** 26 },
+        sample: { playableMs: 900, frames: 30, medianFrameMs: 20, p95FrameMs: 40, peakHeapBytes: 2 ** 26 },
         rasterExperiment: { variant },
     };
 }
 
 function completeMetadata(variant) {
+    const flat = variant === 'flat-paint';
     return {
         diagnosticOnly: true,
         qualifying: false,
         variant,
         browserArgs: sudokuRasterBrowserArgs(variant),
         chromium: 'fake-chromium',
-        ...(variant === 'flat-paint'
-            ? {
-                  flatPaintProof: {
-                      stageCount: 1,
-                      boardCount: 1,
-                      cellCount: 81,
-                      cellOrderMatchesDomOrder: true,
-                      stylePresent: true,
-                      boardBoxShadowFlat: true,
-                      allCellBackgroundsFlat: true,
-                      distinctCellBackgroundColorCount: 12,
-                      minContrastRatio: 4.5,
-                  },
-              }
-            : {}),
+        backendEvidence: {
+            available: true,
+            glRenderer: 'SwiftShader Device (Google Inc.)',
+            glVendor: 'Google Inc.',
+            glVersion: 'OpenGL ES 3.0',
+            featureStatus: { webgl: 'enabled' },
+            error: null,
+        },
+        sudokuStyleProof: {
+            stageCount: 1,
+            boardCount: 1,
+            cellCount: 81,
+            cellOrderMatchesDomOrder: true,
+            stylePresent: flat,
+            boardShadowIsFlat: flat,
+            boardShadowIsOriginal: !flat,
+            allCellBackgroundsFlat: flat,
+            gradientCellCount: flat ? 0 : 81,
+            distinctCellBackgroundColorCount: 12,
+            minContrastRatio: flat ? 4.5 : 1.2,
+        },
     };
 }
 
@@ -234,34 +410,58 @@ await test('classification only compares complete proven runs', () => {
         env: { GITHUB_SHA: REVISION, BROWSER_BASE_URL: 'http://127.0.0.1:8000' },
     });
     const baseline = plans[0];
-    const passing = classifySudokuRasterExperimentRun({
+    const passing = classifyRun({
         plan: baseline,
-        exitCode: 0,
         profile: completeProfile('baseline'),
         metadata: completeMetadata('baseline'),
-        revision: REVISION,
     });
     assert.equal(passing.comparable, true);
     assert.equal(passing.classification, 'comparable');
-    assert.deepEqual(passing.metrics.frames, 30);
+    assert.equal(passing.metrics.frames, 30);
 
-    const floor = classifySudokuRasterExperimentRun({
-        plan: baseline,
-        exitCode: 1,
-        profile: completeProfile('baseline'),
-        metadata: completeMetadata('baseline'),
-        revision: REVISION,
-    });
+    const floorProfile = completeProfile('baseline');
+    floorProfile.sample = { ...floorProfile.sample, medianFrameMs: 50 };
+    const floor = classifyRun({ plan: baseline, exitCode: 1, profile: floorProfile, metadata: completeMetadata('baseline') });
     assert.equal(floor.comparable, true);
     assert.equal(floor.classification, 'comparable-nonqualifying-performance-gate');
 
-    const flatPlan = plans[2];
-    const flatWithoutProof = classifySudokuRasterExperimentRun({
-        plan: flatPlan,
+    const heapProfile = completeProfile('baseline');
+    heapProfile.sample = { ...heapProfile.sample, peakHeapBytes: 2 ** 30 };
+    const heapExit = classifyRun({
+        plan: baseline,
+        exitCode: 1,
+        profile: heapProfile,
+        metadata: completeMetadata('baseline'),
+    });
+    assert.equal(heapExit.comparable, false);
+    assert.ok(heapExit.reasons.includes('exit1-not-sole-median-floor-failure'));
+
+    const inconsistentExit = classifyRun({
+        plan: baseline,
         exitCode: 0,
+        profile: floorProfile,
+        metadata: completeMetadata('baseline'),
+    });
+    assert.equal(inconsistentExit.comparable, false);
+    assert.ok(inconsistentExit.reasons.includes('exit0-but-performance-gate-fails'));
+
+    const webglPlan = plans[1];
+    const webglWithoutBackend = classifyRun({
+        plan: webglPlan,
+        profile: completeProfile('webgl-only'),
+        metadata: {
+            ...completeMetadata('webgl-only'),
+            backendEvidence: { available: false, glRenderer: null, error: 'no cdp' },
+        },
+    });
+    assert.equal(webglWithoutBackend.comparable, false);
+    assert.ok(webglWithoutBackend.reasons.includes('missing-runtime-backend-evidence'));
+
+    const flatPlan = plans[2];
+    const flatWithoutProof = classifyRun({
+        plan: flatPlan,
         profile: completeProfile('flat-paint'),
         metadata: completeMetadata('baseline'),
-        revision: REVISION,
     });
     assert.equal(flatWithoutProof.comparable, false);
     assert.equal(flatWithoutProof.classification, 'excluded');
@@ -291,28 +491,77 @@ await test('classification only compares complete proven runs', () => {
             profile: { ...completeProfile('baseline'), testRevision: { sha: '0'.repeat(40) } },
             metadata: completeMetadata('baseline'),
         },
+        {
+            profile: { ...completeProfile('baseline'), rasterExperiment: { variant: 'flat-paint' } },
+            metadata: completeMetadata('baseline'),
+        },
+        {
+            profile: { ...completeProfile('baseline'), qualifying: true },
+            metadata: completeMetadata('baseline'),
+        },
+        {
+            profile: { ...completeProfile('baseline'), errors: ['pageerror'] },
+            metadata: completeMetadata('baseline'),
+        },
+        {
+            profile: { ...completeProfile('baseline'), chromium: 'other-chromium' },
+            metadata: completeMetadata('baseline'),
+        },
+        {
+            profile: completeProfile('baseline'),
+            metadata: completeMetadata('baseline'),
+            traceFileBytes: 999,
+        },
+        {
+            profile: completeProfile('baseline'),
+            metadata: completeMetadata('baseline'),
+            traceFileValid: false,
+        },
     ]) {
-        const result = classifySudokuRasterExperimentRun({
-            plan: baseline,
-            exitCode: 0,
-            ...mutated,
-            revision: REVISION,
-        });
+        const result = classifyRun({ plan: baseline, ...mutated });
         assert.equal(result.comparable, false);
         assert.equal(result.classification, 'excluded');
         assert.ok(result.reasons.length > 0);
     }
 
-    const timedOut = classifySudokuRasterExperimentRun({
+    const timedOut = classifyRun({
         plan: baseline,
         exitCode: null,
         timedOut: true,
         profile: completeProfile('baseline'),
         metadata: completeMetadata('baseline'),
-        revision: REVISION,
     });
     assert.equal(timedOut.comparable, false);
     assert.ok(timedOut.reasons.includes('child-timeout'));
+});
+
+await test('a valid contrast requires both baselines plus the variant comparable', () => {
+    const run = (label, comparable) => ({ label, comparable });
+    const both = summarizeSudokuRasterExperimentRuns([
+        run('baseline-before', true),
+        run('webgl-only', true),
+        run('flat-paint', true),
+        run('baseline-after', true),
+    ]);
+    assert.equal(both.baselinesComparable, true);
+    assert.deepEqual(both.validContrasts, ['webgl-only', 'flat-paint']);
+
+    const oneBaseline = summarizeSudokuRasterExperimentRuns([
+        run('baseline-before', true),
+        run('webgl-only', true),
+        run('flat-paint', true),
+        run('baseline-after', false),
+    ]);
+    assert.equal(oneBaseline.baselinesComparable, false);
+    assert.deepEqual(oneBaseline.validContrasts, []);
+
+    const variantOnly = summarizeSudokuRasterExperimentRuns([
+        run('baseline-before', false),
+        run('webgl-only', true),
+        run('flat-paint', false),
+        run('baseline-after', false),
+    ]);
+    assert.deepEqual(variantOnly.validContrasts, []);
 });
 
 await test('init script sets a document token and installs scoped CSS once', () => {

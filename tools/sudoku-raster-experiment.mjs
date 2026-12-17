@@ -31,7 +31,7 @@ export const FLAT_PAINT_STAGE_SELECTOR = '[data-testid="sudoku-stage"]';
 export const FLAT_PAINT_BOARD_SELECTOR =
     '[data-testid="sudoku-stage"] > div > div:has(> [data-testid^="sudoku-cell-"])';
 export const FLAT_PAINT_STYLE_ATTRIBUTE = 'data-sudoku-raster-experiment';
-export const FLAT_PAINT_SCREENSHOT_FILE = 'sudoku-raster-flat-paint.png';
+export const RASTER_STYLE_SCREENSHOT_FILE = 'sudoku-raster-style-proof.png';
 export const FLAT_PAINT_MIN_CONTRAST_RATIO = 3;
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -170,17 +170,34 @@ export function installSudokuRasterExperimentInit({ css } = {}) {
 // Runs inside the page before tracing starts. It never asserts by itself: it
 // reports what was actually computed so the caller can fail closed.
 export function collectSudokuFlatPaintProof() {
+    // Convert any computed CSS color (rgb/rgba/oklch/...) to sRGB bytes via a
+    // 1x1 canvas instead of assuming a serialization format.
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 1;
+    probeCanvas.height = 1;
+    const probeContext = probeCanvas.getContext('2d', { willReadFrequently: true });
     const parseColor = (value) => {
-        const match = String(value).match(/rgba?\(([^)]+)\)/);
-        if (!match) return null;
-        const parts = match[1]
-            .replace('/', ',')
-            .split(/[\s,]+/)
-            .filter(Boolean)
-            .map((part) => Number.parseFloat(part));
-        if (parts.length < 3 || parts.some((part) => !Number.isFinite(part))) return null;
-        return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+        if (!probeContext || typeof value !== 'string' || value === '') return null;
+        probeContext.fillStyle = value;
+        probeContext.fillRect(0, 0, 1, 1);
+        const data = probeContext.getImageData(0, 0, 1, 1).data;
+        return { r: data[0], g: data[1], b: data[2], a: data[3] / 255 };
     };
+    // Compare shadows against browser-normalized reference elements: authored
+    // and computed serializations differ (component order, 0px units, color
+    // position), so exact authored-string comparison would be meaningless.
+    const normalizedBoxShadow = (authored) => {
+        const reference = document.createElement('div');
+        reference.style.boxShadow = authored;
+        (document.body ?? document.documentElement).appendChild(reference);
+        const normalized = getComputedStyle(reference).boxShadow;
+        reference.remove();
+        return normalized;
+    };
+    const flatBoxShadow = normalizedBoxShadow('inset 0 0 0 1px rgba(120, 90, 20, 0.35)');
+    const originalBoxShadow = normalizedBoxShadow(
+        '0 18px 40px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(120, 90, 20, 0.35)',
+    );
     const luminance = ({ r, g, b }) => {
         const channel = (value) => {
             const scaled = value / 255;
@@ -217,11 +234,15 @@ export function collectSudokuFlatPaintProof() {
     const boardBoxShadow = boardStyle ? boardStyle.boxShadow : '';
     const boardBackground = boardStyle ? parseColor(boardStyle.backgroundColor) : null;
     let allCellBackgroundsFlat = cells.length > 0;
+    let gradientCellCount = 0;
     let minContrastRatio = null;
     const backgroundColors = new Set();
     for (const cell of cells) {
         const style = getComputedStyle(cell);
-        if (style.backgroundImage !== 'none') allCellBackgroundsFlat = false;
+        if (style.backgroundImage !== 'none') {
+            allCellBackgroundsFlat = false;
+            gradientCellCount++;
+        }
         backgroundColors.add(style.backgroundColor);
         let foreground = parseColor(style.color);
         let background = parseColor(style.backgroundColor);
@@ -241,8 +262,10 @@ export function collectSudokuFlatPaintProof() {
         cellOrderMatchesDomOrder,
         stylePresent: Boolean(document.querySelector('style[data-sudoku-raster-experiment]')),
         boardBoxShadow,
-        boardBoxShadowFlat: boardBoxShadow === 'inset 0 0 0 1px rgba(120, 90, 20, 0.35)',
+        boardShadowIsFlat: boardBoxShadow === flatBoxShadow,
+        boardShadowIsOriginal: boardBoxShadow === originalBoxShadow,
         allCellBackgroundsFlat,
+        gradientCellCount,
         distinctCellBackgroundColors: [...backgroundColors],
         distinctCellBackgroundColorCount: backgroundColors.size,
         minContrastRatio,
@@ -250,19 +273,30 @@ export function collectSudokuFlatPaintProof() {
     };
 }
 
-export function validateFlatPaintProof(proof) {
-    if (!proof || typeof proof !== 'object' || Array.isArray(proof)) return ['missing-flat-paint-proof'];
+export function validateSudokuRasterStyleProof(proof, variant) {
+    if (!proof || typeof proof !== 'object' || Array.isArray(proof)) return ['missing-style-proof'];
     const reasons = [];
     if (proof.stageCount !== 1) reasons.push(`stage-count:${String(proof.stageCount)}`);
     if (proof.boardCount !== 1) reasons.push(`board-count:${String(proof.boardCount)}`);
     if (proof.cellCount !== 81) reasons.push(`cell-count:${String(proof.cellCount)}`);
     if (proof.cellOrderMatchesDomOrder !== true) reasons.push('cell-order-not-proven');
-    if (proof.stylePresent !== true) reasons.push('flat-paint-style-not-applied');
-    if (proof.boardBoxShadowFlat !== true) reasons.push('board-blurred-shadow-not-removed');
-    if (proof.allCellBackgroundsFlat !== true) reasons.push('cell-gradient-not-removed');
-    if (!(proof.distinctCellBackgroundColorCount >= 3)) reasons.push('insufficient-solid-state-colors');
-    if (!Number.isFinite(proof.minContrastRatio) || proof.minContrastRatio < FLAT_PAINT_MIN_CONTRAST_RATIO)
-        reasons.push('insufficient-measured-contrast');
+    if (variant === 'flat-paint') {
+        if (proof.stylePresent !== true) reasons.push('flat-paint-style-not-applied');
+        if (proof.boardShadowIsFlat !== true) reasons.push('board-blurred-shadow-not-removed');
+        if (proof.allCellBackgroundsFlat !== true) reasons.push('cell-gradient-not-removed');
+        if (!(proof.distinctCellBackgroundColorCount >= 3)) reasons.push('insufficient-solid-state-colors');
+        if (!Number.isFinite(proof.minContrastRatio) || proof.minContrastRatio < FLAT_PAINT_MIN_CONTRAST_RATIO)
+            reasons.push('insufficient-measured-contrast');
+    } else if (variant === 'baseline' || variant === 'webgl-only') {
+        // Baseline expectations are the actual shipped paint: no experiment
+        // style, the original blurred shadow, and gradient cells present.
+        // Contrast is recorded as measured, never gated into a false claim.
+        if (proof.stylePresent !== false) reasons.push('unexpected-experiment-style');
+        if (proof.boardShadowIsOriginal !== true) reasons.push('baseline-shadow-not-proven');
+        if (!(proof.gradientCellCount > 0)) reasons.push('baseline-gradient-not-proven');
+    } else {
+        reasons.push(`unknown-variant:${String(variant)}`);
+    }
     return reasons;
 }
 
@@ -274,6 +308,45 @@ export function sudokuRasterExperimentMetadata({ variant, browserArgs, chromiumV
         browserArgs: [...browserArgs],
         chromium: chromiumVersion ?? null,
     };
+}
+
+// Actual runtime backend evidence from the running browser (browser-level CDP
+// SystemInfo), never inferred from requested launch args alone.
+export async function collectSudokuRasterBackendEvidence(browser) {
+    const unavailable = (error) => ({
+        available: false,
+        glRenderer: null,
+        glVendor: null,
+        glVersion: null,
+        featureStatus: null,
+        error: error instanceof Error ? error.message : String(error),
+    });
+    let session = null;
+    try {
+        session = await browser.newBrowserCDPSession();
+        const info = await session.send('SystemInfo.getInfo');
+        const gpu = info?.gpu && typeof info.gpu === 'object' ? info.gpu : {};
+        const aux = gpu.auxAttributes && typeof gpu.auxAttributes === 'object' ? gpu.auxAttributes : {};
+        const rawFeatureStatus =
+            gpu.featureStatus && typeof gpu.featureStatus === 'object' ? gpu.featureStatus : {};
+        const featureStatus = Object.fromEntries(
+            Object.entries(rawFeatureStatus)
+                .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
+                .slice(0, 64),
+        );
+        return {
+            available: true,
+            glRenderer: typeof aux.glRenderer === 'string' ? aux.glRenderer : null,
+            glVendor: typeof aux.glVendor === 'string' ? aux.glVendor : null,
+            glVersion: typeof aux.glVersion === 'string' ? aux.glVersion : null,
+            featureStatus,
+            error: null,
+        };
+    } catch (error) {
+        return unavailable(error);
+    } finally {
+        if (session) await session.detach().catch(() => {});
+    }
 }
 
 export function buildSudokuRasterExperimentPlans({ env = process.env, revision, baseUrl } = {}) {
@@ -300,13 +373,28 @@ export function buildSudokuRasterExperimentPlans({ env = process.env, revision, 
     }));
 }
 
-export function classifySudokuRasterExperimentRun({ plan, exitCode, timedOut = false, profile, metadata, revision }) {
+const DOM_MEDIAN_FLOOR_MS = 1000 / 30 + 1;
+
+export function classifySudokuRasterExperimentRun({
+    plan,
+    exitCode,
+    timedOut = false,
+    profile,
+    metadata,
+    revision,
+    checkPerformance,
+    traceFileBytes,
+    traceFileValid,
+}) {
     const reasons = [];
     if (!plan || typeof plan !== 'object') throw new TypeError('Experiment run plan is missing');
     if (timedOut) reasons.push('child-timeout');
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) reasons.push('missing-profile');
     if (profile?.journeyStatus !== 'complete') reasons.push(`journey-status:${String(profile?.journeyStatus ?? null)}`);
     if (profile?.diagnosticOnly !== true) reasons.push('profile-not-diagnostic-only');
+    if (profile?.qualifying !== false) reasons.push('profile-not-nonqualifying');
+    if (!Array.isArray(profile?.errors) || profile.errors.length > 0) reasons.push('profile-errors-present');
+    if (profile?.rasterExperiment?.variant !== plan.variant) reasons.push('profile-variant-mismatch');
     if (profile?.id !== 'sudoku') reasons.push('profile-game-mismatch');
     if (profile?.mode !== 'solo') reasons.push('profile-mode-mismatch');
     if (profile?.profileGame !== 'sudoku') reasons.push('profile-env-mismatch');
@@ -337,15 +425,55 @@ export function classifySudokuRasterExperimentRun({ plan, exitCode, timedOut = f
     )
         reasons.push('missing-or-nonfinite-frame-metrics');
 
+    if (traceFileValid !== true) reasons.push('trace-file-not-valid-complete');
+    if (typeof trace?.retainedBytes === 'number' && traceFileBytes !== trace.retainedBytes)
+        reasons.push('trace-file-size-mismatch');
+
+    if (typeof profile?.chromium !== 'string' || profile.chromium === '') reasons.push('missing-profile-chromium');
+    else if (profile.chromium !== metadata?.chromium) reasons.push('chromium-mismatch');
+
     const expectedArgs = sudokuRasterBrowserArgs(plan.variant);
     if (metadata?.variant !== plan.variant) reasons.push('variant-metadata-mismatch');
     if (JSON.stringify(metadata?.browserArgs ?? null) !== JSON.stringify(expectedArgs))
         reasons.push('browser-args-mismatch');
     if (typeof metadata?.chromium !== 'string' || metadata.chromium === '') reasons.push('missing-chromium-version');
-    if (plan.variant === 'flat-paint')
-        for (const reason of validateFlatPaintProof(metadata?.flatPaintProof)) reasons.push(reason);
 
-    if (!timedOut && exitCode !== 0 && exitCode !== 1) reasons.push(`unexpected-child-exit:${String(exitCode)}`);
+    const backendEvidence = metadata?.backendEvidence ?? null;
+    if (backendEvidence?.available !== true) reasons.push('missing-runtime-backend-evidence');
+    else if (typeof backendEvidence.glRenderer !== 'string' || backendEvidence.glRenderer === '')
+        reasons.push('missing-runtime-gl-renderer');
+    else if (!/swiftshader/i.test(backendEvidence.glRenderer)) reasons.push('runtime-backend-not-swiftshader');
+
+    for (const reason of validateSudokuRasterStyleProof(metadata?.sudokuStyleProof, plan.variant)) reasons.push(reason);
+
+    // The canonical gate is injected by the CLI (dynamic import in main) so
+    // this module never imports browser-performance.mjs in a cycle. Exit 1
+    // counts only when the same checkPerformance(sample, 'dom') fails solely
+    // on the median floor; exit 0 with a failing gate is inconsistent.
+    const gateAvailable = typeof checkPerformance === 'function';
+    const passesDomGate = (candidate) => {
+        try {
+            checkPerformance(candidate, 'dom');
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    if (!timedOut && exitCode === 1) {
+        if (!gateAvailable) reasons.push('performance-gate-check-unavailable');
+        else if (
+            !sample ||
+            !(sample.medianFrameMs > DOM_MEDIAN_FLOOR_MS) ||
+            passesDomGate(sample) !== false ||
+            passesDomGate({ ...sample, medianFrameMs: DOM_MEDIAN_FLOOR_MS }) !== true
+        )
+            reasons.push('exit1-not-sole-median-floor-failure');
+    } else if (!timedOut && exitCode === 0) {
+        if (!gateAvailable) reasons.push('performance-gate-check-unavailable');
+        else if (sample && passesDomGate(sample) === false) reasons.push('exit0-but-performance-gate-fails');
+    } else if (!timedOut) {
+        reasons.push(`unexpected-child-exit:${String(exitCode)}`);
+    }
 
     const comparable = reasons.length === 0;
     return {
@@ -363,6 +491,7 @@ export function classifySudokuRasterExperimentRun({ plan, exitCode, timedOut = f
         outputDir: plan.outputDir,
         browserArgs: metadata?.browserArgs ?? null,
         chromium: metadata?.chromium ?? null,
+        backendEvidence: metadata?.backendEvidence ?? null,
         metrics: sample
             ? {
                   playableMs: sample.playableMs ?? null,
@@ -386,9 +515,18 @@ export function classifySudokuRasterExperimentRun({ plan, exitCode, timedOut = f
 }
 
 export function summarizeSudokuRasterExperimentRuns(runs) {
+    const byLabel = new Map(runs.map((run) => [run.label, run]));
+    const baselinesComparable =
+        byLabel.get('baseline-before')?.comparable === true &&
+        byLabel.get('baseline-after')?.comparable === true;
+    const validContrasts = [];
+    if (baselinesComparable && byLabel.get('webgl-only')?.comparable === true) validContrasts.push('webgl-only');
+    if (baselinesComparable && byLabel.get('flat-paint')?.comparable === true) validContrasts.push('flat-paint');
     return {
         comparableLabels: runs.filter((run) => run.comparable).map((run) => run.label),
         excludedLabels: runs.filter((run) => !run.comparable).map((run) => run.label),
+        baselinesComparable,
+        validContrasts,
     };
 }
 
@@ -455,12 +593,29 @@ if (isMain) {
     }
     if (plans) {
         const revision = plans[0].env.BROWSER_PROFILE_SHA;
+        const { checkPerformance } = await import('./browser-performance.mjs');
         const runs = [];
         for (const plan of plans) {
             console.log(`Sudoku raster experiment ${plan.label} (${plan.variant}) starting`);
             const outcome = await runExperimentChild(plan);
             const profile = await readJsonOrNull(join(plan.outputDir, RASTER_EXPERIMENT_PROFILE_FILE));
             const metadata = await readJsonOrNull(join(plan.outputDir, RASTER_EXPERIMENT_METADATA_FILE));
+            let traceFileBytes = null;
+            let traceFileValid = false;
+            const rawTraceFile = profile?.trace?.rawTraceFile;
+            if (typeof rawTraceFile === 'string' && rawTraceFile !== '') {
+                try {
+                    const rawTrace = await readFile(join(plan.outputDir, rawTraceFile));
+                    traceFileBytes = rawTrace.length;
+                    const parsedTrace = JSON.parse(rawTrace.toString('utf8'));
+                    traceFileValid = Array.isArray(parsedTrace)
+                        ? true
+                        : Array.isArray(parsedTrace?.traceEvents);
+                } catch {
+                    traceFileBytes = null;
+                    traceFileValid = false;
+                }
+            }
             const result = classifySudokuRasterExperimentRun({
                 plan,
                 exitCode: outcome.exitCode,
@@ -468,6 +623,9 @@ if (isMain) {
                 profile,
                 metadata,
                 revision,
+                checkPerformance,
+                traceFileBytes,
+                traceFileValid,
             });
             runs.push({ ...result, durationMs: outcome.durationMs });
             console.log(
@@ -486,11 +644,14 @@ if (isMain) {
             runs,
             comparableLabels: summary.comparableLabels,
             excludedLabels: summary.excludedLabels,
+            baselinesComparable: summary.baselinesComparable,
+            validContrasts: summary.validContrasts,
             limitation:
                 'Raw traces are retained per variant for independent review. Measured-window marks are ' +
                 'attempted only in the document-token-guarded sampling document; after a journey reload ' +
                 'they record applied=false in each profile rasterExperiment field instead of being faked. ' +
-                'A comparable performance-gate exit is non-qualifying evidence, never a pass.',
+                'A comparable performance-gate exit is non-qualifying evidence, never a pass. ' +
+                'A contrast is valid only when both baselines and the variant run are themselves comparable.',
         };
         await mkdir(RASTER_EXPERIMENT_OUTPUT_ROOT, { recursive: true });
         await writeFile(
@@ -499,8 +660,9 @@ if (isMain) {
         );
         console.log(
             `Sudoku raster experiment summary: comparable=${summary.comparableLabels.join(',') || 'none'} ` +
-                `excluded=${summary.excludedLabels.join(',') || 'none'}`,
+                `excluded=${summary.excludedLabels.join(',') || 'none'} ` +
+                `validContrasts=${summary.validContrasts.join(',') || 'none'}`,
         );
-        process.exitCode = summary.comparableLabels.length > 0 ? 0 : 1;
+        process.exitCode = summary.validContrasts.length > 0 ? 0 : 1;
     }
 }

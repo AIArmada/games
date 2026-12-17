@@ -15,14 +15,15 @@ import { verifyPerformance } from './browser-performance.mjs';
 import { verifyAdmissionCookie } from './browser-admission.mjs';
 import {
     FLAT_PAINT_CSS,
-    FLAT_PAINT_SCREENSHOT_FILE,
     RASTER_EXPERIMENT_METADATA_FILE,
+    RASTER_STYLE_SCREENSHOT_FILE,
     collectSudokuFlatPaintProof,
+    collectSudokuRasterBackendEvidence,
     installSudokuRasterExperimentInit,
     resolveSudokuRasterExperiment,
     sudokuRasterBrowserArgs,
     sudokuRasterExperimentMetadata,
-    validateFlatPaintProof,
+    validateSudokuRasterStyleProof,
 } from './sudoku-raster-experiment.mjs';
 
 async function installPresentationWakeProbe(page) {
@@ -292,19 +293,21 @@ const browserArgs = sudokuRasterBrowserArgs(sudokuRasterVariant);
 const browser = await chromium.launch({
     args: browserArgs,
 });
-if (sudokuRasterVariant)
+let sudokuRasterMetadata = null;
+if (sudokuRasterVariant) {
+    sudokuRasterMetadata = {
+        ...sudokuRasterExperimentMetadata({
+            variant: sudokuRasterVariant,
+            browserArgs,
+            chromiumVersion: browser.version(),
+        }),
+        backendEvidence: await collectSudokuRasterBackendEvidence(browser),
+    };
     await writeFile(
         output + '/' + RASTER_EXPERIMENT_METADATA_FILE,
-        JSON.stringify(
-            sudokuRasterExperimentMetadata({
-                variant: sudokuRasterVariant,
-                browserArgs,
-                chromiumVersion: browser.version(),
-            }),
-            null,
-            2,
-        ) + '\n',
+        JSON.stringify(sudokuRasterMetadata, null, 2) + '\n',
     );
+}
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 if (sudokuRasterVariant)
     await context.addInitScript(installSudokuRasterExperimentInit, {
@@ -385,29 +388,32 @@ try {
         await page.setViewportSize({ width: 1280, height: 900 });
         const started = performance.now();
         await page.locator('a[href="/play/' + manifest.id + '"]').click();
-        if (sudokuRasterVariant === 'flat-paint' && manifest.id === 'sudoku') {
+        if (sudokuRasterVariant && manifest.id === 'sudoku') {
+            // Identical pre-trace readiness/proof/screenshot work for every
+            // variant, same viewport and paths, so no variant gets warmer
+            // page state or a different playableMs than the others.
             await page.getByTestId('sudoku-cell-80').waitFor();
             await page.locator('[data-testid^="sudoku-cell-"][data-given="true"]').first().waitFor();
-            const flatPaintProof = await page.evaluate(collectSudokuFlatPaintProof);
-            const flatPaintReasons = validateFlatPaintProof(flatPaintProof);
+            const sudokuStyleProof = await page.evaluate(collectSudokuFlatPaintProof);
+            const sudokuStyleReasons = validateSudokuRasterStyleProof(sudokuStyleProof, sudokuRasterVariant);
             let screenshot = null;
-            if (flatPaintReasons.length === 0) {
-                await page.screenshot({ path: output + '/' + FLAT_PAINT_SCREENSHOT_FILE, fullPage: true });
-                screenshot = FLAT_PAINT_SCREENSHOT_FILE;
+            if (sudokuStyleReasons.length === 0) {
+                await page.screenshot({ path: output + '/' + RASTER_STYLE_SCREENSHOT_FILE, fullPage: true });
+                screenshot = RASTER_STYLE_SCREENSHOT_FILE;
             }
+            const refreshedBackendEvidence = await collectSudokuRasterBackendEvidence(browser);
             await writeFile(
                 output + '/' + RASTER_EXPERIMENT_METADATA_FILE,
                 JSON.stringify(
                     {
-                        ...sudokuRasterExperimentMetadata({
-                            variant: sudokuRasterVariant,
-                            browserArgs,
-                            chromiumVersion: browser.version(),
-                        }),
-                        flatPaintProof: {
-                            ...flatPaintProof,
-                            passed: flatPaintReasons.length === 0,
-                            reasons: flatPaintReasons,
+                        ...sudokuRasterMetadata,
+                        backendEvidence: refreshedBackendEvidence.available
+                            ? refreshedBackendEvidence
+                            : sudokuRasterMetadata.backendEvidence,
+                        sudokuStyleProof: {
+                            ...sudokuStyleProof,
+                            passed: sudokuStyleReasons.length === 0,
+                            reasons: sudokuStyleReasons,
                             screenshot,
                         },
                     },
@@ -416,9 +422,9 @@ try {
                 ) + '\n',
             );
             assert.deepEqual(
-                flatPaintReasons,
+                sudokuStyleReasons,
                 [],
-                'Sudoku flat-paint proof failed before tracing: ' + flatPaintReasons.join('; '),
+                'Sudoku raster style proof failed before tracing: ' + sudokuStyleReasons.join('; '),
             );
         }
         const { default: verify, playable } = await import(pathToFileURL(resolve(directory, 'browser.test.mjs')).href);
