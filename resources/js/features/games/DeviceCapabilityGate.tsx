@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { GameManifest, GameMode, Locale } from './contracts';
 import { messages } from './localization';
 
-type Requirement = 'wasm' | 'webgl2';
+export type UnsupportedRequirement = 'wasm' | 'webgl2';
 
 let wasmSupported: boolean | undefined;
 let webgl2Supported: boolean | undefined;
@@ -38,7 +38,7 @@ function supportsWebgl2(): boolean {
     return webgl2Supported;
 }
 
-function unsupported(game: GameManifest, mode: GameMode): Requirement | null {
+export function unsupportedRequirement(game: GameManifest, mode: GameMode): UnsupportedRequirement | null {
     const capability = game.modes[mode];
     if (!capability) throw new Error('Undeclared gameplay capability');
     if (capability.runtime === 'rust-wasm' && !supportsWasm()) return 'wasm';
@@ -47,7 +47,7 @@ function unsupported(game: GameManifest, mode: GameMode): Requirement | null {
 }
 
 export function supportsGameMode(game: GameManifest, mode: GameMode): boolean {
-    return typeof window !== 'undefined' && unsupported(game, mode) === null;
+    return typeof window !== 'undefined' && unsupportedRequirement(game, mode) === null;
 }
 
 const subscribe = () => () => {};
@@ -67,7 +67,7 @@ export default function DeviceCapabilityGate({
 }) {
     const client = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
     const copy = messages[locale];
-    const result = client ? unsupported(game, mode) : undefined;
+    const result = client ? unsupportedRequirement(game, mode) : undefined;
 
     if (result === undefined) return <p role="status">{copy.loading}</p>;
     if (result === null) return children;

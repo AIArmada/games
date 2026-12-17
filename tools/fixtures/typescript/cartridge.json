@@ -14,6 +14,19 @@
                 "relationship": "solo",
                 "authority": "local",
                 "resultEligibility": "practice-only"
+            },
+            "local-turns": {
+                "minPlayers": 2,
+                "maxPlayers": 2,
+                "runtime": "typescript",
+                "renderer": "webgl2",
+                "inputs": ["keyboard", "touch", "pointer"],
+                "topology": "device",
+                "display": "shared",
+                "timing": "turn-based",
+                "relationship": "competitive",
+                "authority": "local",
+                "resultEligibility": "practice-only"
             }
         },
         "translations": {

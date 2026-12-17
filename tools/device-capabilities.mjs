@@ -29,38 +29,38 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
         }
     }
 
-    async function verifyBlocked(context, id, message, local = false) {
+    async function verifyBlocked(context, id, message, localLabel) {
         const page = await context.newPage();
         const requests = [];
         page.on('request', (request) => requests.push(new URL(request.url()).pathname));
         await page.goto(base + '/play/' + id);
         await page.getByRole('alert').filter({ hasText: message }).waitFor();
         await page.waitForLoadState('networkidle');
-        assertBlocked(requests, id, local);
+        assertBlocked(requests, id);
         await page.goto(base + '/');
         const link = page.locator('a[href="/play/' + id + '"]');
         await link.focus();
         await link.hover();
         await page.waitForLoadState('networkidle');
-        assertBlocked(requests, id, local);
+        assertBlocked(requests, id);
         await link.click();
         await page.getByRole('alert').filter({ hasText: message }).waitFor();
-        if (local) {
-            const button = page.getByRole('button', { name: 'Dua pemain pada peranti ini' });
+        if (localLabel) {
+            const button = page.getByRole('button', { name: localLabel, exact: true });
             await button.focus();
             await button.hover();
             await button.click();
             await page.getByRole('alert').filter({ hasText: message }).waitFor();
         }
         await page.waitForLoadState('networkidle');
-        assertBlocked(requests, id, local);
+        assertBlocked(requests, id, Boolean(localLabel));
         return page;
     }
 
     const withoutGraphics = await chromium.launch({ args: ['--disable-webgl'] });
     try {
         const context = await withoutGraphics.newContext({ locale: 'en-US' });
-        const page = await verifyBlocked(context, 'skyline-sprint', 'This 3D game requires WebGL 2');
+        const page = await verifyBlocked(context, 'skyline-sprint', 'This 3D game requires WebGL 2', 'Split-screen');
         assert.equal(await page.evaluate(() => document.createElement('canvas').getContext('webgl2') === null), true);
         await page.getByRole('link', { name: /All games/ }).click();
         await page.locator('a[href="/play/fast-tap"]').click();
@@ -74,7 +74,12 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
         await withoutWasm.addInitScript(() => {
             Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true });
         });
-        const page = await verifyBlocked(withoutWasm, 'fast-tap', 'Permainan ini memerlukan WebAssembly', true);
+        const page = await verifyBlocked(
+            withoutWasm,
+            'fast-tap',
+            'Permainan ini memerlukan WebAssembly',
+            'Dua pemain pada peranti ini',
+        );
         assert.equal(await page.evaluate(() => typeof WebAssembly), 'undefined');
     } finally {
         await withoutWasm.close();

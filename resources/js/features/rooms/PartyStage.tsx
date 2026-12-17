@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
 import CartridgeBoundary, { CartridgeFailure } from '../games/CartridgeBoundary';
-import DeviceCapabilityGate from '../games/DeviceCapabilityGate';
+import DeviceCapabilityGate, { supportsGameMode } from '../games/DeviceCapabilityGate';
 import type { GameManifest, Locale } from '../games/contracts';
 import { messages } from '../games/localization';
 import { findPartyCartridge, prefetchCartridge } from './cartridges';
@@ -13,6 +13,10 @@ import PlaylistHistory from './PlaylistHistory';
 import RoundScoreboard from './RoundScoreboard';
 import { canInclude, plannedRounds, playlistSelection } from './playlist-selection';
 import type { PlaylistLimits } from './playlist-selection';
+
+function prefetchPartyGame(game: GameManifest) {
+    if (game.modes.party && supportsGameMode(game, 'party')) void prefetchCartridge(game.id);
+}
 
 interface ClockAnchor {
     server: number;
@@ -111,9 +115,9 @@ export default function PartyStage({
     const roundGame = round ? games.find((game) => game.id === round.game) : undefined;
     useEffect(() => {
         if (!playlist || playlist.finished || playlist.cancelled) return;
-        const next = playlist.games[playlist.current];
-        if (next) void prefetchCartridge(next);
-    }, [playlist]);
+        const next = games.find((game) => game.id === playlist.games[playlist.current]);
+        if (next) prefetchPartyGame(next);
+    }, [games, playlist]);
     return (
         <div className="grid gap-4">
             {playlist && (
@@ -361,8 +365,8 @@ export default function PartyStage({
                                 busy || !eligible.includes(game) || !(playlistLimits.durationsMs[game.id] < remainingMs)
                             }
                             onClick={() => onStart(game.id)}
-                            onMouseEnter={() => void prefetchCartridge(game.id)}
-                            onFocus={() => void prefetchCartridge(game.id)}
+                            onMouseEnter={() => prefetchPartyGame(game)}
+                            onFocus={() => prefetchPartyGame(game)}
                             className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-50"
                         >
                             {copy.startGame} {game.translations[locale].title}
