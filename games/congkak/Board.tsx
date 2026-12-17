@@ -129,7 +129,7 @@ export default function Board({ locale, players }: GameProps & { players: 1 | 2 
                 disabled={!enabled}
                 onClick={() => sow(index)}
                 className={
-                    'flex aspect-square w-full touch-manipulation flex-col items-center justify-center gap-1 rounded-full bg-[#3d2310] p-1 shadow-[inset_0_3px_8px_rgba(0,0,0,0.65)] transition focus-visible:outline-4 focus-visible:outline-amber-200 ' +
+                    'flex aspect-square w-full touch-manipulation flex-col items-center justify-center gap-1 rounded-full bg-[#3d2310] p-1 shadow-[inset_0_3px_8px_rgba(0,0,0,0.65)] focus-visible:outline-4 focus-visible:outline-amber-200 ' +
                     (highlighted ? 'ring-4 ring-amber-300 ' : '') +
                     (enabled
                         ? 'ring-2 ring-amber-100/70 hover:bg-[#5a3418] cursor-pointer'
