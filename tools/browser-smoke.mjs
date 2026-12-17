@@ -1193,7 +1193,7 @@ try {
                 }, roomCode);
             }
             function tournamentSection(participant) {
-                return participant.getByRole('region', { name: 'Four-player tournament' });
+                return participant.getByRole('region', { name: 'Private tournament' });
             }
             const guestDetails = await Promise.all(
                 guests.map(async (participant) => {
@@ -1373,6 +1373,223 @@ try {
                 );
             }
             console.log('Browser four-player round-robin tournament passed');
+            await expandRoster(8);
+            assert.equal(guests.length, 8, 'Eight-player expansion must approve eight guests');
+            await page
+                .getByTestId('tournament-summary-brain-battle')
+                .filter({ hasText: '28 matches' })
+                .waitFor({ timeout: 15000 });
+            const eightGuestDetails = await Promise.all(
+                guests.map(async (participant) => {
+                    const snapshot = await snapshotFor(participant);
+                    const own = snapshot.players.find((player) => player.id === snapshot.own_id);
+                    assert.ok(own, 'Eight-player snapshot has no player number');
+                    return { participant, number: own.number };
+                }),
+            );
+            const eightPageByNumber = new Map(
+                eightGuestDetails.map(({ participant, number }) => [number, participant]),
+            );
+            const eightSortedNumbers = [...eightPageByNumber.keys()].sort((a, b) => a - b);
+            assert.equal(eightSortedNumbers.length, 8);
+            const eightIndexPairs = [
+                [0, 1],
+                [2, 7],
+                [3, 6],
+                [4, 5],
+                [0, 2],
+                [1, 3],
+                [4, 7],
+                [5, 6],
+                [0, 3],
+                [2, 4],
+                [1, 5],
+                [6, 7],
+                [0, 4],
+                [3, 5],
+                [2, 6],
+                [1, 7],
+                [0, 5],
+                [4, 6],
+                [3, 7],
+                [1, 2],
+                [0, 6],
+                [5, 7],
+                [1, 4],
+                [2, 3],
+                [0, 7],
+                [1, 6],
+                [2, 5],
+                [3, 4],
+            ];
+            const eightExpectedMatches = eightIndexPairs.map(([first, second]) => [
+                eightSortedNumbers[first],
+                eightSortedNumbers[second],
+            ]);
+            assert.equal(eightExpectedMatches.length, 28);
+            assert.equal(
+                new Set(eightExpectedMatches.map((pair) => pair.join('-'))).size,
+                28,
+                'Eight-player matches must be unique',
+            );
+            for (const number of eightSortedNumbers) {
+                assert.equal(
+                    eightExpectedMatches.flat().filter((value) => value === number).length,
+                    7,
+                    'Player ' + number + ' must play seven matches',
+                );
+            }
+            const eightParticipants = [page, ...guests, display];
+            const eightTournamentStarted = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/tournament/brain-battle'),
+            );
+            await page.getByRole('button', { name: 'Start tournament: Brain Battle', exact: true }).click();
+            const eightTournamentResponse = await eightTournamentStarted;
+            assert.ok(
+                eightTournamentResponse.ok(),
+                'Start eight-player tournament returned ' + eightTournamentResponse.status(),
+            );
+            const eightStarted = await eightTournamentResponse.json();
+            assert.equal(eightStarted.playlist.format, 'round-robin');
+            assert.deepEqual(eightStarted.playlist.matches, eightExpectedMatches);
+            assert.deepEqual(eightStarted.playlist.games, Array(28).fill('brain-battle'));
+            assert.equal(eightStarted.playlist.completed, 0);
+            const [eightWinnerNumber, eightLoserNumber] = eightExpectedMatches[0];
+            const eightWinnerPage = eightPageByNumber.get(eightWinnerNumber);
+            const eightLoserPage = eightPageByNumber.get(eightLoserNumber);
+            const eightNonParticipantPages = eightSortedNumbers
+                .filter((number) => !eightExpectedMatches[0].includes(number))
+                .map((number) => eightPageByNumber.get(number));
+            assert.equal(eightNonParticipantPages.length, 6);
+            const eightRoundId = eightStarted.round.id;
+            const eightRejectedStatus = eightNonParticipantPages[0].evaluate(
+                async ({ code, round }) => {
+                    const credential = JSON.parse(sessionStorage.getItem('party.credentials'));
+                    const response = await fetch('/api/rooms/' + code + '/rounds/' + round + '/inputs/1/0', {
+                        method: 'POST',
+                        headers: { 'X-Party-Admission': credential.channel, Accept: 'application/json' },
+                        credentials: 'same-origin',
+                    });
+                    return response.status;
+                },
+                { code: roomCode, round: eightRoundId },
+            );
+            const eightQuestionWaits = Promise.all(
+                eightParticipants.map((participant) =>
+                    participant
+                        .getByTestId('party-question-position')
+                        .filter({ hasText: '1/3' })
+                        .waitFor({ timeout: 15000 }),
+                ),
+            );
+            const eightProbe = eightRejectedStatus.then((status) => assert.equal(status, 409));
+            await Promise.all([eightQuestionWaits, eightProbe]);
+            const eightOptionChecks = [
+                { participant: eightWinnerPage, enabled: true },
+                { participant: eightLoserPage, enabled: true },
+                ...eightNonParticipantPages.map((participant) => ({ participant, enabled: false })),
+                { participant: page, enabled: false },
+                { participant: display, enabled: false },
+            ];
+            await Promise.all(
+                eightOptionChecks.map(async ({ participant, enabled }) => {
+                    assert.equal(
+                        await participant.getByTestId('party-quiz-option-0').isEnabled(),
+                        enabled,
+                        'First eight-player match options must reflect admission',
+                    );
+                }),
+            );
+            await answerQuestion(eightWinnerPage, true);
+            const eightTournamentStopped = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'DELETE' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/playlist'),
+            );
+            await page.getByRole('button', { name: 'Stop tournament', exact: true }).click();
+            const eightStoppedResponse = await eightTournamentStopped;
+            assert.ok(
+                eightStoppedResponse.ok(),
+                'Stop eight-player tournament returned ' + eightStoppedResponse.status(),
+            );
+            const eightStopped = await eightStoppedResponse.json();
+            assert.equal(eightStopped.playlist.format, 'round-robin');
+            assert.equal(eightStopped.playlist.cancelled, true);
+            assert.ok(
+                eightStopped.playlist.completed <= 1,
+                'Cancelling during the first match cannot complete later matches',
+            );
+            const eightWinnerPoints = eightStopped.playlist.completed === 1 ? 3 : 0;
+            assert.deepEqual(eightStopped.playlist.matches, eightExpectedMatches);
+            assert.equal(eightStopped.playlist.games.length, 28);
+            assert.equal(eightStopped.playlist.scores.length, 8);
+            for (const entry of eightStopped.playlist.scores) {
+                assert.equal(
+                    entry.points,
+                    entry.number === eightWinnerNumber ? eightWinnerPoints : 0,
+                    'Cancelled eight-player points must match only authoritative completed matches',
+                );
+            }
+            await Promise.all(
+                eightParticipants.map(async (participant) => {
+                    const section = tournamentSection(participant);
+                    await section.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
+                    await section
+                        .getByRole('status')
+                        .filter({ hasText: 'Tournament stopped' })
+                        .waitFor({ timeout: 15000 });
+                    await section
+                        .getByTestId('playlist-progress')
+                        .filter({ hasText: 'Match ' + eightStopped.playlist.current + '/28' })
+                        .waitFor({ timeout: 15000 });
+                }),
+            );
+            await eightWinnerPage.reload();
+            await tournamentSection(eightWinnerPage)
+                .getByRole('heading', { name: 'Tournament stopped' })
+                .waitFor({ timeout: 15000 });
+            await eightWinnerPage
+                .getByTestId('tournament-match-1')
+                .filter({ hasText: 'Player ' + eightWinnerNumber + ' vs Player ' + eightLoserNumber })
+                .waitFor({ timeout: 15000 });
+            await eightWinnerPage
+                .getByTestId('playlist-progress')
+                .filter({ hasText: 'Match ' + eightStopped.playlist.current + '/28' })
+                .waitFor({ timeout: 15000 });
+            const eightMatchTexts = await Promise.all(
+                eightParticipants.map(async (participant) =>
+                    (await participant.getByTestId('tournament-matches').textContent()).replaceAll(/\s+/g, ' ').trim(),
+                ),
+            );
+            assert.ok(
+                eightMatchTexts.every((text) => text === eightMatchTexts[0]),
+                'All roles see the same eight-player tournament matches',
+            );
+            await Promise.all(
+                eightParticipants.map(async (participant) => {
+                    const section = tournamentSection(participant);
+                    assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
+                    assert.equal(await section.locator('[data-testid="tournament-matches"] > li').count(), 28);
+                    await section
+                        .getByTestId('tournament-match-28')
+                        .filter({
+                            hasText:
+                                'Player ' + eightExpectedMatches[27][0] + ' vs Player ' + eightExpectedMatches[27][1],
+                        })
+                        .waitFor({ timeout: 15000 });
+                    await section
+                        .getByTestId('playlist-score-' + eightWinnerNumber)
+                        .filter({ hasText: eightWinnerPoints + ' Points' })
+                        .waitFor({ timeout: 15000 });
+                    assert.ok(
+                        !/champion/i.test(await section.textContent()),
+                        'Cancelled eight-player tournament must not declare a champion',
+                    );
+                }),
+            );
+            console.log('Browser eight-player round-robin tournament passed');
         }
         await shrinkRoster(1);
         if (!process.argv[2]) {

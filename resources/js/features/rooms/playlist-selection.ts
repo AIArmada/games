@@ -1,8 +1,12 @@
-export interface TournamentLimits {
+export interface TournamentConfiguration {
     playerCount: number;
     matchCount: number;
-    breakMs: number;
     games: { id: string; durationMs: number }[];
+}
+
+export interface TournamentLimits {
+    breakMs: number;
+    configurations: TournamentConfiguration[];
 }
 
 export interface PlaylistLimits {
@@ -15,10 +19,8 @@ export interface PlaylistLimits {
 }
 
 export function canStartTournament(limits: PlaylistLimits, players: number, remainingMs: number, id: string): boolean {
-    return (
-        players === limits.tournament.playerCount &&
-        limits.tournament.games.some((game) => game.id === id && game.durationMs < remainingMs)
-    );
+    const configuration = limits.tournament.configurations.find((entry) => entry.playerCount === players);
+    return Boolean(configuration?.games.some((game) => game.id === id && game.durationMs < remainingMs));
 }
 
 export function canInclude(selected: string[], id: string, limits: PlaylistLimits): boolean {

@@ -71,9 +71,21 @@ pub async fn page() -> Page {
             (id, super::rounds::PartyRound::duration(id).expect("party duration"))
         })
         .collect();
-    let tournament_games: Vec<_> = super::director::tournament_games()
-        .into_iter()
-        .map(|(id, duration_ms)| json!({"id": id, "durationMs": duration_ms}))
+    let tournament_configurations: Vec<_> = (super::director::MIN_TOURNAMENT_PLAYERS
+        ..=super::director::MAX_TOURNAMENT_PLAYERS)
+        .map(|players| {
+            let games: Vec<_> = super::director::tournament_games(players)
+                .into_iter()
+                .map(|(id, duration_ms)| json!({"id": id, "durationMs": duration_ms}))
+                .collect();
+            json!({
+                "playerCount": players,
+                "matchCount": super::director::tournament_pairs(players)
+                    .expect("bounded tournament player count")
+                    .len(),
+                "games": games,
+            })
+        })
         .collect();
     let playlist_limits = json!({
         "maxGames": super::director::MAX_SELECTED_GAMES,
@@ -82,10 +94,8 @@ pub async fn page() -> Page {
         "maxRounds": super::director::MAX_ROUNDS,
         "durationsMs": durations,
         "tournament": {
-            "playerCount": super::director::TOURNAMENT_PLAYER_COUNT,
-            "matchCount": super::director::TOURNAMENT_MATCH_COUNT,
             "breakMs": super::director::TOURNAMENT_BREAK_MS,
-            "games": tournament_games,
+            "configurations": tournament_configurations,
         },
     });
     let config = laravel::config();
