@@ -5,6 +5,7 @@ import {
     browserSessionPlan,
     DOM_BROWSER_LAUNCH_ARGS,
     FULL_GL_BROWSER_LAUNCH_ARGS,
+    runWithCleanup,
     shouldVerifyWebGL2Rendering,
     validateWebGL2Proof,
     verifyWebGL2Rendering,
@@ -209,7 +210,7 @@ await test('WebGL2 proof validation accepts only the exact clear pixel with no e
     }
 });
 
-function fakeBrowser({ result, evaluateError = null }) {
+function fakeBrowser({ result, evaluateError = null, closeError = null }) {
     const gotos = [];
     let closes = 0;
     return {
@@ -234,6 +235,7 @@ function fakeBrowser({ result, evaluateError = null }) {
                 },
                 async close() {
                     closes++;
+                    if (closeError) throw closeError;
                 },
             };
         },
@@ -260,4 +262,76 @@ await test('WebGL2 proof runner uses a fresh about:blank page and always closes 
     const broken = fakeBrowser({ result: validProof, evaluateError: failure });
     await assert.rejects(verifyWebGL2Rendering(broken), (error) => error === failure);
     assert.equal(broken.closes, 1);
+
+    const closeFailure = new Error('context close broke');
+    const unclosed = fakeBrowser({ result: validProof, closeError: closeFailure });
+    await assert.rejects(verifyWebGL2Rendering(unclosed), (error) => error === closeFailure);
+    assert.equal(unclosed.closes, 1);
+
+    const reported = [];
+    const originalError = console.error;
+    console.error = (...args) => reported.push(args);
+    try {
+        const doublyBroken = fakeBrowser({ result: validProof, evaluateError: failure, closeError: closeFailure });
+        await assert.rejects(verifyWebGL2Rendering(doublyBroken), (error) => error === failure);
+        assert.equal(doublyBroken.closes, 1);
+    } finally {
+        console.error = originalError;
+    }
+    assert.equal(reported.length, 1);
+    assert.match(String(reported[0][0]), /cleanup failed after operation failure/);
+    assert.equal(reported[0][1], closeFailure);
+});
+
+await test('cleanup helper fails closed on success and preserves the original failure otherwise', async () => {
+    let cleanups = 0;
+    const cleanup = async () => {
+        cleanups++;
+    };
+    assert.equal(await runWithCleanup(async () => 42, cleanup), 42);
+    assert.equal(cleanups, 1);
+
+    const closeFailure = new Error('close broke');
+    await assert.rejects(
+        runWithCleanup(async () => 42, async () => {
+            throw closeFailure;
+        }),
+        (error) => error === closeFailure,
+    );
+
+    const reported = [];
+    const originalError = console.error;
+    console.error = (...args) => reported.push(args);
+    try {
+        for (const reason of [new Error('journey broke'), 0, '', false, null]) {
+            await assert.rejects(
+                runWithCleanup(
+                    async () => {
+                        throw reason;
+                    },
+                    async () => {
+                        throw closeFailure;
+                    },
+                ),
+                (error) => error === reason,
+            );
+        }
+        await assert.rejects(
+            runWithCleanup(
+                async () => {
+                    throw 0;
+                },
+                cleanup,
+            ),
+            (error) => error === 0,
+        );
+    } finally {
+        console.error = originalError;
+    }
+    assert.equal(reported.length, 5);
+    for (const entry of reported) {
+        assert.match(String(entry[0]), /cleanup failed after operation failure/);
+        assert.equal(entry[1], closeFailure);
+    }
+    assert.equal(cleanups, 2);
 });

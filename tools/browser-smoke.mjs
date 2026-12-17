@@ -16,6 +16,7 @@ import { verifyAdmissionCookie } from './browser-admission.mjs';
 import {
     browserLaunchArgs,
     browserSessionPlan,
+    runWithCleanup,
     shouldVerifyWebGL2Rendering,
     verifyWebGL2Rendering,
 } from './browser-rendering.mjs';
@@ -349,9 +350,7 @@ async function verifyBrowserJourneys({ page, browser, context, base, output, err
         if (Object.keys(manifest.modes).filter((entry) => entry !== 'party').length > 1) {
             await page.getByRole('button', { name: label, exact: true }).click();
         }
-        const { default: verify, playable } = await import(
-            pathToFileURL(resolve(directory, 'local.test.mjs')).href
-        );
+        const { default: verify, playable } = await import(pathToFileURL(resolve(directory, 'local.test.mjs')).href);
         await verifyPerformance({
             page,
             output,
@@ -375,24 +374,33 @@ async function verifyBrowserJourneys({ page, browser, context, base, output, err
 }
 
 async function verifySupplementalDomJourneys({ chromium, base, selected, output, journeys }) {
-    const browser = await chromium.launch({ args: browserLaunchArgs('dom') });
+    const args = browserLaunchArgs('dom');
+    console.log('Browser lane launch', {
+        lane: 'dom',
+        args,
+        journeys: journeys.map(({ manifest, mode }) => manifest.id + ':' + mode),
+    });
+    const browser = await chromium.launch({ args });
     const domErrors = [];
     let page = null;
-    try {
-        const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-        await installLifecycleProbe(context);
-        page = await context.newPage();
-        page.on('pageerror', (error) => domErrors.push(error.message));
-        await verifyCatalog(page, base, selected, output, 'catalog-dom.png');
-        await verifyBrowserJourneys({ page, browser, context, base, output, errors: domErrors, journeys });
-        assert.deepEqual(domErrors, []);
-        console.log('Browser supplemental DOM journeys passed');
-    } catch (error) {
-        if (page) await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
-        throw error;
-    } finally {
-        await browser.close().catch(() => {});
-    }
+    await runWithCleanup(
+        async () => {
+            try {
+                const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+                await installLifecycleProbe(context);
+                page = await context.newPage();
+                page.on('pageerror', (error) => domErrors.push(error.message));
+                await verifyCatalog(page, base, selected, output, 'catalog-dom.png');
+                await verifyBrowserJourneys({ page, browser, context, base, output, errors: domErrors, journeys });
+                assert.deepEqual(domErrors, []);
+            } catch (error) {
+                if (page) await page.screenshot({ path: output + '/failure.png', fullPage: true }).catch(() => {});
+                throw error;
+            }
+        },
+        () => browser.close(),
+    );
+    console.log('Browser supplemental DOM journeys passed');
 }
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -431,7 +439,13 @@ try {
     if (plan.supplementalDom) {
         await verifySupplementalDomJourneys({ chromium, base, selected, output, journeys: plan.supplementalJourneys });
     }
-    browser = await chromium.launch({ args: browserLaunchArgs(plan.primaryLane) });
+    const primaryArgs = browserLaunchArgs(plan.primaryLane);
+    console.log('Browser lane launch', {
+        lane: plan.primaryLane,
+        args: primaryArgs,
+        journeys: plan.primaryJourneys.map(({ manifest, mode }) => manifest.id + ':' + mode),
+    });
+    browser = await chromium.launch({ args: primaryArgs });
     context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await installLifecycleProbe(context);
     page = await context.newPage();

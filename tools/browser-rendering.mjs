@@ -54,8 +54,7 @@ export function browserSessionPlan({ local, suite, scoped, selected }) {
     const domJourneys = split ? entries.filter(({ renderer }) => renderer === 'dom') : [];
     const fullJourneys = split ? entries.filter(({ renderer }) => renderer === 'webgl2') : entries;
     const partyModes = suite === 'all' || suite === 'party';
-    const partyApplicable =
-        partyModes && (!scoped || selected.some(({ manifest }) => Boolean(manifest.modes.party)));
+    const partyApplicable = partyModes && (!scoped || selected.some(({ manifest }) => Boolean(manifest.modes.party)));
     const needsFullPrimary =
         fullJourneys.length > 0 || (browserModes && !scoped) || partyApplicable || domJourneys.length === 0;
     const primaryLane = needsFullPrimary ? 'full' : 'dom';
@@ -70,6 +69,26 @@ export function browserSessionPlan({ local, suite, scoped, selected }) {
 
 export function shouldVerifyWebGL2Rendering({ local, exercisedWebGL2 }) {
     return local === true && exercisedWebGL2 === true;
+}
+
+export async function runWithCleanup(operation, cleanup) {
+    let result;
+    let failure;
+    let failed = false;
+    try {
+        result = await operation();
+    } catch (error) {
+        failed = true;
+        failure = error;
+    }
+    try {
+        await cleanup();
+    } catch (cleanupError) {
+        if (!failed) throw cleanupError;
+        console.error('Browser cleanup failed after operation failure', cleanupError);
+    }
+    if (failed) throw failure;
+    return result;
 }
 
 export function validateWebGL2Proof(result) {
@@ -108,18 +127,19 @@ function readWebGL2ClearPixel({ width, height, clearColor }) {
 
 export async function verifyWebGL2Rendering(browser) {
     const context = await browser.newContext();
-    try {
-        const page = await context.newPage();
-        await page.goto('about:blank');
-        const result = await page.evaluate(readWebGL2ClearPixel, {
-            width: WEBGL2_PROOF_WIDTH,
-            height: WEBGL2_PROOF_HEIGHT,
-            clearColor: WEBGL2_PROOF_CLEAR_COLOR,
-        });
-        const proof = validateWebGL2Proof(result);
-        console.log('Browser WebGL2 rendering proof passed', proof);
-        return proof;
-    } finally {
-        await context.close().catch(() => {});
-    }
+    return runWithCleanup(
+        async () => {
+            const page = await context.newPage();
+            await page.goto('about:blank');
+            const result = await page.evaluate(readWebGL2ClearPixel, {
+                width: WEBGL2_PROOF_WIDTH,
+                height: WEBGL2_PROOF_HEIGHT,
+                clearColor: WEBGL2_PROOF_CLEAR_COLOR,
+            });
+            const proof = validateWebGL2Proof(result);
+            console.log('Browser WebGL2 rendering proof passed', proof);
+            return proof;
+        },
+        () => context.close(),
+    );
 }
