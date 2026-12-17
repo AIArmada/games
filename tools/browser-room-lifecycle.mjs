@@ -48,6 +48,103 @@ async function installRealtimeProbe(context) {
     });
 }
 
+async function installAdmissionFetchProbe(context) {
+    await context.addInitScript(() => {
+        const records = [];
+        window.__admissionFetchProbe = { records };
+        const nativeFetch = window.fetch;
+        window.fetch = function (...args) {
+            const [input, init] = args;
+            const url = typeof input === 'string' ? input : input?.url;
+            const method = init?.method ?? (typeof input === 'string' ? undefined : input?.method) ?? 'GET';
+            if (!String(url).includes('/api/rooms') || String(method).toUpperCase() !== 'POST') {
+                return nativeFetch.apply(this, args);
+            }
+            const record = { aborted: false, abortedError: false };
+            records.push(record);
+            const signal = init?.signal ?? (typeof input === 'string' ? undefined : input?.signal);
+            if (signal) {
+                if (signal.aborted) record.aborted = true;
+                else
+                    signal.addEventListener(
+                        'abort',
+                        () => {
+                            record.aborted = true;
+                        },
+                        { once: true },
+                    );
+            }
+            return nativeFetch.apply(this, args).then(
+                (value) => value,
+                (error) => {
+                    if (error?.name === 'AbortError') record.abortedError = true;
+                    throw error;
+                },
+            );
+        };
+    });
+}
+
+function parseAdmissionCookie(headers, channel, secure) {
+    const name = (secure ? '__Host-party-' : 'party-') + channel;
+    const header = headers.find(
+        (entry) => entry.name.toLowerCase() === 'set-cookie' && entry.value.startsWith(name + '='),
+    );
+    if (!header) return null;
+    let value = header.value.split(';')[0].slice(name.length + 1).trim();
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    return { name, value };
+}
+
+async function cleanupTrackedRooms(browser, base, rooms) {
+    const failures = [];
+    for (const room of rooms) {
+        const label = 'room ' + room.code;
+        if (!room.channel || !room.cookieValue) {
+            failures.push(label + ': admission cookie was not captured from its creation response');
+            continue;
+        }
+        const context = await browser.newContext();
+        try {
+            const headers = {
+                'X-Party-Admission': room.channel,
+                Accept: 'application/json',
+                Cookie: room.cookieName + '=' + room.cookieValue,
+                Origin: base,
+            };
+            const path = base + '/api/rooms/' + room.code;
+            const before = await context.request.get(path, { headers, timeout: 10000 });
+            if (before.status() === 404) {
+                const removed = await context.request.delete(path, { headers, timeout: 10000 });
+                if (removed.status() !== 404) failures.push(label + ': delete returned ' + removed.status());
+                continue;
+            }
+            if (before.status() !== 200) {
+                failures.push(label + ': authenticated read returned ' + before.status());
+                continue;
+            }
+            const removed = await context.request.delete(path, { headers, timeout: 10000 });
+            if (removed.status() !== 200) {
+                failures.push(label + ': delete returned ' + removed.status());
+                continue;
+            }
+            const after = await context.request.get(path, { headers, timeout: 10000 });
+            if (after.status() !== 404) failures.push(label + ': read after delete returned ' + after.status());
+        } catch (error) {
+            failures.push(label + ': cleanup request failed (' + (error?.name ?? 'Error') + ')');
+        } finally {
+            await context.close().catch(() => {});
+        }
+    }
+    return failures;
+}
+
+function retainFailure(primaryError, cleanupFailures) {
+    if (primaryError instanceof Error && cleanupFailures.length)
+        primaryError.message += ' Cleanup failures: ' + cleanupFailures.join('; ');
+    return primaryError;
+}
+
 async function renderedSeconds(page) {
     return page.evaluate(() => {
         const section = [...document.querySelectorAll('section')].find((candidate) =>
@@ -79,8 +176,11 @@ async function storedCredentials(page) {
 }
 
 export async function verifyRoomLifecycle({ browser, base }) {
+    const secure = new URL(base).protocol === 'https:';
     const hostContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const guestContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const trackedRooms = [];
+    let primaryError = null;
     try {
         await installRealtimeProbe(guestContext);
         const host = await hostContext.newPage();
@@ -89,7 +189,23 @@ export async function verifyRoomLifecycle({ browser, base }) {
         host.on('pageerror', (error) => errors.push(error.message));
         guest.on('pageerror', (error) => errors.push(error.message));
         await host.goto(base + '/party');
+        const creation = host.waitForResponse(
+            (response) => response.url() === base + '/api/rooms' && response.request().method() === 'POST',
+        );
         await host.getByRole('button', { name: 'Create a room' }).click();
+        const created = await creation;
+        assert.ok(created.ok(), 'Room creation failed');
+        const admission = await created.json();
+        const trackedRoom = {
+            code: admission.code,
+            channel: admission.room.channel,
+            cookieName: null,
+            cookieValue: null,
+        };
+        trackedRooms.push(trackedRoom);
+        const captured = parseAdmissionCookie(await created.headersArray(), admission.room.channel, secure);
+        trackedRoom.cookieName = captured?.name ?? null;
+        trackedRoom.cookieValue = captured?.value ?? null;
         await host.getByRole('heading', { name: 'Host lobby' }).waitFor();
         const invite = await host.getByLabel('Invite link').inputValue();
         await guest.goto(invite);
@@ -179,136 +295,205 @@ export async function verifyRoomLifecycle({ browser, base }) {
         await host.getByRole('button', { name: 'Create a room' }).waitFor();
         assert.deepEqual(errors, []);
         console.log('Browser offline visibility socket lifecycle passed');
+    } catch (error) {
+        primaryError = error;
     } finally {
         await guestContext.close().catch(() => {});
         await hostContext.close().catch(() => {});
     }
+    const cleanupFailures = await cleanupTrackedRooms(browser, base, trackedRooms);
+    if (primaryError) throw retainFailure(primaryError, cleanupFailures);
+    assert.deepEqual(cleanupFailures, [], 'Tracked room cleanup must succeed');
 
     const staleContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
+    const staleTrackedRooms = [];
+    let upstreamContext = null;
+    let page = null;
+    let primaryStaleError = null;
+    let firstPending = true;
+    let handlerStarted = false;
+    let firstRoom = null;
+    let firstUpstreamError = null;
+    let firstFulfillResult = 'not-run';
+    let releaseFirst = () => {};
+    const firstHold = new Promise((resolve) => {
+        releaseFirst = resolve;
+    });
+    let markFirstReady;
+    const firstReady = new Promise((resolve) => {
+        markFirstReady = resolve;
+    });
+    let markFirstSettled;
+    const firstSettled = new Promise((resolve) => {
+        markFirstSettled = resolve;
+    });
+    const createUrl = base + '/api/rooms';
     try {
         await installLifecycleProbe(staleContext);
-        const page = await staleContext.newPage();
+        await installAdmissionFetchProbe(staleContext);
+        page = await staleContext.newPage();
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));
-        const createUrl = base + '/api/rooms';
-        let firstPending = true;
-        let firstAdmission = null;
-        let releaseFirst;
-        const firstHold = new Promise((resolve) => {
-            releaseFirst = resolve;
-        });
-        let markFirstReady;
-        const firstReady = new Promise((resolve) => {
-            markFirstReady = resolve;
-        });
-        let markFirstSettled;
-        const firstSettled = new Promise((resolve) => {
-            markFirstSettled = resolve;
-        });
+        upstreamContext = await browser.newContext();
         await page.route(createUrl, async (route) => {
             if (route.request().method() !== 'POST' || !firstPending) {
                 await route.continue();
                 return;
             }
             firstPending = false;
+            handlerStarted = true;
             try {
-                const upstream = await route.fetch();
+                const upstream = await upstreamContext.request.fetch(route.request(), { timeout: 10000 });
                 try {
                     const parsed = JSON.parse((await upstream.body()).toString());
-                    firstAdmission = { code: parsed.code, channel: parsed.room?.channel };
+                    firstRoom = {
+                        code: parsed.code,
+                        channel: parsed.room?.channel ?? null,
+                        cookieName: null,
+                        cookieValue: null,
+                    };
+                    staleTrackedRooms.push(firstRoom);
+                    const captured = parseAdmissionCookie(
+                        await upstream.headersArray(),
+                        firstRoom.channel,
+                        secure,
+                    );
+                    firstRoom.cookieName = captured?.name ?? null;
+                    firstRoom.cookieValue = captured?.value ?? null;
                 } catch {
-                    firstAdmission = null;
+                    firstRoom = null;
                 }
                 markFirstReady();
                 await firstHold;
-                await route.fulfill({ response: upstream });
-            } catch {
+                try {
+                    await route.fulfill({ response: upstream });
+                    firstFulfillResult = 'fulfilled';
+                } catch (error) {
+                    firstFulfillResult = 'rejected: ' + (error?.message ?? String(error));
+                }
+            } catch (error) {
+                firstUpstreamError = error;
+                firstFulfillResult = 'upstream-failed';
                 markFirstReady();
             } finally {
                 markFirstSettled();
             }
         });
-        try {
-            await page.goto(base + '/party');
-            const documentBefore = await lifecycleSnapshot(page);
-            await page.getByRole('button', { name: 'Create a room' }).click();
-            await firstReady;
-            assert.ok(firstAdmission?.channel, 'Held admission response must come from the real server');
-            await page.locator('a[href="/"]').first().click();
-            await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
-            await page.getByRole('link', { name: 'Private party', exact: true }).click();
-            await page.getByRole('button', { name: 'Create a room' }).waitFor();
-            assert.equal(
-                (await lifecycleSnapshot(page)).documentId,
-                documentBefore.documentId,
-                'Away and back navigation must stay in the same document',
-            );
-            const secondCreation = page.waitForResponse(
-                (response) => response.url() === createUrl && response.request().method() === 'POST',
-            );
-            await page.getByRole('button', { name: 'Create a room' }).click();
-            const secondResponse = await secondCreation;
-            assert.ok(secondResponse.ok(), 'Second room creation failed');
-            const secondAdmission = await secondResponse.json();
-            await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
-            assert.equal(await page.getByTestId('party-code').textContent(), secondAdmission.code);
-            assert.deepEqual(await storedCredentials(page), {
-                code: secondAdmission.code,
-                channel: secondAdmission.room.channel,
-            });
-            releaseFirst();
-            await firstSettled;
-            const staleWrite = await page
-                .waitForFunction(
-                    (channel) => {
-                        try {
-                            return JSON.parse(sessionStorage.getItem('party.credentials'))?.channel === channel;
-                        } catch {
-                            return false;
-                        }
-                    },
-                    firstAdmission.channel,
-                    { timeout: 2000, polling: 100 },
-                )
-                .then(() => true)
-                .catch(() => false);
-            assert.equal(staleWrite, false, 'Released first admission must not overwrite newer storage');
-            assert.equal(await page.getByTestId('party-code').textContent(), secondAdmission.code);
-            assert.deepEqual(await storedCredentials(page), {
-                code: secondAdmission.code,
-                channel: secondAdmission.room.channel,
-            });
-            await page.reload();
-            await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
-            assert.equal(await page.getByTestId('party-code').textContent(), secondAdmission.code);
-            assert.deepEqual(errors, []);
-            console.log('Browser stale admission lifecycle passed');
-        } finally {
-            releaseFirst();
-            await page.unroute(createUrl).catch(() => {});
-            const candidates = [];
-            if (firstAdmission) candidates.push(firstAdmission);
-            const current = await storedCredentials(page).catch(() => null);
-            if (current && !candidates.some((candidate) => candidate.channel === current.channel)) {
-                candidates.push({ code: current.code, channel: current.channel });
-            }
-            const cookies = await staleContext.cookies(createUrl).catch(() => []);
-            for (const candidate of candidates) {
-                const cookie = cookies.find((entry) => entry.name.endsWith(candidate.channel));
-                if (!cookie) continue;
-                await page.request
-                    .delete(createUrl + '/' + candidate.code, {
-                        headers: {
-                            'X-Party-Admission': candidate.channel,
-                            Cookie: cookie.name + '=' + cookie.value,
-                            Accept: 'application/json',
-                        },
-                        timeout: 10000,
-                    })
-                    .catch(() => {});
-            }
-        }
+        await page.goto(base + '/party');
+        const documentBefore = await lifecycleSnapshot(page);
+        await page.getByRole('button', { name: 'Create a room' }).click();
+        await firstReady;
+        if (firstUpstreamError) throw firstUpstreamError;
+        assert.ok(
+            firstRoom?.channel && firstRoom.cookieValue,
+            'Held admission response must come from the real server with its admission cookie',
+        );
+        await page.waitForFunction(() => window.__admissionFetchProbe?.records?.[0] !== undefined, undefined, {
+            timeout: 15000,
+        });
+        await page.locator('a[href="/"]').first().click();
+        await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+        await page.getByRole('link', { name: 'Private party', exact: true }).click();
+        await page.getByRole('button', { name: 'Create a room' }).waitFor();
+        assert.equal(
+            (await lifecycleSnapshot(page)).documentId,
+            documentBefore.documentId,
+            'Away and back navigation must stay in the same document',
+        );
+        await page.waitForFunction(
+            () => {
+                const record = window.__admissionFetchProbe?.records?.[0];
+                return Boolean(record && (record.aborted || record.abortedError));
+            },
+            undefined,
+            { timeout: 5000 },
+        );
+        const jarBeforeRelease = await staleContext.cookies(createUrl);
+        assert.equal(
+            jarBeforeRelease.some((cookie) => cookie.name === firstRoom.cookieName),
+            false,
+            'Held admission cookie must not be installed before browser delivery',
+        );
+        const secondCreation = page.waitForResponse(
+            (response) => response.url() === createUrl && response.request().method() === 'POST',
+        );
+        await page.getByRole('button', { name: 'Create a room' }).click();
+        const secondResponse = await secondCreation;
+        assert.ok(secondResponse.ok(), 'Second room creation failed');
+        const secondAdmission = await secondResponse.json();
+        const secondRoom = {
+            code: secondAdmission.code,
+            channel: secondAdmission.room.channel,
+            cookieName: null,
+            cookieValue: null,
+        };
+        staleTrackedRooms.push(secondRoom);
+        const secondCaptured = parseAdmissionCookie(
+            await secondResponse.headersArray(),
+            secondRoom.channel,
+            secure,
+        );
+        secondRoom.cookieName = secondCaptured?.name ?? null;
+        secondRoom.cookieValue = secondCaptured?.value ?? null;
+        assert.ok(secondRoom.cookieValue, 'Second admission response must carry its admission cookie');
+        await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+        assert.equal(await page.getByTestId('party-code').textContent(), secondAdmission.code);
+        assert.deepEqual(await storedCredentials(page), {
+            code: secondAdmission.code,
+            channel: secondAdmission.room.channel,
+        });
+        const jarBeforeReleaseSecond = await staleContext.cookies(createUrl);
+        assert.ok(
+            jarBeforeReleaseSecond.some((cookie) => cookie.name === secondRoom.cookieName),
+            'Second admission cookie must be installed by browser delivery',
+        );
+        assert.equal(
+            jarBeforeReleaseSecond.some((cookie) => cookie.name === firstRoom.cookieName),
+            false,
+            'Held admission cookie must stay undelivered while held',
+        );
+        releaseFirst();
+        await firstSettled;
+        assert.ok(
+            firstFulfillResult === 'fulfilled' ||
+                /abort|cancel|clos|destroy|invalid|no longer|already|intercept/i.test(firstFulfillResult),
+            'Held route release must fulfill or fail from cancellation, got: ' + firstFulfillResult,
+        );
+        const staleWrite = await page
+            .waitForFunction(
+                (channel) => {
+                    try {
+                        return JSON.parse(sessionStorage.getItem('party.credentials'))?.channel === channel;
+                    } catch {
+                        return false;
+                    }
+                },
+                firstRoom.channel,
+                { timeout: 2000, polling: 100 },
+            )
+            .then(() => true)
+            .catch(() => false);
+        assert.equal(staleWrite, false, 'Released first admission must not overwrite newer storage');
+        assert.equal(await page.getByTestId('party-code').textContent(), secondAdmission.code);
+        assert.deepEqual(await storedCredentials(page), {
+            code: secondAdmission.code,
+            channel: secondAdmission.room.channel,
+        });
+        await page.reload();
+        await page.getByRole('heading', { name: 'Host lobby' }).waitFor();
+        assert.equal(await page.getByTestId('party-code').textContent(), secondAdmission.code);
+        assert.deepEqual(errors, []);
+        console.log('Browser stale admission lifecycle passed');
+    } catch (error) {
+        primaryStaleError = error;
     } finally {
+        releaseFirst();
+        if (handlerStarted) await firstSettled;
+        if (page) await page.unroute(createUrl).catch(() => {});
+        if (upstreamContext) await upstreamContext.close().catch(() => {});
         await staleContext.close().catch(() => {});
     }
+    const staleCleanupFailures = await cleanupTrackedRooms(browser, base, staleTrackedRooms);
+    if (primaryStaleError) throw retainFailure(primaryStaleError, staleCleanupFailures);
+    assert.deepEqual(staleCleanupFailures, [], 'Tracked stale-phase room cleanup must succeed');
 }
