@@ -131,8 +131,7 @@ await test('visibility sampling times out a hung evaluation and swallows its lat
     try {
         const late = await samplePageVisibility(
             {
-                evaluate: () =>
-                    new Promise((_, reject) => setTimeout(() => reject(new Error('late boom')), 30)),
+                evaluate: () => new Promise((_, reject) => setTimeout(() => reject(new Error('late boom')), 30)),
             },
             { timeoutMs: 5 },
         );

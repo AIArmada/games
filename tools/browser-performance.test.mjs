@@ -616,7 +616,9 @@ await test('failed profile rewrite preserves the pending profile and leaves no t
     const gate = deferred();
     try {
         directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-atomic-'));
-        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        const session = fakeTraceSession(
+            traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }),
+        );
         run = verifyPerformance(performanceArgs(fakePerformancePage(session), directory, () => gate.promise));
         run.catch(() => {});
         const pending = await waitForPendingProfile(directory);
@@ -652,10 +654,16 @@ await test('profile journey writes failed diagnostics promptly when sampling fai
     let directory = null;
     try {
         directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-samplefail-'));
-        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        const session = fakeTraceSession(
+            traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }),
+        );
         await assert.rejects(
             verifyPerformance(
-                performanceArgs(fakePerformancePage(session, { failSampling: true }), directory, () => new Promise(() => {})),
+                performanceArgs(
+                    fakePerformancePage(session, { failSampling: true }),
+                    directory,
+                    () => new Promise(() => {}),
+                ),
             ),
             /sampling broke/,
         );
@@ -678,15 +686,14 @@ await test('profile journey stops sampling promptly on an early falsy verify fai
     let directory = null;
     try {
         directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-earlyfail-'));
-        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
-        const page = fakePerformancePage(session);
-        await assert.rejects(
-            verifyPerformance(performanceArgs(page, directory, () => Promise.reject(0))),
-            (error) => {
-                assert.equal(error, 0);
-                return true;
-            },
+        const session = fakeTraceSession(
+            traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }),
         );
+        const page = fakePerformancePage(session);
+        await assert.rejects(verifyPerformance(performanceArgs(page, directory, () => Promise.reject(0))), (error) => {
+            assert.equal(error, 0);
+            return true;
+        });
         await waitFor(() => page.completedSampleChunks >= 1, 'first sampling chunk to complete');
         await flushTicks();
         assert.equal(page.startedSampleChunks, 1);
@@ -709,7 +716,9 @@ await test('profile journey writes early-failure diagnostics without sampling en
     let directory = null;
     try {
         directory = await mkdtemp(join(tmpdir(), 'browser-performance-profile-hungvis-'));
-        const session = fakeTraceSession(traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }));
+        const session = fakeTraceSession(
+            traceChunks({ traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] }),
+        );
         const page = fakePerformancePage(session, { hangEndVisibility: true });
         await assert.rejects(
             verifyPerformance(
