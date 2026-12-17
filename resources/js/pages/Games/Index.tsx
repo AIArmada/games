@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { browserModes, modeIds } from '../../features/games/contracts';
 import type { GameManifest } from '../../features/games/contracts';
 import { messages, modeLabel, useLocale } from '../../features/games/localization';
+import GlassHeroArt from '../../features/games/GlassHeroArt';
 import PortalLayout from '../../features/games/PortalLayout';
 import { prefetchCartridge } from '../../features/games/cartridges';
 import { supportsGameMode } from '../../features/games/DeviceCapabilityGate';
@@ -15,16 +16,21 @@ export default function Index({ games }: { games: GameManifest[] }) {
     return (
         <PortalLayout locale={locale} onLocaleChange={setLocale}>
             <Head title={copy.home} />
-            <section className="overflow-hidden rounded-[2rem] bg-[#196f62] p-7 text-white sm:p-12">
-                <p className="mb-4 text-sm font-bold tracking-widest text-[#fbe293] uppercase">{copy.eyebrow}</p>
-                <h1 className="max-w-2xl text-5xl leading-none font-black tracking-tight sm:text-7xl">
-                    {copy.headline}
-                </h1>
-                <p className="mt-6 max-w-lg text-lg text-[#e2f5ed]">{copy.intro}</p>
+            <section className="glass-hero grid items-center gap-8 overflow-hidden rounded-[2rem] p-6 sm:p-10">
+                <div className="min-w-0">
+                    <p className="mb-4 text-sm font-bold tracking-widest text-[#0b6259] uppercase">{copy.eyebrow}</p>
+                    <h1 className="max-w-2xl min-w-0 text-[clamp(2.5rem,6vw,4.5rem)] leading-none font-black tracking-tight break-words text-[#102d32]">
+                        {copy.headline}
+                    </h1>
+                    <p className="mt-6 max-w-lg text-lg text-[#33544f]">{copy.intro}</p>
+                </div>
+                <div className="glass-hero-art min-w-0 overflow-hidden rounded-[1.75rem] border border-white/60 shadow-[0_24px_48px_rgba(11,98,89,0.18)]">
+                    <GlassHeroArt />
+                </div>
             </section>
             <a
                 href="/offline/index.html"
-                className="mt-6 inline-block rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white"
+                className="glass-action glass-action-primary mt-6 inline-block rounded-full px-6 py-3"
             >
                 {locale === 'ms' ? 'Perpustakaan luar talian' : 'Offline game library'}
             </a>
@@ -44,7 +50,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                             href={direct ? '/play/' + game.id : '/party'}
                             onMouseEnter={prefetch}
                             onFocus={prefetch}
-                            className="group overflow-hidden rounded-3xl border border-[#e5ddcd] bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg focus-visible:outline-4 focus-visible:outline-[#196f62] motion-reduce:transform-none"
+                            className="glass-card group overflow-hidden rounded-[1.75rem]"
                         >
                             <img
                                 src={thumbnailFor(game.id)}
@@ -53,7 +59,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                 className="aspect-video w-full object-cover"
                             />
                             <div className="p-5">
-                                <p className="text-sm font-bold text-[#196f62]">
+                                <p className="text-sm font-bold text-[#0b6259]">
                                     {translation.category}
                                     {' · ' +
                                         modeIds(game)
@@ -62,7 +68,7 @@ export default function Index({ games }: { games: GameManifest[] }) {
                                 </p>
                                 <h3 className="mt-2 text-2xl font-black">{translation.title}</h3>
                                 <p className="mt-2 text-[#51645e]">{translation.description}</p>
-                                <span className="mt-5 inline-block rounded-xl bg-[#196f62] px-4 py-2 font-bold text-white">
+                                <span className="glass-action glass-action-primary mt-5 inline-block rounded-full px-5 py-2">
                                     {direct ? copy.play : copy.party}
                                 </span>
                             </div>

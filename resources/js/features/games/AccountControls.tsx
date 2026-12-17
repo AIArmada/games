@@ -7,13 +7,13 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
     const { authenticated } = usePage<{ authenticated: boolean }>().props;
 
     return (
-        <div className={expanded ? 'mt-3 grid gap-3' : 'flex items-center gap-2'}>
+        <div className={expanded ? 'mt-3 grid gap-3' : 'flex flex-wrap items-center gap-2'}>
             {expanded && <p className="text-sm text-[#51645e]">{copy.appAccountBody}</p>}
             {authenticated ? (
                 <>
                     <div className="min-w-0">
                         {expanded && <p className="text-sm text-[#51645e]">{copy.signedIn}</p>}
-                        <Link href="/account" className="block max-w-48 truncate font-bold underline">
+                        <Link href="/account" className="block max-w-48 truncate text-xs font-bold underline sm:text-sm">
                             {copy.myAccount}
                         </Link>
                     </div>
@@ -21,7 +21,7 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
                         href="/logout"
                         method="post"
                         as="button"
-                        className="rounded-xl border border-[#196f62] px-4 py-2 text-sm font-bold text-[#196f62]"
+                        className="glass-action glass-action-secondary rounded-full px-3 py-2 text-xs sm:px-4 sm:text-sm"
                     >
                         {copy.signOut}
                     </Link>
@@ -29,7 +29,7 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
             ) : (
                 <Link
                     href="/login"
-                    className="inline-block rounded-xl bg-[#196f62] px-4 py-3 text-center text-sm font-bold text-white"
+                    className="glass-action glass-action-primary inline-block rounded-full px-4 py-3 text-center text-xs sm:px-5 sm:text-sm"
                 >
                     {copy.signIn}
                 </Link>

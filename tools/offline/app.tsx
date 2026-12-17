@@ -146,25 +146,25 @@ function App() {
     const ms = locale === 'ms';
 
     return (
-        <div className="min-h-dvh bg-[#fff8ee] text-[#182b29]">
+        <div className="glass-shell min-h-dvh">
             <SkipToContent locale={locale} />
-            <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6">
-                <a href="/" className="text-xl font-black text-[#196f62]">
+            <header className="glass-surface mx-3 mt-3 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-[1.75rem] px-4 py-3 min-[641px]:mx-6 lg:mx-auto">
+                <a href="/" className="glass-brand text-xl font-black">
                     {copy.brand}
                 </a>
-                <GameMenuButton locale={locale} className="bg-[#196f62]/10 text-[#196f62] hover:bg-[#196f62]/20" />
+                <GameMenuButton locale={locale} className="glass-action glass-action-secondary" />
                 <label className="flex items-center gap-2 font-semibold">
                     {copy.language}
                     <LocaleSelect
                         locale={locale}
                         onLocaleChange={setLocale}
-                        className="rounded-xl border border-[#d9d4c9] bg-white p-2"
+                        className="glass-action glass-action-secondary rounded-full px-4 py-2"
                     />
                 </label>
             </header>
-            <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-5 pb-12">
+            <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-5 pt-6 pb-12">
                 <h1 className="text-3xl font-black">{ms ? 'Permainan luar talian' : 'Offline game library'}</h1>
-                <p role="status" data-testid="offline-status" className="mt-3 font-bold text-[#196f62]">
+                <p role="status" data-testid="offline-status" className="mt-3 font-bold text-[#0b6259]">
                     {state === 'ready'
                         ? ms
                             ? 'Pustaka sedia'
@@ -183,7 +183,11 @@ function App() {
                         : 'Download games here to play without internet. Updates may require a new download. No online rooms or result submission. Bookmark this page or add it to your home screen using your browser.'}
                 </p>
                 {state === 'failed' && (
-                    <button type="button" onClick={retry} className="rounded-xl bg-[#196f62] p-3 font-bold text-white">
+                    <button
+                        type="button"
+                        onClick={retry}
+                        className="glass-action glass-action-primary rounded-full px-5 py-3"
+                    >
                         {ms ? 'Cuba lagi' : 'Try again'}
                     </button>
                 )}
@@ -192,7 +196,7 @@ function App() {
                         <button
                             type="button"
                             onClick={() => setSelected(undefined)}
-                            className="mb-5 font-bold text-[#196f62]"
+                            className="glass-action glass-action-secondary mb-5 rounded-full px-4 py-2"
                         >
                             ← {copy.home}
                         </button>
@@ -219,7 +223,7 @@ function App() {
                                 ),
                             ];
                             return (
-                                <article key={game.id} className="rounded-2xl border border-[#e5ddcd] bg-white p-5">
+                                <article key={game.id} className="glass-card rounded-[1.75rem] p-5">
                                     <h2 className="text-xl font-black">{title}</h2>
                                     <p className="mt-2 text-sm">
                                         {browserModes(game)
@@ -234,7 +238,7 @@ function App() {
                                                     data-testid={'offline-game-' + game.id}
                                                     disabled={busy === game.id || supportedModes === 0}
                                                     onClick={() => setSelected(game)}
-                                                    className="rounded-xl bg-[#196f62] px-4 py-3 font-bold text-white disabled:opacity-60"
+                                                    className="glass-action glass-action-primary rounded-full px-5 py-3 disabled:opacity-60"
                                                 >
                                                     {ms ? 'Main' : 'Play'} · {title}
                                                 </button>
@@ -248,7 +252,7 @@ function App() {
                                                         : undefined
                                                 }
                                                 disabled={Boolean(busy) || packAction === null}
-                                                className="rounded-xl bg-[#196f62]/10 px-4 py-3 font-bold text-[#196f62] disabled:opacity-60"
+                                                className="glass-action glass-action-secondary rounded-full px-4 py-3 disabled:opacity-60"
                                                 onClick={() => updateGame(game.id)}
                                             >
                                                 {busy === game.id ? (ms ? 'Sila tunggu…' : 'Please wait…') : action}

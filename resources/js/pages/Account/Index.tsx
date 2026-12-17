@@ -9,24 +9,24 @@ export default function Account() {
     return (
         <PortalLayout locale={locale} onLocaleChange={setLocale} hideAccount>
             <Head title={copy.myAccount} />
-            <section className="mx-auto grid max-w-lg gap-4 rounded-3xl border border-[#e5ddcd] bg-white p-6">
+            <section className="glass-surface glass-surface-thick mx-auto grid max-w-lg gap-4 rounded-[2rem] p-6">
                 <h1 className="text-3xl font-black">{copy.myAccount}</h1>
-                <div className="rounded-xl bg-[#e4f1ed] p-4">
+                <div className="glass-surface rounded-2xl p-4">
                     <p className="font-bold">{account.name}</p>
                     <p className="break-all text-sm">{account.email}</p>
                 </div>
                 <p>{copy.accountResults}</p>
-                <Link href="/party" className="rounded-xl bg-[#196f62] p-3 text-center font-bold text-white">
+                <Link href="/party" className="glass-action glass-action-primary rounded-full p-3 text-center">
                     {copy.privatePlay}
                 </Link>
-                <Link href="/" className="text-center font-bold text-[#196f62] underline">
+                <Link href="/" className="text-center font-bold text-[#0b6259] underline">
                     {copy.home}
                 </Link>
                 <Link
                     href="/logout"
                     method="post"
                     as="button"
-                    className="rounded-xl border border-[#196f62] p-3 font-bold text-[#196f62]"
+                    className="glass-action glass-action-secondary rounded-full p-3"
                 >
                     {copy.signOut}
                 </Link>
