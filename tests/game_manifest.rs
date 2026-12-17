@@ -96,19 +96,28 @@ fn supported_locale_translations_are_exact_unique_and_roundtrip() {
     for locale in ["en", "ms"] {
         let mut manifest = valid();
         manifest["translations"].as_object_mut().unwrap().remove(locale);
-        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "missing {locale}");
+        assert!(
+            Manifest::parse("test-game", &manifest.to_string()).is_err(),
+            "missing {locale}"
+        );
     }
     for locale in ["zh-Hans", "ta", "EN", "en-US", "ms-MY", " en", "ms ", ""] {
         let mut manifest = valid();
         manifest["translations"][locale] = manifest["translations"]["en"].clone();
-        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "extra {locale:?}");
+        assert!(
+            Manifest::parse("test-game", &manifest.to_string()).is_err(),
+            "extra {locale:?}"
+        );
     }
     for (remove, add) in [("en", "EN"), ("en", "en-US"), ("ms", "MS"), ("ms", "ms-MY")] {
         let mut manifest = valid();
         let translation = manifest["translations"][remove].clone();
         manifest["translations"].as_object_mut().unwrap().remove(remove);
         manifest["translations"][add] = translation;
-        assert!(Manifest::parse("test-game", &manifest.to_string()).is_err(), "{add} replaces {remove}");
+        assert!(
+            Manifest::parse("test-game", &manifest.to_string()).is_err(),
+            "{add} replaces {remove}"
+        );
     }
     for locale in ["en", "ms"] {
         for field in ["title", "description", "category"] {
@@ -131,7 +140,10 @@ fn supported_locale_translations_are_exact_unique_and_roundtrip() {
         );
         assert_ne!(duplicate, text);
         let error = Manifest::parse("test-game", &duplicate).err().unwrap();
-        assert!(error.contains("duplicate translation locale"), "duplicate {locale}: {error}");
+        assert!(
+            error.contains("duplicate translation locale"),
+            "duplicate {locale}: {error}"
+        );
     }
 }
 
