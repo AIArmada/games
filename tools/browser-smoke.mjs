@@ -1659,18 +1659,33 @@ try {
                 assert.equal(await participant.getByTestId('relay-signal-0').count(), 0);
             }
             assert.equal(await page.getByTestId('relay-signal-0').count(), 0);
-            await circuitCurrent.participant.getByRole('status').filter({ hasText: 'Your turn' }).waitFor({ timeout: 15000 });
-            await circuitCurrent.participant
-                .getByTestId('relay-signal-' + circuitReady.round.data.target)
-                .click();
-            for (const participant of circuitParticipants) {
-                await snapshotUntil(participant, (snapshot) => snapshot.round?.data?.progress === 1);
-            }
             const circuitNext = circuitPlayers[1];
             const circuitChannel = await circuitNext.participant.evaluate(
                 () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
             );
             await circuitNext.participant.context().setOffline(true);
+            const offlineSnapshotStatus = await circuitNext.participant.evaluate(async (code) => {
+                try {
+                    const credential = JSON.parse(sessionStorage.getItem('party.credentials'));
+                    const response = await fetch('/api/rooms/' + code, {
+                        headers: { 'X-Party-Admission': credential.channel, Accept: 'application/json' },
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        signal: AbortSignal.timeout(5000),
+                    });
+                    return response.status;
+                } catch {
+                    return null;
+                }
+            }, roomCode);
+            assert.equal(offlineSnapshotStatus, null, 'Offline guest must not fetch a snapshot');
+            await circuitCurrent.participant.getByRole('status').filter({ hasText: 'Your turn' }).waitFor({ timeout: 15000 });
+            await circuitCurrent.participant
+                .getByTestId('relay-signal-' + circuitReady.round.data.target)
+                .click();
+            for (const participant of [page, circuitCurrent.participant, display]) {
+                await snapshotUntil(participant, (snapshot) => snapshot.round?.data?.progress === 1);
+            }
             await circuitNext.participant.context().setOffline(false);
             await circuitNext.participant.reload();
             await circuitNext.participant.getByRole('heading', { name: 'You are in!' }).waitFor({ timeout: 15000 });

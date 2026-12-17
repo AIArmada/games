@@ -1164,8 +1164,33 @@ mod tests {
         assert_eq!(expired.resumable.as_ref().unwrap().closed_at, Some(deadline));
         assert!(expired.round.is_none());
         assert!(expired.completed_round.is_none());
-        room.start_round("circuit-relay", "ordinary".into(), deadline, 1).unwrap();
+        // Only one second remains in this room, so even a terminal session cannot be
+        // replaced by a 33-second ordinary round here.
+        assert!(room.start_round("circuit-relay", "ordinary".into(), deadline, 1).is_err());
         assert!(room.stop_resumable("round", deadline + 1).is_err());
-        assert_eq!(room.snapshot(Role::Host, deadline).round.as_ref().unwrap().id, "ordinary");
+
+        let mut replacement_room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 2_000);
+        replacement_room
+            .join("one".into(), "PAIR01".into(), &token('a'), AdmissionKind::Player, 0)
+            .unwrap();
+        replacement_room.approve("one", 0).unwrap();
+        replacement_room
+            .join("two".into(), "PAIR02".into(), &token('b'), AdmissionKind::Player, 0)
+            .unwrap();
+        replacement_room.approve("two", 0).unwrap();
+        replacement_room
+            .start_resumable("circuit-relay", "round".into(), opened, 1)
+            .unwrap();
+        assert!(
+            replacement_room.start_round("circuit-relay", "ordinary".into(), deadline - 1, 1).is_err()
+        );
+        replacement_room
+            .start_round("circuit-relay", "ordinary".into(), deadline, 1)
+            .unwrap();
+        assert!(replacement_room.stop_resumable("round", deadline + 1).is_err());
+        assert_eq!(
+            replacement_room.snapshot(Role::Host, deadline).round.as_ref().unwrap().id,
+            "ordinary"
+        );
     }
 }

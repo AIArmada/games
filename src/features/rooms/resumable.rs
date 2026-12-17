@@ -695,4 +695,55 @@ mod tests {
         cancelled_mismatch["closure"] = serde_json::json!({"kind": "cancelled", "at": OPENED - 1});
         assert!(serde_json::from_value::<Resumable>(cancelled_mismatch).is_err());
     }
+
+    #[test]
+    fn stored_session_rejects_ineligible_circuit_and_signal_rosters() {
+        let canonical = serde_json::to_value(opened()).unwrap();
+        for players in [
+            serde_json::json!([{"id": "a", "number": 1}]),
+            serde_json::json!([
+                {"id": "a", "number": 1},
+                {"id": "b", "number": 2},
+                {"id": "c", "number": 3},
+                {"id": "d", "number": 4},
+                {"id": "e", "number": 5},
+            ]),
+            serde_json::json!([
+                {"id": "a", "number": 1},
+                {"id": "b", "number": 2},
+                {"id": "c", "number": 3},
+                {"id": "d", "number": 4},
+                {"id": "e", "number": 5},
+                {"id": "f", "number": 6},
+                {"id": "g", "number": 7},
+                {"id": "h", "number": 8},
+            ]),
+        ] {
+            let mut invalid = canonical.clone();
+            invalid["round"]["state"]["turns"]["players"] = players;
+            assert!(serde_json::from_value::<Resumable>(invalid).is_err());
+        }
+
+        let signal = serde_json::to_value(signal_opened()).unwrap();
+        let mut three_players = signal.clone();
+        three_players["round"]["state"]["teams"]["orders"][0]["players"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        assert!(serde_json::from_value::<Resumable>(three_players).is_err());
+
+        let mut five_players = signal.clone();
+        five_players["round"]["state"]["teams"]["orders"][0]["players"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"id": "e", "number": 5}));
+        assert!(serde_json::from_value::<Resumable>(five_players).is_err());
+
+        let mut eight_players = signal.clone();
+        eight_players["round"]["state"]["teams"]["orders"][0]["players"] =
+            serde_json::json!([{"id": "a", "number": 1}, {"id": "c", "number": 3}, {"id": "e", "number": 5}]);
+        eight_players["round"]["state"]["teams"]["orders"][1]["players"] =
+            serde_json::json!([{"id": "b", "number": 2}, {"id": "d", "number": 4}, {"id": "f", "number": 6}]);
+        assert!(serde_json::from_value::<Resumable>(eight_players).is_err());
+    }
 }

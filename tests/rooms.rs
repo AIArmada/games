@@ -1842,13 +1842,9 @@ async fn resumable_circuit_recovers_past_normal_deadline_and_completes_once(app:
         async { app.post(&input).party(&players[0]).await },
         async { app.post(&input).party(&players[0]).await },
     );
-    let concurrent = [first.json(), second.json()];
-    assert_eq!(
-        concurrent.iter().filter(|body| body.get("round").is_some()).count(),
-        1,
-        "exactly one same-sequence concurrent input may be accepted"
-    );
-    assert_eq!(concurrent.iter().filter(|body| body.get("round").is_none()).count(), 1);
+    let mut statuses = vec![first.status().as_u16(), second.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 409], "exactly one same-sequence concurrent input may be accepted");
 
     app.travel(40.seconds());
     let current = app.get(&path).party(&players[1]).await;
