@@ -1930,6 +1930,97 @@ mod tests {
     }
 
     #[laravel::test(app = crate::testing::create_without_database)]
+    async fn overflow_rejection_fails_without_ack_when_canonical_session_disallows_round() -> laravel::Result<()> {
+        let (room, _) = room_with_round("pulse-dash", 2, 20_000, 120);
+        let key = storage::key("TEST")?;
+        assert!(storage::create(&key, &room).await?);
+        let generation = room.instance().to_owned();
+        let lease = storage::lease_key("TEST", "round-test")?;
+        let owner_token = token();
+        assert!(storage::acquire_lease(&lease, &owner_token, LEASE_TTL_MS).await?);
+        let mut messages = redis::default_connection()?
+            .subscribe(storage::output_channel("TEST", "round-test")?)
+            .await?;
+
+        let hub = Hub::new();
+        let initial = storage::version(&key).await?.unwrap();
+        hub.expected_rev.store(initial.rev, Ordering::SeqCst);
+        storage::change_from(&key, None, |room, at| {
+            room.start_round("pulse-dash", "round-other".into(), at, 1)
+                .map_err(|_| laravel::abort(409))?;
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        let stored = storage::version(&key).await?.unwrap();
+        assert_eq!(stored.generation, generation);
+        assert_ne!(stored.rev, initial.rev);
+        assert!(!stored.room.session_allows("round-test"));
+
+        let (sender, mut receiver) = mpsc::channel(1);
+        enqueue(
+            &sender,
+            Command::Input {
+                admission: "player-0".into(),
+                sequence: 1,
+                value: 0,
+            },
+        )
+        .await
+        .unwrap();
+        match enqueue(
+            &sender,
+            Command::Input {
+                admission: "player-0".into(),
+                sequence: 87,
+                value: 0,
+            },
+        )
+        .await
+        {
+            Err(EnqueueError::Overflow { admission, sequence }) => {
+                assert_eq!(admission, "player-0");
+                assert_eq!(sequence, 87);
+            }
+            _ => panic!("input on a full queue must overflow to the rejection helper"),
+        }
+
+        assert!(
+            publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 87)
+                .await
+                .is_err(),
+            "a canonical session that disallows the round must fail the rejection"
+        );
+        match receiver.recv().await {
+            Some(Command::Input { admission, sequence, .. }) => {
+                assert_eq!(admission, "player-0");
+                assert_eq!(sequence, 1);
+            }
+            _ => panic!("queued input changed while rejecting overflow"),
+        }
+        assert!(matches!(receiver.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+
+        storage::change_from(&key, None, |room, at| {
+            room.start_round("pulse-dash", "round-test".into(), at + 60_000, 1)
+                .map_err(|_| laravel::abort(409))?;
+            Ok(storage::Change::Save(()))
+        })
+        .await?;
+        assert!(storage::version(&key).await?.unwrap().room.session_allows("round-test"));
+        publish_overflow_rejection(&hub, "TEST", "round-test", &generation, &owner_token, "player-0", 88).await?;
+        let received = tokio::time::timeout(Duration::from_secs(2), messages.next())
+            .await
+            .expect("overflow rejection after session restoration")
+            .expect("redis message");
+        let received: serde_json::Value = received.json()?;
+        assert_eq!(received["items"][0]["sequence"].as_u64(), Some(88));
+        assert_eq!(received["items"][0]["accepted"].as_bool(), Some(false));
+
+        let _: i64 = redis::default_connection()?.command("DEL").arg(&lease).await?;
+        drop(messages);
+        Ok(())
+    }
+
+    #[laravel::test(app = crate::testing::create_without_database)]
     async fn playlist_round_actor_starts_ready_and_accepts_inputs() -> laravel::Result<()> {
         let now = now_ms();
         let mut room = Room::new("TEST".into(), str::uuid7().to_string(), &token(), now / 1_000 + 120);

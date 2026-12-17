@@ -225,6 +225,21 @@ fn welcome_close(room: &Room, credential: &Credential, at: i64, id: &str) -> Opt
     None
 }
 
+/// Adopt the initial watch room only when it belongs to the generation admitted at the
+/// handshake. A watch room from any other generation is rejected before it can authorize or
+/// project a frame for this socket.
+fn adopt_initial_room(
+    initial: Option<std::sync::Arc<Room>>,
+    admitted: Room,
+    admitted_generation: &str,
+) -> Option<std::sync::Arc<Room>> {
+    match initial {
+        Some(room) if room.instance() == admitted_generation => Some(room),
+        Some(_) => None,
+        None => Some(std::sync::Arc::new(admitted)),
+    }
+}
+
 /// Project a non-terminal frame. While the authoritative terminal checkpoint is pending, the
 /// projection time clamps to the final live instant so no provisional completion, next playlist
 /// round or terminal score can leak before the fenced finalization.
@@ -344,10 +359,15 @@ async fn run(session: Session) {
         reservation,
         subscription,
     } = session;
+    let admitted_generation = room.instance().to_owned();
     let mut latest = subscription.latest.clone();
     let mut signals = subscription.signals.subscribe();
     let initial = latest.borrow().as_ref().map(std::sync::Arc::clone);
-    let mut current = initial.unwrap_or_else(|| std::sync::Arc::new(room));
+    let Some(mut current) = adopt_initial_room(initial, room, &admitted_generation) else {
+        close(&mut socket, 4403, "round superseded").await;
+        reservation.release().await;
+        return;
+    };
     let mut last_frame = Instant::now();
     let mut recovery_attempted = false;
     let mut renewal = tokio::time::interval(RENEW_PERIOD);
@@ -366,32 +386,41 @@ async fn run(session: Session) {
             return;
         }
     };
-    let at = now_ms();
-    let mut finished = false;
-    let mut terminal: Option<Snapshot> = None;
+    let mut at = 0;
     match storage::read(&key).await {
-        Ok(Some(canonical)) if canonical.instance() == current.instance() => {
-            finished = storage::finalized(&code, &id).await.unwrap_or(false);
-            if finished {
+        Ok(Some(canonical)) if canonical.instance() == admitted_generation.as_str() => {
+            if storage::finalized(&code, &id).await.unwrap_or(false) {
                 // The marker may have landed after the canonical read above; reload the
                 // committed room so the terminal projection uses canonical state, not watch.
                 // An already-admitted socket may receive that exact old terminal at the fixed
                 // end even after a later round has started; a revoked admission or a changed
                 // generation still closes before any terminal projection.
                 match storage::read(&key).await {
-                    Ok(Some(committed)) if committed.instance() == current.instance() => {
+                    Ok(Some(committed)) if committed.instance() == admitted_generation.as_str() => {
+                        let at = now_ms();
                         let Some(role) = credential.role(&committed, at) else {
                             close(&mut socket, 4403, "admission revoked").await;
                             reservation.release().await;
                             return;
                         };
+                        if at < ends_at {
+                            close(&mut socket, 1012, "terminal frame unavailable").await;
+                            reservation.release().await;
+                            return;
+                        }
                         let Some(snapshot) = terminal_snapshot(&committed, role, &id, ends_at) else {
                             close(&mut socket, 1012, "terminal frame unavailable").await;
                             reservation.release().await;
                             return;
                         };
-                        terminal = Some(snapshot);
-                        current = std::sync::Arc::new(committed);
+                        let _ = send(
+                            &mut socket,
+                            json(serde_json::json!({ "t": "end", "snapshot": snapshot })),
+                        )
+                        .await;
+                        close(&mut socket, 1000, "round complete").await;
+                        reservation.release().await;
+                        return;
                     }
                     Ok(_) => {
                         close(&mut socket, 4403, "round superseded").await;
@@ -406,6 +435,7 @@ async fn run(session: Session) {
                     }
                 }
             } else {
+                at = now_ms();
                 // Admission and round identity are canonical. A higher simulation revision in the
                 // watch cache must never resurrect a revoked admission or a superseded round.
                 if let Some(code) = welcome_close(&canonical, &credential, at, &id) {
@@ -440,46 +470,19 @@ async fn run(session: Session) {
         reservation.release().await;
         return;
     };
-    if finished && terminal.is_none() {
-        close(&mut socket, 1012, "terminal frame unavailable").await;
-        reservation.release().await;
-        return;
-    }
-    let welcome = match terminal {
-        Some(snapshot) => snapshot,
-        None => projection(&current, role, at, ends_at),
-    };
+    let welcome = projection(&current, role, at, ends_at);
     // Immutable admission identity from the authenticated welcome. Ack signals broadcast to
     // every socket in the process; prefiltering on this ID avoids a full role reauthorization
     // and projection on every unrelated recipient (host, displays, other players).
     let own_admission = welcome.own_id.clone();
     let mut last_revision = welcome.revision;
-    if !current_round(&welcome, &id) && !finished {
+    if !current_round(&welcome, &id) {
         close(&mut socket, 4409, "round superseded").await;
         reservation.release().await;
         return;
     }
-    if finished
-        && welcome
-            .completed_round
-            .as_ref()
-            .is_none_or(|completed| completed.id != id)
-    {
-        close(&mut socket, 1012, "terminal frame unavailable").await;
-        reservation.release().await;
-        return;
-    }
     if at >= ends_at {
-        if finished {
-            let _ = send(
-                &mut socket,
-                json(serde_json::json!({ "t": "end", "snapshot": welcome })),
-            )
-            .await;
-            close(&mut socket, 1000, "round complete").await;
-        } else {
-            close(&mut socket, 1012, "terminal frame unavailable").await;
-        }
+        close(&mut socket, 1012, "terminal frame unavailable").await;
         reservation.release().await;
         return;
     }
@@ -502,7 +505,7 @@ async fn run(session: Session) {
             signal = signals.recv() => {
                 match signal {
                     Ok(Signal::End) => {
-                        recover_connection(&mut socket, &key, &code, &id, &credential, current.instance(), ends_at)
+                        recover_connection(&mut socket, &key, &code, &id, &credential, &admitted_generation, ends_at)
                             .await;
                         break 'connection;
                     }
@@ -527,7 +530,7 @@ async fn run(session: Session) {
                     }
                     Ok(Signal::Ack { .. }) => continue,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        recover_connection(&mut socket, &key, &code, &id, &credential, current.instance(), ends_at)
+                        recover_connection(&mut socket, &key, &code, &id, &credential, &admitted_generation, ends_at)
                             .await;
                         break 'connection;
                     }
@@ -603,7 +606,7 @@ async fn run(session: Session) {
                         if let Err(error) = actor::publish_input(
                             &code,
                             &id,
-                            current.instance(),
+                            &admitted_generation,
                             admission,
                             seq,
                             value,
@@ -648,6 +651,10 @@ async fn run(session: Session) {
                 if room.revision() < last_revision {
                     continue;
                 }
+                if room.instance() != admitted_generation.as_str() {
+                    close(&mut socket, 4403, "round superseded").await;
+                    break 'connection;
+                }
                 let at = now_ms();
                 let Some(role) = credential.role(&room, at) else {
                     close(&mut socket, 4403, "admission revoked").await;
@@ -688,7 +695,7 @@ async fn run(session: Session) {
             _ = watchdog.tick() => {
                 let at = now_ms();
                 if at >= ends_at + END_GRACE_MS {
-                    recover_connection(&mut socket, &key, &code, &id, &credential, current.instance(), ends_at)
+                    recover_connection(&mut socket, &key, &code, &id, &credential, &admitted_generation, ends_at)
                         .await;
                     break 'connection;
                 }
@@ -1095,6 +1102,43 @@ mod tests {
         }
         let terminal = room.snapshot_filtered(role, ends_at, Some(&id));
         assert_eq!(terminal.completed_round.as_ref().unwrap().id, id);
+    }
+
+    #[test]
+    fn initial_watch_generation_and_fresh_welcome_expiry_are_rechecked() {
+        let at = 1_800_000_000_000;
+        let (room, credential, id) = pulse_room(at);
+        let admitted_generation = room.instance().to_owned();
+        let clone_room = |room: &Room| -> Room {
+            serde_json::from_value(serde_json::to_value(room).unwrap()).unwrap()
+        };
+
+        let same_watch = std::sync::Arc::new(clone_room(&room));
+        let adopted = adopt_initial_room(Some(same_watch.clone()), clone_room(&room), &admitted_generation)
+            .expect("same-generation watch room is adopted");
+        assert!(std::sync::Arc::ptr_eq(&adopted, &same_watch));
+
+        let (other_room, _, _) = pulse_room(at);
+        assert_ne!(other_room.instance(), admitted_generation.as_str());
+        assert!(
+            adopt_initial_room(Some(std::sync::Arc::new(other_room)), clone_room(&room), &admitted_generation)
+                .is_none(),
+            "a watch room from another generation must be rejected before adoption"
+        );
+
+        let admitted = adopt_initial_room(None, clone_room(&room), &admitted_generation)
+            .expect("the admitted room is used when no watch room exists");
+        assert_eq!(admitted.instance(), admitted_generation.as_str());
+
+        assert_eq!(welcome_close(&room, &credential, at, &id), None);
+        let expires_at = room.expires_at * 1_000;
+        assert!(credential.role(&room, expires_at - 1).is_some());
+        assert!(credential.role(&room, expires_at).is_none());
+        assert_eq!(
+            welcome_close(&room, &credential, expires_at, &id),
+            Some(4403),
+            "authorization must be evaluated at the fresh time after canonical reads"
+        );
     }
 
     #[test]
