@@ -941,10 +941,10 @@ mod tests {
         assert_eq!(seed_reservation(&requested, &stale_token, 5).await?, 1);
         assert_eq!(expire_reservation(&requested).await?, 1);
 
-        assert!(
-            Reservation::acquire("requested", "round-0").await.is_err(),
-            "the current limit of four admits no replacement while four are live"
-        );
+        match Reservation::acquire("requested", "round-0").await {
+            Ok(_) => panic!("the current limit of four admits no replacement while four are live"),
+            Err(error) => assert_eq!(error.status(), StatusCode::TOO_MANY_REQUESTS),
+        }
         let live_members: Vec<String> = live.iter().map(|(member, _)| member.clone()).collect();
         let members = reservation_members().await?;
         let fields = reservation_token_fields().await?;
