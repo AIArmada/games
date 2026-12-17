@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { runWithBrowserTrace } from './browser-performance-profile.mjs';
 import { createTracedJourney } from './browser-performance.mjs';
+import { browserLaunchArgs } from './browser-rendering.mjs';
 
 // CI-only real-CDP protocol check for the diagnostic trace path. This is a
 // protocol assertion on an about:blank page, not a performance measurement:
@@ -10,7 +11,7 @@ import { createTracedJourney } from './browser-performance.mjs';
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright');
 const browser = await chromium.launch({
-    args: ['--enable-precise-memory-info', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: browserLaunchArgs('dom'),
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 try {
