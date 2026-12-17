@@ -56,7 +56,10 @@ await test('variant allowlist accepts only the three fixed experiments', () => {
 await test('variant guards require sudoku slug, profile env, solo-local suite and a local URL before launch', () => {
     const base = { env: validEnv('webgl-only'), slug: 'sudoku', pageUrl: LOCAL_URL, suite: 'solo-local' };
     assert.equal(resolveSudokuRasterExperiment(base), 'webgl-only');
-    assert.equal(resolveSudokuRasterExperiment({ ...base, pageUrl: 'http://localhost:8000/play/sudoku' }), 'webgl-only');
+    assert.equal(
+        resolveSudokuRasterExperiment({ ...base, pageUrl: 'http://localhost:8000/play/sudoku' }),
+        'webgl-only',
+    );
     assert.equal(resolveSudokuRasterExperiment({ ...base, pageUrl: 'http://[::1]:8000/play/sudoku' }), 'webgl-only');
     assert.throws(() => resolveSudokuRasterExperiment({ ...base, slug: 'fast-tap' }), /exact selected slug sudoku/);
     assert.throws(() => resolveSudokuRasterExperiment({ ...base, slug: undefined }), /exact selected slug sudoku/);
@@ -81,9 +84,9 @@ await test('webgl-only swaps exactly the angle flag and nothing else', () => {
     const args = sudokuRasterBrowserArgs('webgl-only');
     assert.equal(args.length, BASELINE_BROWSER_ARGS.length);
     assert.deepEqual(
-        args.map((arg, index) => (arg === BASELINE_BROWSER_ARGS[index] ? null : index)).filter(
-            (index) => index !== null,
-        ),
+        args
+            .map((arg, index) => (arg === BASELINE_BROWSER_ARGS[index] ? null : index))
+            .filter((index) => index !== null),
         [BASELINE_BROWSER_ARGS.indexOf('--use-angle=swiftshader')],
     );
     assert.ok(args.includes('--use-angle=swiftshader-webgl'));
@@ -99,7 +102,9 @@ await test('flat-paint CSS removes only the blurred board shadow and cell gradie
     assert.ok(FLAT_PAINT_CSS.includes('[data-conflict="true"]'));
     assert.ok(FLAT_PAINT_CSS.includes('[data-highlighted="true"]'));
     assert.equal(FLAT_PAINT_MIN_CONTRAST_RATIO, 3);
-    const rules = FLAT_PAINT_CSS.split('}').map((rule) => rule.trim()).filter(Boolean);
+    const rules = FLAT_PAINT_CSS.split('}')
+        .map((rule) => rule.trim())
+        .filter(Boolean);
     for (const rule of rules) {
         const selector = rule.slice(0, rule.indexOf('{')).trim();
         for (const part of selector.split(',').map((entry) => entry.trim()))
@@ -127,8 +132,7 @@ await test('flat-paint CSS removes only the blurred board shadow and cell gradie
             .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
         return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
     };
-    const givenConflictContrast =
-        (luminanceHex('#fffbeb') + 0.05) / (luminanceHex('#be123c') + 0.05);
+    const givenConflictContrast = (luminanceHex('#fffbeb') + 0.05) / (luminanceHex('#be123c') + 0.05);
     assert.ok(givenConflictContrast >= 3, `given+conflict contrast ${givenConflictContrast}`);
 });
 
@@ -159,7 +163,9 @@ await test('style proof validation is per-variant and fails closed without fabri
     assert.deepEqual(validateSudokuRasterStyleProof(baselinePassing, 'baseline'), []);
     assert.deepEqual(validateSudokuRasterStyleProof(baselinePassing, 'webgl-only'), []);
     assert.deepEqual(validateSudokuRasterStyleProof(null, 'baseline'), ['missing-style-proof']);
-    assert.deepEqual(validateSudokuRasterStyleProof({ ...flatPassing, cellCount: 80 }, 'flat-paint'), ['cell-count:80']);
+    assert.deepEqual(validateSudokuRasterStyleProof({ ...flatPassing, cellCount: 80 }, 'flat-paint'), [
+        'cell-count:80',
+    ]);
     assert.ok(
         validateSudokuRasterStyleProof({ ...flatPassing, boardShadowIsFlat: false }, 'flat-paint').includes(
             'board-blurred-shadow-not-removed',
@@ -181,8 +187,7 @@ await test('style proof validation is per-variant and fails closed without fabri
 
 await test('style proof compares browser-normalized shadows and canvas-converted colors', () => {
     const canonicalFlat = 'rgba(120, 90, 20, 0.35) 0px 0px 0px 1px inset';
-    const canonicalOriginal =
-        'rgba(0, 0, 0, 0.35) 0px 18px 40px 0px, rgba(120, 90, 20, 0.35) 0px 0px 0px 1px inset';
+    const canonicalOriginal = 'rgba(0, 0, 0, 0.35) 0px 18px 40px 0px, rgba(120, 90, 20, 0.35) 0px 0px 0px 1px inset';
     const darkCellColors = ['oklch(0.45 0.06 210)', 'oklch(0.55 0.07 150)', 'oklch(0.6 0.08 80)'];
     const colorBytes = new Map([
         ['rgb(230, 215, 168)', [230, 215, 168, 255]],
@@ -522,7 +527,12 @@ await test('classification only compares complete proven runs', () => {
 
     const floorProfile = completeProfile('baseline');
     floorProfile.sample = { ...floorProfile.sample, medianFrameMs: 50 };
-    const floor = classifyRun({ plan: baseline, exitCode: 1, profile: floorProfile, metadata: completeMetadata('baseline') });
+    const floor = classifyRun({
+        plan: baseline,
+        exitCode: 1,
+        profile: floorProfile,
+        metadata: completeMetadata('baseline'),
+    });
     assert.equal(floor.comparable, true);
     assert.equal(floor.classification, 'comparable-nonqualifying-performance-gate');
 
@@ -700,15 +710,11 @@ await test('contrasts require both baselines comparable and proven-equal backend
 
     const supplementaryOnly = summarizeSudokuRasterExperimentRuns([
         run('baseline-before', true, baselineSignature),
-        run(
-            'webgl-only',
-            true,
-            {
-                ...baselineSignature,
-                glRenderer: 'Some Other Renderer',
-                traceCommandLineAngle: '--use-angle=swiftshader-webgl',
-            },
-        ),
+        run('webgl-only', true, {
+            ...baselineSignature,
+            glRenderer: 'Some Other Renderer',
+            traceCommandLineAngle: '--use-angle=swiftshader-webgl',
+        }),
         run('flat-paint', true, baselineSignature),
         run('baseline-after', true, baselineSignature),
     ]);
@@ -802,7 +808,7 @@ await test('CI wire runs the experiment once in browser-solo-local and preserves
             "SUDOKU_RASTER_EXPERIMENT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'experiment/132-sudoku-raster-cost' && 'true' || 'false' }}",
         ),
     );
-    const soloLocal = ci.slice(ci.indexOf("if [[ \"$CI_SUITE\" == browser-solo-local ]]"));
+    const soloLocal = ci.slice(ci.indexOf('if [[ "$CI_SUITE" == browser-solo-local ]]'));
     const preserved = soloLocal.indexOf('node tools/browser-performance-profile.mjs run-preserved');
     const experiment = soloLocal.indexOf('node tools/sudoku-raster-experiment.mjs');
     const preservedExit = soloLocal.indexOf('exit "$preserved_status"');

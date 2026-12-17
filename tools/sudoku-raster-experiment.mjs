@@ -155,8 +155,7 @@ export function pickSudokuRasterExperimentRevision(env = process.env) {
 // The document token lets browser-performance mark the measured window in the
 // exact document that produced a sampling chunk, even across journey reloads.
 export function installSudokuRasterExperimentInit({ css } = {}) {
-    const token =
-        globalThis.crypto?.randomUUID?.() ?? `doc-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const token = globalThis.crypto?.randomUUID?.() ?? `doc-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     window.__sudokuRasterExperimentDocToken = token;
     if (!css) return;
     const install = () => {
@@ -367,8 +366,7 @@ export async function collectSudokuRasterBackendEvidence(browser, timeoutMs = BA
         );
         const gpu = info?.gpu && typeof info.gpu === 'object' ? info.gpu : {};
         const aux = gpu.auxAttributes && typeof gpu.auxAttributes === 'object' ? gpu.auxAttributes : {};
-        const rawFeatureStatus =
-            gpu.featureStatus && typeof gpu.featureStatus === 'object' ? gpu.featureStatus : {};
+        const rawFeatureStatus = gpu.featureStatus && typeof gpu.featureStatus === 'object' ? gpu.featureStatus : {};
         const featureStatus = Object.fromEntries(
             Object.entries(rawFeatureStatus)
                 .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
@@ -386,9 +384,11 @@ export async function collectSudokuRasterBackendEvidence(browser, timeoutMs = BA
         return unavailable(error);
     } finally {
         if (session)
-            await withBackendTimeout(Promise.resolve().then(() => session.detach()), 'CDP detach', timeoutMs).catch(
-                () => {},
-            );
+            await withBackendTimeout(
+                Promise.resolve().then(() => session.detach()),
+                'CDP detach',
+                timeoutMs,
+            ).catch(() => {});
     }
 }
 
@@ -530,9 +530,7 @@ export function classifySudokuRasterExperimentRun({
     // match the variant if present, but never counts as backend contrast.
     const expectedTraceAngle =
         plan.variant === 'webgl-only' ? '--use-angle=swiftshader-webgl' : '--use-angle=swiftshader';
-    const observedTraceAngle = backendSignatureValue(
-        traceCommandLineAngle ?? backendEvidence?.traceCommandLineAngle,
-    );
+    const observedTraceAngle = backendSignatureValue(traceCommandLineAngle ?? backendEvidence?.traceCommandLineAngle);
     if (observedTraceAngle !== null && observedTraceAngle !== expectedTraceAngle)
         reasons.push('trace-command-line-angle-mismatch');
 
