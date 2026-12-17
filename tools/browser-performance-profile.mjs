@@ -458,7 +458,7 @@ export async function runWithBrowserTrace({
                     streamedBytes += bytes.length;
                     // Keep the bounded prefix: a chunk straddling the cap
                     // contributes only its fitting part, never later bytes.
-                    if (!truncated && retainedBytes < maxTraceBytes) {
+                    if (!truncated && retainedBytes <= maxTraceBytes) {
                         const retainedFromChunk = Math.min(bytes.length, maxTraceBytes - retainedBytes);
                         if (retainedFromChunk > 0) {
                             buffers.push(bytes.subarray(0, retainedFromChunk));
