@@ -113,8 +113,10 @@ Runtime-specific tests are shipped as source and run in CI:
 
 - `rules.test.mjs` — initial position, illegal-move rejection, store landing
   and extra turn, opponent-store skip, relay-then-capture, empty-opposite
-  capture, end-of-game sweep (win and draw), seed conservation, and
-  deterministic `bestMove`.
+  capture, end-of-game sweep (win and draw), seed conservation, deterministic
+  `bestMove`, and consistent board validation (16 non-negative integer counts
+  totalling at most 98 with a valid turn; inconsistent states have no legal
+  moves and reject moves, while valid states always yield a move).
 - `browser.test.mjs` (solo) — keyboard Enter for the first move, pointer
   clicks thereafter, a full game against the computer to a verified result
   (stores sum to 98 and match the announced winner), replay reset, EN→MS

@@ -63,13 +63,14 @@ await test('last seed in the store grants another turn', () => {
 });
 
 await test('sowing skips the opponent store', () => {
-    const state = createState(fullSideBoard({ 6: 8, 14: 0 }), 0);
+    const state = createState(fullSideBoard({ 6: 9, 0: 0, 14: 0 }), 0);
     const next = applyMove(state, 6);
     assert.equal(next.board[PLAYER_ONE_STORE], 1);
     assert.equal(next.board[PLAYER_TWO_STORE], 0);
-    assert.equal(next.board[14], 1);
-    assert.equal(next.lastMove.lastIndex, 14);
+    assert.equal(next.board[0], 1);
+    assert.equal(next.lastMove.lastIndex, 0);
     assert.equal(next.lastMove.captured, 0);
+    assert.equal(next.lastMove.relays, 0);
     assert.equal(next.turn, 1);
     assert.equal(total(next), total(state));
 });
@@ -150,7 +151,8 @@ await test('negative, NaN, fractional and infinite counts are not playable', () 
         14: 1,
     });
     const state = createState(board, 0);
-    assert.deepEqual(legalMoves(state), [0]);
+    assert.deepEqual(legalMoves(state), []);
+    assert.equal(applyMove(state, 0), state);
     assert.equal(applyMove(state, 2), state);
     assert.equal(applyMove(state, 3), state);
     assert.equal(applyMove(state, 4), state);
@@ -162,6 +164,27 @@ await test('oversized hands exceeding the drop cap lose no seeds', () => {
     const next = applyMove(state, 0);
     assert.equal(next, state);
     assert.equal(total(next), total(state));
+});
+
+await test('inconsistent boards are rejected consistently and valid boards never stall', () => {
+    const short = createState(Array.from({ length: 15 }, () => 1), 0);
+    assert.deepEqual(legalMoves(short), []);
+    assert.equal(applyMove(short, 0), short);
+    assert.equal(bestMove(short), -1);
+
+    const over = createState(boardWith({ 0: 60, 8: 60 }), 0);
+    assert.deepEqual(legalMoves(over), []);
+    assert.equal(applyMove(over, 0), over);
+    assert.equal(bestMove(over), -1);
+
+    const negativeElsewhere = createState(fullSideBoard({ 9: -1 }), 0);
+    assert.deepEqual(legalMoves(negativeElsewhere), []);
+
+    const badTurn = createState(fullSideBoard(), 2);
+    assert.deepEqual(legalMoves(badTurn), []);
+    assert.equal(bestMove(badTurn), -1);
+
+    assert.ok(bestMove(createGame()) >= 0);
 });
 
 await test('best move is deterministic and respects the only legal move', () => {

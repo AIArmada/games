@@ -23,6 +23,7 @@ const translations = {
         store: 'store',
         sowed: 'sowed from',
         relayed: 'and relayed',
+        time: 'time',
         times: 'times',
         captured: 'captured',
         landedStore: 'landed in the store — sow again',
@@ -46,6 +47,7 @@ const translations = {
         store: 'rumah',
         sowed: 'menabur dari',
         relayed: 'dan relay',
+        time: 'kali',
         times: 'kali',
         captured: 'merampas',
         landedStore: 'jatuh di rumah — tabur sekali lagi',
@@ -76,7 +78,9 @@ function narration(copy: Copy, players: 1 | 2, state: GameState): string {
     const move = state.lastMove;
     if (!move) return players === 1 ? copy.yourTurnSolo : copy.turn + ': ' + playerName(copy, players, state.turn);
     let text = playerName(copy, players, move.player) + ' ' + copy.sowed + ' ' + copy.pit + ' ' + pitNumber(move.from);
-    if (move.relays > 0) text += ' ' + copy.relayed + ' ' + move.relays + ' ' + copy.times;
+    if (move.relays > 0) {
+        text += ' ' + copy.relayed + ' ' + move.relays + ' ' + (move.relays === 1 ? copy.time : copy.times);
+    }
     if (move.captured > 0) text += ' — ' + copy.captured + ' ' + move.captured + ' ' + copy.seedsWord;
     else if (move.freeTurn && !state.finished) text += ' — ' + copy.landedStore;
     return text;

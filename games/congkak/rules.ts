@@ -46,6 +46,17 @@ function isPlayableCount(count: number): boolean {
     return Number.isInteger(count) && count > 0;
 }
 
+function isValidState(state: GameState): boolean {
+    if (state.turn !== 0 && state.turn !== 1) return false;
+    if (!Array.isArray(state.board) || state.board.length !== BOARD_SIZE) return false;
+    let total = 0;
+    for (const count of state.board) {
+        if (!Number.isInteger(count) || count < 0) return false;
+        total += count;
+    }
+    return total <= TOTAL_SEEDS;
+}
+
 export function oppositePit(index: number): number {
     return 14 - index;
 }
@@ -63,7 +74,7 @@ export function createGame(): GameState {
 }
 
 export function legalMoves(state: GameState): number[] {
-    if (state.finished) return [];
+    if (state.finished || !isValidState(state)) return [];
     const moves: number[] = [];
     for (let index = 0; index < BOARD_SIZE; index++) {
         if (ownerOfPit(index) === state.turn && isPlayableCount(state.board[index])) moves.push(index);
@@ -79,7 +90,7 @@ function sideIsEmpty(board: number[], player: Player): boolean {
 }
 
 export function applyMove(state: GameState, pit: number): GameState {
-    if (state.finished) return state;
+    if (state.finished || !isValidState(state)) return state;
     const player = state.turn;
     if (ownerOfPit(pit) !== player || !isPlayableCount(state.board[pit])) return state;
 

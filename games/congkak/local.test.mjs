@@ -107,6 +107,11 @@ export default async function verify({ page, output, mode }) {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.reload();
     await page.getByRole('heading', { name: 'Congkak' }).waitFor();
+    const passAndPlay = page.getByRole('button', { name: 'Main bergilir', exact: true });
+    await passAndPlay.click();
+    assert.equal(await passAndPlay.getAttribute('aria-pressed'), 'true');
+    assert.match(await page.getByTestId('congkak-pit-8').getAttribute('aria-label'), /Pemain 2 lubang 1/);
+    assert.match(await page.getByTestId('congkak-turn').textContent(), /Giliran: Pemain 1/);
     const narration = page.getByTestId('congkak-move');
     await narration.scrollIntoViewIfNeeded();
     const narrationBox = await narration.boundingBox();
@@ -126,4 +131,7 @@ export default async function verify({ page, output, mode }) {
     await page.getByTestId('appbar-account').click();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
     await page.getByTestId('app-sheet-close').click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.match(await page.getByTestId('congkak-howto').textContent(), /How to play/);
+    assert.equal((await page.getByTestId('congkak-new-game').textContent()).trim(), 'New game');
 }

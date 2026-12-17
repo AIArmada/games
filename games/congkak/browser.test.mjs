@@ -165,4 +165,7 @@ export default async function verify({ page, output, browser, base }) {
     await page.getByTestId('appbar-account').click();
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
     await page.getByTestId('app-sheet-close').click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.match(await page.getByTestId('congkak-howto').textContent(), /How to play/);
+    assert.equal((await page.getByTestId('congkak-new-game').textContent()).trim(), 'New game');
 }
