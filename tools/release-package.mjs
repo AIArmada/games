@@ -183,8 +183,8 @@ export function verifyPackage(root, expectedRevision) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-    const [action, source, destination, expectedRevision] = process.argv.slice(2);
-    if (action === 'build' && source && destination && process.argv.length === 5) {
+    const [action, source, target] = process.argv.slice(2);
+    if (action === 'build' && source && target && process.argv.length === 5) {
         const root = process.cwd();
         assert.equal(
             command('git', ['status', '--porcelain', '--untracked-files=all']),
@@ -200,7 +200,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             (path) => readFileSync(path),
             (path) => readFileSync(join('public/build', path)),
         );
-        createPackage(root, source, destination, {
+        createPackage(root, source, target, {
             revision: command('git', ['rev-parse', 'HEAD']),
             platform: process.platform,
             arch: process.arch,
@@ -209,9 +209,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             cargoLock: digest(readFileSync('Cargo.lock')),
             npmLock: digest(readFileSync('package-lock.json')),
         });
-        console.log('Created verified release package: ' + destination);
-    } else if (action === 'verify' && source && expectedRevision && process.argv.length === 5) {
-        const metadata = verifyPackage(resolve(source), expectedRevision);
+        console.log('Created verified release package: ' + target);
+    } else if (action === 'verify' && source && target && process.argv.length === 5) {
+        const metadata = verifyPackage(resolve(source), target);
         console.log('Verified release ' + metadata.revision + ': ' + metadata.files.length + ' payload files');
     } else {
         throw new Error(
