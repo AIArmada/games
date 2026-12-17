@@ -168,7 +168,10 @@ await test('invalid totals are rejected without losing seeds', () => {
 });
 
 await test('inconsistent boards are rejected consistently and valid boards never stall', () => {
-    const short = createState(Array.from({ length: 15 }, () => 1), 0);
+    const short = createState(
+        Array.from({ length: 15 }, () => 1),
+        0,
+    );
     assert.deepEqual(legalMoves(short), []);
     assert.equal(applyMove(short, 0), short);
     assert.equal(bestMove(short), -1);

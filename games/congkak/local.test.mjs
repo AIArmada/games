@@ -18,6 +18,8 @@ export default async function verify({ page, output, mode }) {
     assert.equal(await page.getByTestId('congkak-turn').getAttribute('data-player'), '0');
     assert.equal(await page.getByTestId('congkak-pit-8').isDisabled(), true);
     assert.equal(await page.getByTestId('congkak-pit-14').isDisabled(), true);
+    const howto = page.getByTestId('congkak-howto');
+    if ((await howto.getAttribute('aria-expanded')) !== 'true') await howto.click();
     const instructionsEn = await page.getByTestId('congkak-instructions').textContent();
     assert.ok(instructionsEn.includes('only when the opposite pit holds seeds'));
 
