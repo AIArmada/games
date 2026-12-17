@@ -30,6 +30,8 @@ const MANIFEST_MEDIA_TYPES = new Set([
 ]);
 const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const TEMP_PREFIX = 'games-ci-service-mirror-';
+export const SEED_BUDGET_MS = 13 * 60 * 1000;
+export const SEED_BUDGET_RESERVE_MS = 60 * 1000;
 
 function exactKeys(value, keys, label) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -295,6 +297,8 @@ export async function seedMirror({
     runCommand = createBoundedRunner(),
     packageMetadata,
     log = () => {},
+    budgetMs = SEED_BUDGET_MS,
+    now = Date.now,
 }) {
     const entries = validateLock(lock);
     assertSeedGuard(env);
@@ -311,8 +315,22 @@ export async function seedMirror({
         throw new Error('seed requires RUNNER_TEMP');
     }
     const childEnv = sanitizedChildEnv(env);
-    const run = (args, options = {}) =>
-        runCommand('skopeo', args, { env: childEnv, timeoutMs: 120000, maxOutputBytes: 1024 * 1024, ...options });
+    const deadlineMs = now() + budgetMs;
+    const remainingMs = () => deadlineMs - now();
+    const assertBudget = () => {
+        if (remainingMs() <= SEED_BUDGET_RESERVE_MS) {
+            throw new Error('seed time budget exceeded; blocked');
+        }
+    };
+    const run = (args, options = {}) => {
+        const remaining = remainingMs();
+        if (remaining <= SEED_BUDGET_RESERVE_MS) {
+            throw new Error('seed time budget exceeded; blocked');
+        }
+        const { timeoutMs: requestedTimeoutMs, ...rest } = options;
+        const timeoutMs = Math.min(requestedTimeoutMs ?? 120000, remaining - SEED_BUDGET_RESERVE_MS);
+        return runCommand('skopeo', args, { env: childEnv, maxOutputBytes: 1024 * 1024, ...rest, timeoutMs });
+    };
 
     const version = await run(['--version'], { timeoutMs: 30000 });
     if (version.code !== 0) {
@@ -346,6 +364,7 @@ export async function seedMirror({
             );
 
         const checkPackageMetadata = async (entry, allowAbsent) => {
+            assertBudget();
             const parts = entry.destination.split('/');
             const organization = parts[1];
             const packageName = parts[2];

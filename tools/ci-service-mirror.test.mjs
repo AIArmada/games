@@ -68,14 +68,20 @@ function createHarness(options = {}) {
     const logs = [];
 
     async function runCommand(command, args, runOptions = {}) {
-        calls.push({ command, args: [...args], input: runOptions.input, env: runOptions.env });
+        calls.push({ command, args: [...args], input: runOptions.input, env: runOptions.env, timeoutMs: runOptions.timeoutMs });
         if (args[0] === '--version') return ok('skopeo version 1.0.0');
         if (args[0] === 'login') return ok('Login Succeeded!');
         if (args[0] === 'inspect') {
             const ref = args.at(-1).replace(/^docker:\/\//, '');
             if (ref.startsWith('ghcr.io/')) {
                 const name = ref.includes('games-ci-postgres') ? 'postgres' : 'redis';
-                if (state.copied.has(name)) return ok(indexes[name]);
+                if (state.copied.has(name)) {
+                    if (ref.includes('@') && options.postCopyDigest === 'missing') return missing();
+                    if (ref.includes('@') && options.postCopyDigest === 'other') return ok(otherIndex);
+                    if (!ref.includes('@') && options.postCopyTag === 'missing') return missing();
+                    if (!ref.includes('@') && options.postCopyTag === 'other') return ok(otherIndex);
+                    return ok(indexes[name]);
+                }
                 if (options.destination === 'authError') return fail('401 Unauthorized');
                 if (options.destination === 'present') return ok(indexes[name]);
                 if (options.destination === 'digestOnly') return ref.includes('@') ? ok(indexes[name]) : missing();
@@ -139,13 +145,14 @@ function createHarness(options = {}) {
     };
 }
 
-async function seed(harness, envOverrides = {}) {
+async function seed(harness, envOverrides = {}, seedOptions = {}) {
     return seedMirror({
         lock: harness.lock,
         env: { ...harness.env, ...envOverrides },
         runCommand: harness.runCommand,
         packageMetadata: harness.packageMetadata,
         log: (message) => harness.logs.push(message),
+        ...seedOptions,
     });
 }
 
@@ -645,6 +652,81 @@ test('non-private package metadata after copying is blocked', async () => {
     try {
         await assert.rejects(seed(harness), /non-private package/);
         assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 1);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('explicit metadata 404 permits first creation only when digest and tag are both absent', async () => {
+    const responses = [null, { visibility: 'private' }, null, { visibility: 'private' }];
+    let sequence = 0;
+    const harness = createHarness({ packageMetadata: async () => responses[sequence++] ?? { visibility: 'private' } });
+    try {
+        const results = await seed(harness);
+        assert.deepEqual(
+            results.map((result) => result.status),
+            ['copied', 'copied'],
+        );
+        assert.equal(sequence, 4);
+        assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 2);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('post-copy destination verification fails closed on mismatched or missing digest and tag', async () => {
+    const cases = [
+        ['digest other', { postCopyDigest: 'other' }, /digest mismatch/],
+        ['digest missing', { postCopyDigest: 'missing' }, /destination verification failed/],
+        ['tag other', { postCopyTag: 'other' }, /digest mismatch/],
+        ['tag missing', { postCopyTag: 'missing' }, /destination verification failed/],
+    ];
+    for (const [label, options, pattern] of cases) {
+        const harness = createHarness(options);
+        try {
+            await assert.rejects(seed(harness), pattern, label);
+            assert.equal(harness.calls.filter((call) => call.args[0] === 'copy').length, 1, label);
+            assert.deepEqual(harness.remainingTempEntries(), [], label);
+        } finally {
+            harness.cleanup();
+        }
+    }
+});
+
+test('seed budget exhausted before the first command fails closed without running anything', async () => {
+    const harness = createHarness();
+    try {
+        await assert.rejects(seed(harness, {}, { budgetMs: 1000, now: () => 0 }), /time budget exceeded/);
+        assert.equal(harness.calls.length, 0);
+        assert.deepEqual(harness.remainingTempEntries(), []);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('seed budget exhaustion after startup fails closed and cleans up the temp directory', async () => {
+    const harness = createHarness();
+    let nowCalls = 0;
+    try {
+        await assert.rejects(
+            seed(harness, {}, { budgetMs: 130000, now: () => (++nowCalls <= 2 ? 0 : 9999999) }),
+            /time budget exceeded/,
+        );
+        assert.equal(harness.calls.length, 1);
+        assert.deepEqual(harness.remainingTempEntries(), []);
+    } finally {
+        harness.cleanup();
+    }
+});
+
+test('per-command timeouts are capped by the remaining seed budget', async () => {
+    const harness = createHarness();
+    try {
+        await seed(harness, {}, { budgetMs: 130000 });
+        const copy = harness.calls.find((call) => call.args[0] === 'copy');
+        assert.ok(copy.timeoutMs > 0 && copy.timeoutMs <= 70000, String(copy.timeoutMs));
+        const inspect = harness.calls.find((call) => call.args[0] === 'inspect');
+        assert.ok(inspect.timeoutMs > 0 && inspect.timeoutMs <= 70000, String(inspect.timeoutMs));
     } finally {
         harness.cleanup();
     }
