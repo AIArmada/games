@@ -682,7 +682,7 @@ jobs:
                       test ! -d games/verification-typescript-fixture
                       test ! -e "public/build/$fixture_entry"
                       npm run release:package -- build target/debug/games release-artifacts/pr-stage
-                      npm run release:package -- verify release-artifacts/pr-stage
+                      npm run release:package -- verify release-artifacts/pr-stage "$GITHUB_SHA"
                       target/debug/games > "$RUNNER_TEMP/games-release.log" 2>&1 &
                       release_server=$!
                       trap 'kill "$release_server" 2>/dev/null || true' EXIT
@@ -1259,7 +1259,7 @@ jobs:
                   npm ci
                   cargo build --release --locked
                   npm run release:package -- build target/release/games release-artifacts/stage
-                  npm run release:package -- verify release-artifacts/stage
+                  npm run release:package -- verify release-artifacts/stage "$GITHUB_SHA"
             - name: Archive exact verified release
               run: |
                   set -o pipefail
@@ -1297,7 +1297,7 @@ jobs:
                   stage="$RUNNER_TEMP/packaged-release"
                   mkdir "$stage"
                   tar -xzf release-artifacts/games-linux-x64.tar.gz -C "$stage"
-                  npm run release:package -- verify "$stage"
+                  npm run release:package -- verify "$stage" "$GITHUB_SHA"
                   export APP_BASE_PATH="$stage"
                   export APP_KEY="$(cd "$stage" && ./games key:generate --show)"
                   echo "::add-mask::$APP_KEY"
