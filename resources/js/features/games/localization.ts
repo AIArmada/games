@@ -27,6 +27,8 @@ export const messages = {
         requiresWebgl2: 'This 3D game requires WebGL 2, which is unavailable in this browser.',
         chooseCompatibleGame: 'Choose another game or try a browser and device that support this game.',
         partyDeviceUnsupported: 'Your room stays open. Try a supported device or ask the host to choose another game.',
+        offlineDownloadAllModes:
+            'This download contains every browser mode for this game. Supported modes remain available online.',
         appAbout: 'About',
         appAccount: 'Account',
         appLeaderboard: 'Leaderboard',
@@ -76,6 +78,8 @@ export const messages = {
         chooseCompatibleGame: 'Pilih permainan lain atau cuba pelayar dan peranti yang menyokong permainan ini.',
         partyDeviceUnsupported:
             'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
+        offlineDownloadAllModes:
+            'Muat turun ini mengandungi setiap mod pelayar untuk permainan ini. Mod yang disokong kekal tersedia dalam talian.',
         appAbout: 'Tentang',
         appAccount: 'Akaun',
         appLeaderboard: 'Papan pendahulu',
