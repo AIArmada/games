@@ -1266,7 +1266,10 @@ mod tests {
         });
         assert!(!first && !second);
         hub.mark_relay_ready();
-        assert!(!hub.wait_relay_ready().await, "a closed hub can never return relay-ready");
+        assert!(
+            !hub.wait_relay_ready().await,
+            "a closed hub can never return relay-ready"
+        );
         assert_eq!(*hub.relay_ready.borrow(), ReadyState::Failed);
     }
 
@@ -1806,7 +1809,10 @@ mod tests {
 
         let stored_room = storage::read(&key).await?.unwrap();
         let stored_snapshot = stored_room.snapshot(Role::Host, now_ms());
-        assert!(stored_snapshot.locked, "the canonical locked mutation must be preserved");
+        assert!(
+            stored_snapshot.locked,
+            "the canonical locked mutation must be preserved"
+        );
         let stored_player = stored_snapshot
             .round
             .as_ref()
