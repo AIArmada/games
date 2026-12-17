@@ -309,12 +309,23 @@ export async function createReleaseEvidence(stage, archive, preflightJson, expec
                 typeof entry === 'object' &&
                 !Array.isArray(entry) &&
                 typeof entry.path === 'string' &&
-                entry.path.startsWith('/') &&
-                Number.isInteger(entry.status) &&
-                (entry.component === undefined ||
-                    (typeof entry.component === 'string' && entry.component.length > 0)),
+                entry.path.startsWith('/'),
             'Malformed preflight inertia entry',
         );
+        if (entry.status === 200) {
+            assert.ok(
+                typeof entry.component === 'string' && entry.component.length > 0 && entry.staleVersion === undefined,
+                'Malformed preflight inertia entry',
+            );
+        } else {
+            assert.ok(
+                entry.status === 409 &&
+                    entry.path === '/' &&
+                    entry.staleVersion === true &&
+                    entry.component === undefined,
+                'Malformed preflight inertia entry',
+            );
+        }
     }
     const manifest = JSON.parse(readFileSync(checkedFile(stage, 'public/build/manifest.json'), 'utf8'));
     const expectedAssets = [...releaseAssetFiles(manifest)].sort(comparePaths);

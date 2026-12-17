@@ -234,6 +234,63 @@ await test('release package has only verified runtime files and rejects tamperin
         );
         await rejectEvidence(createReleaseEvidence(stage, archivePath, wrongHashReport, expected), /hash mismatch/);
         await rejectEvidence(createReleaseEvidence(stage, archivePath, wrongBytesReport, expected), /size mismatch/);
+        const normalEntry = { path: '/', component: 'Games/Index', status: 200 };
+        const noComponentReport = writeReport('no-component.json', {
+            ...goodReport,
+            inertia: [{ path: '/', status: 200 }],
+        });
+        const staleOnNormalReport = writeReport('stale-on-normal.json', {
+            ...goodReport,
+            inertia: [{ ...normalEntry, staleVersion: true }],
+        });
+        const missingStaleReport = writeReport('missing-stale.json', {
+            ...goodReport,
+            inertia: [normalEntry, { path: '/', status: 409 }],
+        });
+        const falseStaleReport = writeReport('false-stale.json', {
+            ...goodReport,
+            inertia: [normalEntry, { path: '/', status: 409, staleVersion: false }],
+        });
+        const wrongPathStaleReport = writeReport('wrong-path-stale.json', {
+            ...goodReport,
+            inertia: [normalEntry, { path: '/login', status: 409, staleVersion: true }],
+        });
+        const wrongStatusStaleReport = writeReport('wrong-status-stale.json', {
+            ...goodReport,
+            inertia: [normalEntry, { path: '/', status: 201, staleVersion: true }],
+        });
+        const componentStaleReport = writeReport('component-stale.json', {
+            ...goodReport,
+            inertia: [normalEntry, { ...normalEntry, status: 409, staleVersion: true }],
+        });
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, noComponentReport, expected),
+            /Malformed preflight inertia entry/,
+        );
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, staleOnNormalReport, expected),
+            /Malformed preflight inertia entry/,
+        );
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, missingStaleReport, expected),
+            /Malformed preflight inertia entry/,
+        );
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, falseStaleReport, expected),
+            /Malformed preflight inertia entry/,
+        );
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, wrongPathStaleReport, expected),
+            /Malformed preflight inertia entry/,
+        );
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, wrongStatusStaleReport, expected),
+            /Malformed preflight inertia entry/,
+        );
+        await rejectEvidence(
+            createReleaseEvidence(stage, archivePath, componentStaleReport, expected),
+            /Malformed preflight inertia entry/,
+        );
         writeFileSync(checksumPath, 'f'.repeat(64) + '  games-linux-x64.tar.gz\n');
         await rejectEvidence(createReleaseEvidence(stage, archivePath, preflightPath, expected), /checksum mismatch/);
         publishChecksum();
