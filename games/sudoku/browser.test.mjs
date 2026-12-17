@@ -820,4 +820,128 @@ export default async function verify({ page, browser, base, output, errors }) {
     } finally {
         await compactContext.close();
     }
+    const stableContext = await browser.newContext({
+        viewport: { width: 1280, height: 720 },
+        reducedMotion: 'reduce',
+    });
+    try {
+        const stable = await stableContext.newPage();
+        stable.on('pageerror', (error) => errors.push(error.message));
+        // Genuine play on the real clock prepares the checkpoint this context resumes.
+        await stable.goto(base + '/play/sudoku');
+        const played = await boardValues(stable);
+        const playedBlank = played.indexOf(0);
+        const placed = solve(played)[playedBlank];
+        await cell(stable, playedBlank).click();
+        await digit(stable, placed).click();
+        assert.equal(
+            await cell(stable, playedBlank).getAttribute('data-value'),
+            String(placed),
+            'genuine play places the digit',
+        );
+        await stable.waitForFunction(
+            ({ index, value }) => {
+                const data = JSON.parse(localStorage.getItem('playroom.sudoku.checkpoint'));
+                return data && data.cells[index][0] === value;
+            },
+            { index: playedBlank, value: placed },
+        );
+        const checkpoint = await stable.evaluate(() => JSON.parse(localStorage.getItem('playroom.sudoku.checkpoint')));
+        const resumed = played.slice();
+        resumed[playedBlank] = placed;
+        assert.deepEqual(
+            checkpoint.cells.map(([value]) => value),
+            resumed,
+            'the checkpoint stores the placed digit',
+        );
+        assert.equal(checkpoint.selected, playedBlank, 'the checkpoint records the played selection');
+        const persistedSelection = checkpoint.selected;
+        // Install then pauseAt (+2h, the Congkak pattern): install alone does not freeze timers.
+        await stable.clock.install({ time: new Date('2026-01-01T08:00:00Z') });
+        await stable.clock.pauseAt(new Date('2026-01-01T10:00:00Z'));
+        await stable.reload();
+        // Paused-clock boot: bounded driver-side polls, pumping 16ms only until the board appears.
+        const given = stable.locator('[data-testid^="sudoku-cell-"][data-given="true"]').first();
+        for (let step = 0; step < 600 && (await given.count()) === 0; step++) {
+            await stable.clock.runFor(16);
+        }
+        assert.ok((await given.count()) > 0, 'the resumed board appears under the paused clock');
+        const board = await boardValues(stable);
+        assert.deepEqual(board, resumed, 'reload resumes the checkpoint with the placed digit');
+        await stable.evaluate(() => document.fonts.ready);
+        const blank = board.indexOf(0);
+        assert.ok(
+            blank >= 0 && blank !== persistedSelection,
+            'a remaining blank differs from the persisted selection',
+        );
+        const number = solve(board)[blank];
+        const pad = digit(stable, number);
+        const saveChip = stable.getByTestId('sudoku-save-status');
+        const chipState = () =>
+            saveChip.evaluate((element) => ({
+                visibility: getComputedStyle(element).visibility,
+                ariaHidden: element.getAttribute('aria-hidden'),
+                height: element.getBoundingClientRect().height,
+            }));
+        const unsaved = await chipState();
+        assert.equal(unsaved.visibility, 'hidden', 'save slot stays hidden before the first save');
+        assert.equal(unsaved.ariaHidden, 'true', 'hidden save slot is removed from the accessibility tree');
+        assert.ok(unsaved.height > 0, 'save slot reserves its row before the first save');
+        const blankBox = await cell(stable, blank).boundingBox();
+        assert.ok(blankBox, 'blank cell has a bounding box');
+        await stable.mouse.move(blankBox.x + blankBox.width / 2, blankBox.y + blankBox.height / 2);
+        await stable.mouse.down();
+        await stable.mouse.up();
+        await stable.locator('[data-testid="sudoku-cell-' + blank + '"][data-selected="true"]').waitFor();
+        await stable.locator('[data-testid="sudoku-number-' + number + '"]:not([disabled])').waitFor();
+        assert.equal(await pad.isEnabled(), true, 'selected blank enables the number pad');
+        const padBox = await pad.boundingBox();
+        assert.ok(padBox, 'number pad has a bounding box');
+        await stable.mouse.move(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
+        await stable.mouse.down();
+        try {
+            const beforeSave = await pad.boundingBox();
+            assert.ok(beforeSave, 'number pad has a bounding box before the first save');
+            assert.equal((await chipState()).visibility, 'hidden', 'save is still pending while the hold runs');
+            await stable.clock.runFor(250);
+            await saveChip.filter({ hasText: 'Puzzle resumed' }).waitFor();
+            const afterSave = await pad.boundingBox();
+            assert.ok(afterSave, 'number pad has a bounding box after the first save');
+            for (const key of ['x', 'y', 'width', 'height']) {
+                assert.ok(
+                    Math.abs(afterSave[key] - beforeSave[key]) <= 0.5,
+                    'number pad ' +
+                        key +
+                        ' stays put across the first save (' +
+                        beforeSave[key] +
+                        ' -> ' +
+                        afterSave[key] +
+                        ')',
+                );
+            }
+            const savedCheckpoint = await stable.evaluate(() =>
+                JSON.parse(localStorage.getItem('playroom.sudoku.checkpoint')),
+            );
+            assert.deepEqual(
+                savedCheckpoint.cells.map(([value]) => value),
+                board,
+                'the first save writes the resumed board to localStorage',
+            );
+            assert.equal(
+                savedCheckpoint.selected,
+                blank,
+                'the first post-reload save ran: it records the new blank, not the persisted selection',
+            );
+            await stable.clock.runFor(100);
+            await stable
+                .getByText('Showing homes for ' + number + '. Tap or sweep the glowing tiles.', { exact: true })
+                .waitFor();
+            assert.equal(await cell(stable, blank).getAttribute('data-value'), '0', 'vision places no digit');
+        } finally {
+            await stable.mouse.up();
+        }
+        assert.deepEqual(await boardValues(stable), board, 'releasing the hold leaves the board unchanged');
+    } finally {
+        await stableContext.close();
+    }
 }
