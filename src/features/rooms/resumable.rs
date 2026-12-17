@@ -755,11 +755,26 @@ mod tests {
             .push(serde_json::json!({"id": "e", "number": 5}));
         assert!(serde_json::from_value::<Resumable>(five_players).is_err());
 
-        let mut eight_players = signal.clone();
-        eight_players["round"]["state"]["teams"]["orders"][0]["players"] =
+        let mut six_players = signal.clone();
+        six_players["round"]["state"]["teams"]["orders"][0]["players"] =
             serde_json::json!([{"id": "a", "number": 1}, {"id": "c", "number": 3}, {"id": "e", "number": 5}]);
-        eight_players["round"]["state"]["teams"]["orders"][1]["players"] =
+        six_players["round"]["state"]["teams"]["orders"][1]["players"] =
             serde_json::json!([{"id": "b", "number": 2}, {"id": "d", "number": 4}, {"id": "f", "number": 6}]);
+        assert!(serde_json::from_value::<Resumable>(six_players).is_err());
+
+        let mut eight_players = signal.clone();
+        eight_players["round"]["state"]["teams"]["orders"][0]["players"] = serde_json::json!([
+            {"id": "a", "number": 1},
+            {"id": "c", "number": 3},
+            {"id": "e", "number": 5},
+            {"id": "g", "number": 7},
+        ]);
+        eight_players["round"]["state"]["teams"]["orders"][1]["players"] = serde_json::json!([
+            {"id": "b", "number": 2},
+            {"id": "d", "number": 4},
+            {"id": "f", "number": 6},
+            {"id": "h", "number": 8},
+        ]);
         assert!(serde_json::from_value::<Resumable>(eight_players).is_err());
     }
 }
