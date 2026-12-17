@@ -173,6 +173,7 @@
     }
 
     .glass-hero {
+        grid-template-columns: minmax(0, 1fr);
         color: var(--color-glass-ink, #102d32);
         background: linear-gradient(
             122deg,
@@ -187,6 +188,12 @@
             inset 1px 0 0 rgb(255 255 255 / 0.5),
             inset -1px 0 0 rgb(11 98 89 / 0.06),
             0 24px 52px rgb(11 98 89 / 0.16);
+    }
+
+    @media (min-width: 900px) {
+        .glass-hero {
+            grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+        }
     }
 
     .glass-brand {
@@ -264,6 +271,7 @@
 
         .glass-hero {
             background: #fffdf7;
+            grid-template-columns: minmax(0, 1fr);
         }
 
         .glass-action-primary,
@@ -298,6 +306,10 @@
             box-shadow: none;
             -webkit-backdrop-filter: none;
             backdrop-filter: none;
+        }
+
+        .glass-hero {
+            grid-template-columns: minmax(0, 1fr);
         }
 
         .glass-action-primary,

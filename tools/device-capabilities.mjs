@@ -77,7 +77,7 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
             true,
             'Activating the skip link must focus main content',
         );
-        for (const width of [1280, 360]) {
+        for (const width of [360, 641, 768, 1024, 1280]) {
             await page.setViewportSize({ width, height: width === 360 ? 800 : 900 });
             await page.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
             const metrics = await page.evaluate(() => {
@@ -113,10 +113,14 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
                 const headerStyle = header ? getComputedStyle(header) : null;
                 const cardAlpha = cardStyle?.backgroundColor.match(/[\d.]+(?=\s*\/\s*[\d.]+|\))/g);
                 const offlineLink = document.querySelector('a[href="/offline/index.html"]');
+                const headingElement = hero?.querySelector('h1');
                 return {
                     scrollWidth: document.documentElement.scrollWidth,
-                    heading: hero?.querySelector('h1')?.textContent?.trim() ?? '',
-                    headingRect: rect(hero?.querySelector('h1')),
+                    heading: headingElement?.textContent?.trim() ?? '',
+                    headingRect: rect(headingElement),
+                    headingScrollWidth: headingElement?.scrollWidth ?? 0,
+                    headingClientWidth: headingElement?.clientWidth ?? 0,
+                    textRect: rect(hero?.firstElementChild),
                     svgRect: rect(svg),
                     headerRect: rect(header),
                     headerClass: header?.className ?? '',
@@ -153,15 +157,33 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
                 metrics.svgRect && metrics.svgRect.width >= 240,
                 'Optical hero artwork must render at ' + width + 'px',
             );
-            if (width > 640) {
+            assert.ok(
+                metrics.headingScrollWidth <= metrics.headingClientWidth + 1,
+                'Hero heading must not overflow its column at ' +
+                    width +
+                    'px: ' +
+                    metrics.headingScrollWidth +
+                    ' > ' +
+                    metrics.headingClientWidth,
+            );
+            assert.equal(
+                metrics.svgRect.x < metrics.textRect.right &&
+                    metrics.textRect.x < metrics.svgRect.right &&
+                    metrics.svgRect.y < metrics.textRect.bottom &&
+                    metrics.textRect.y < metrics.svgRect.bottom,
+                false,
+                'Hero artwork must not overlap hero text at ' + width + 'px',
+            );
+            if (width >= 900) {
                 assert.ok(
-                    metrics.svgRect.x > metrics.headingRect.x && metrics.svgRect.y < metrics.headingRect.bottom,
-                    'Hero artwork must sit beside the hero text on desktop',
+                    metrics.svgRect.x >= metrics.textRect.right - 1 &&
+                        metrics.svgRect.y < metrics.headingRect.bottom,
+                    'Hero artwork must sit beside the hero text at ' + width + 'px',
                 );
             } else {
                 assert.ok(
-                    metrics.svgRect.y >= metrics.headingRect.bottom,
-                    'Hero artwork must stack below the hero text on narrow screens',
+                    metrics.svgRect.y >= metrics.textRect.bottom - 1,
+                    'Hero artwork must stack below the hero text at ' + width + 'px',
                 );
             }
             assert.equal(metrics.svgCanvasCount, 0, 'Decorative hero artwork must not use canvas');
@@ -218,12 +240,18 @@ export async function verifyDeviceCapabilities(chromium, browser, base) {
             };
             return {
                 heroArtDisplay: styleOf('.glass-hero-art')?.display ?? '',
+                heroColumns: styleOf('.glass-hero')?.gridTemplateColumns ?? '',
                 cardBackdropFilter: styleOf('.glass-card')?.backdropFilter ?? '',
                 headerBackdropFilter: styleOf('header')?.backdropFilter ?? '',
                 cardTransitionDuration: styleOf('.glass-card')?.transitionDuration ?? '',
             };
         });
         assert.equal(media.heroArtDisplay, 'none', 'Decorative hero art must be hidden under forced colors');
+        assert.equal(
+            media.heroColumns.split(' ').filter(Boolean).length,
+            1,
+            'Hero must restore a single column when the artwork is hidden: ' + media.heroColumns,
+        );
         assert.equal(media.cardBackdropFilter, 'none');
         assert.equal(media.headerBackdropFilter, 'none', 'Glass blur must be removed under forced colors');
         assert.equal(media.cardTransitionDuration, '0s', 'Reduced motion must remove glass transitions');

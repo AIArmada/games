@@ -46,10 +46,7 @@ export default function PortalLayout({
                         <span className="glass-brand-tile grid size-10 place-items-center rounded-2xl">P</span>
                         {copy.brand}
                     </Link>
-                    <Link
-                        href="/party"
-                        className="glass-action glass-action-primary rounded-full px-5 py-3 text-sm"
-                    >
+                    <Link href="/party" className="glass-action glass-action-primary rounded-full px-5 py-3 text-sm">
                         {copy.party}
                     </Link>
                     {!hideAccount && <AccountControls locale={locale} />}

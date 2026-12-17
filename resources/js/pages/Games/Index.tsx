@@ -16,15 +16,15 @@ export default function Index({ games }: { games: GameManifest[] }) {
     return (
         <PortalLayout locale={locale} onLocaleChange={setLocale}>
             <Head title={copy.home} />
-            <section className="glass-hero grid items-center gap-8 overflow-hidden rounded-[2rem] p-6 min-[641px]:grid-cols-[1.02fr_0.98fr] sm:p-10">
-                <div>
+            <section className="glass-hero grid items-center gap-8 overflow-hidden rounded-[2rem] p-6 sm:p-10">
+                <div className="min-w-0">
                     <p className="mb-4 text-sm font-bold tracking-widest text-[#0b6259] uppercase">{copy.eyebrow}</p>
-                    <h1 className="max-w-2xl text-5xl leading-none font-black tracking-tight text-[#102d32] sm:text-7xl">
+                    <h1 className="max-w-2xl min-w-0 text-[clamp(2.5rem,6vw,4.5rem)] leading-none font-black tracking-tight break-words text-[#102d32]">
                         {copy.headline}
                     </h1>
                     <p className="mt-6 max-w-lg text-lg text-[#33544f]">{copy.intro}</p>
                 </div>
-                <div className="glass-hero-art overflow-hidden rounded-[1.75rem] border border-white/60 shadow-[0_24px_48px_rgba(11,98,89,0.18)]">
+                <div className="glass-hero-art min-w-0 overflow-hidden rounded-[1.75rem] border border-white/60 shadow-[0_24px_48px_rgba(11,98,89,0.18)]">
                     <GlassHeroArt />
                 </div>
             </section>

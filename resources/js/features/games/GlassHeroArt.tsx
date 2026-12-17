@@ -271,14 +271,7 @@ export default function GlassHeroArt() {
                     strokeOpacity="0.88"
                 />
             ))}
-            <ellipse
-                cx={LENS.cx + 10}
-                cy={LENS.cy + 16}
-                rx={LENS.rx}
-                ry={LENS.ry}
-                fill="#0b6259"
-                opacity="0.14"
-            />
+            <ellipse cx={LENS.cx + 10} cy={LENS.cy + 16} rx={LENS.rx} ry={LENS.ry} fill="#0b6259" opacity="0.14" />
             <g clipPath={'url(#' + clipId + ')'} strokeLinecap="round" strokeLinejoin="round">
                 <g style={{ mixBlendMode: 'multiply' }}>
                     {RIBBONS.map((ribbon, index) => (
