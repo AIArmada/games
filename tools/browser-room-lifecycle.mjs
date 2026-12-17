@@ -3,27 +3,44 @@ import { installLifecycleProbe, lifecycleSnapshot } from './lifecycle-probe.mjs'
 
 async function installRealtimeProbe(context) {
     await context.addInitScript(() => {
-        const probe = { constructions: 0, held: true, queue: [] };
+        const probe = { constructions: 0, held: true, queue: [], welcomesHeld: 0, nativeSetter: false };
         window.__realtimeProbe = probe;
         const NativeWebSocket = window.WebSocket;
+        const messageDescriptor = Object.getOwnPropertyDescriptor(NativeWebSocket.prototype, 'onmessage');
+        const nativeSetter = messageDescriptor?.set ?? null;
+        probe.nativeSetter = Boolean(nativeSetter);
         class ProbedWebSocket extends NativeWebSocket {
             constructor(url, protocols) {
                 super(url, protocols);
                 if (!String(url).includes('/rounds/')) return;
                 probe.constructions++;
-                let deliver = null;
+                let original = null;
+                let registered = false;
+                const deliver = (event) => {
+                    if (original) original.call(this, event);
+                };
+                const wrapper = (event) => {
+                    let welcome = false;
+                    try {
+                        welcome = JSON.parse(event.data)?.t === 'welcome';
+                    } catch {
+                        welcome = false;
+                    }
+                    if (welcome) probe.welcomesHeld++;
+                    if (probe.held) probe.queue.push(() => deliver(event));
+                    else deliver(event);
+                };
                 Object.defineProperty(this, 'onmessage', {
                     configurable: true,
                     enumerable: true,
-                    get: () => deliver,
+                    get: () => original,
                     set: (handler) => {
-                        deliver =
-                            handler === null
-                                ? null
-                                : (event) => {
-                                      if (probe.held) probe.queue.push(() => handler(event));
-                                      else handler(event);
-                                  };
+                        original = handler ?? null;
+                        if (nativeSetter) nativeSetter.call(this, original ? wrapper : null);
+                        else if (original && !registered) {
+                            this.addEventListener('message', wrapper);
+                            registered = true;
+                        }
                     },
                 });
             }
@@ -161,6 +178,22 @@ async function cleanupTrackedRooms(browser, base, rooms) {
     return failures;
 }
 
+function withTimeout(promise, timeoutMs, label) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(label + ' timed out after ' + timeoutMs + 'ms')), timeoutMs);
+        promise.then(
+            (value) => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            (error) => {
+                clearTimeout(timer);
+                reject(error);
+            },
+        );
+    });
+}
+
 function retainFailure(primaryError, cleanupFailures) {
     if (primaryError instanceof Error && cleanupFailures.length)
         primaryError.message += ' Cleanup failures: ' + cleanupFailures.join('; ');
@@ -262,6 +295,15 @@ export async function verifyRoomLifecycle({ browser, base }) {
         const tap = guest.getByRole('button', { name: 'TAP!' });
         await tap.waitFor({ timeout: 15000 });
         assert.equal(await tap.isDisabled(), true, 'TAP must stay disabled until the welcome frame');
+        assert.equal(
+            await guest.evaluate(() => window.__realtimeProbe.nativeSetter),
+            true,
+            'Probe must register through the native WebSocket onmessage setter',
+        );
+        assert.ok(
+            (await guest.evaluate(() => window.__realtimeProbe.welcomesHeld)) > 0,
+            'A real welcome frame must have been received and held before release',
+        );
         await guest.evaluate(() => window.__realtimeProbe.release());
         await tapEnabled(guest);
         await tap.click();
@@ -341,8 +383,10 @@ export async function verifyRoomLifecycle({ browser, base }) {
     let upstreamContext = null;
     let page = null;
     let primaryStaleError = null;
+    let settleError = null;
     let firstPending = true;
     let handlerStarted = false;
+    let handlerSettled = false;
     let firstRoom = null;
     let firstUpstreamError = null;
     let firstFulfillResult = 'not-run';
@@ -357,6 +401,9 @@ export async function verifyRoomLifecycle({ browser, base }) {
     let markFirstSettled;
     const firstSettled = new Promise((resolve) => {
         markFirstSettled = resolve;
+    });
+    firstSettled.then(() => {
+        handlerSettled = true;
     });
     const createUrl = base + '/api/rooms';
     try {
@@ -414,7 +461,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
         await page.goto(base + '/party');
         const documentBefore = await lifecycleSnapshot(page);
         await page.getByRole('button', { name: 'Create a room' }).click();
-        await firstReady;
+        await withTimeout(firstReady, 15000, 'Held admission readiness');
         if (firstUpstreamError) throw firstUpstreamError;
         assert.ok(
             firstRoom?.channel && firstRoom.cookieValue,
@@ -486,7 +533,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
             'Held admission cookie must stay undelivered while held',
         );
         releaseFirst();
-        await firstSettled;
+        await withTimeout(firstSettled, 15000, 'Held admission settlement');
         const jarAfterSettle = await staleContext.cookies(createUrl);
         assert.ok(
             jarAfterSettle.some((cookie) => cookie.name === secondRoom.cookieName),
@@ -534,12 +581,23 @@ export async function verifyRoomLifecycle({ browser, base }) {
         primaryStaleError = error;
     } finally {
         releaseFirst();
-        if (handlerStarted) await firstSettled;
+        if (handlerStarted && !handlerSettled) {
+            try {
+                await withTimeout(firstSettled, 15000, 'Held admission settlement');
+            } catch (error) {
+                settleError = error;
+            }
+        }
         if (page) await page.unroute(createUrl).catch(() => {});
         if (upstreamContext) await upstreamContext.close().catch(() => {});
         await staleContext.close().catch(() => {});
     }
     const staleCleanupFailures = await cleanupTrackedRooms(browser, base, staleTrackedRooms);
-    if (primaryStaleError) throw retainFailure(primaryStaleError, staleCleanupFailures);
+    if (primaryStaleError)
+        throw retainFailure(primaryStaleError, [
+            ...(settleError ? [settleError.message] : []),
+            ...staleCleanupFailures,
+        ]);
+    if (settleError) throw retainFailure(settleError, staleCleanupFailures);
     assert.deepEqual(staleCleanupFailures, [], 'Tracked stale-phase room cleanup must succeed');
 }
