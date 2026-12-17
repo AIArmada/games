@@ -7,7 +7,7 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
     const { authenticated } = usePage<{ authenticated: boolean }>().props;
 
     return (
-        <div className={expanded ? 'mt-3 grid gap-3' : 'flex flex-wrap items-center gap-2'}>
+        <div className={expanded ? 'mt-3 grid gap-3' : 'flex min-w-0 flex-wrap items-center gap-2'}>
             {expanded && <p className="text-sm text-[#51645e]">{copy.appAccountBody}</p>}
             {authenticated ? (
                 <>
@@ -32,7 +32,7 @@ export default function AccountControls({ locale, expanded = false }: { locale: 
             ) : (
                 <Link
                     href="/login"
-                    className="glass-action glass-action-primary inline-block rounded-full px-4 py-3 text-center text-xs sm:px-5 sm:text-sm"
+                    className="glass-action glass-action-primary inline-block w-full rounded-full px-3 py-3 text-center text-xs sm:w-auto sm:px-5 sm:text-sm"
                 >
                     {copy.signIn}
                 </Link>
