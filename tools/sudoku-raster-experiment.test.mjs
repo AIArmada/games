@@ -20,6 +20,7 @@ import {
     summarizeSudokuRasterExperimentRuns,
     validateSudokuRasterStyleProof,
 } from './sudoku-raster-experiment.mjs';
+import { checkPerformance as canonicalCheckPerformance } from './browser-performance.mjs';
 
 const REVISION = '574e261e7bbdbcef1e44cf8434ac3d6e04ce02ff';
 const LOCAL_URL = 'http://127.0.0.1:8000/play/sudoku';
@@ -535,6 +536,16 @@ await test('classification only compares complete proven runs', () => {
     });
     assert.equal(floor.comparable, true);
     assert.equal(floor.classification, 'comparable-nonqualifying-performance-gate');
+
+    const canonicalFloor = classifyRun({
+        plan: baseline,
+        exitCode: 1,
+        profile: floorProfile,
+        metadata: completeMetadata('baseline'),
+        checkPerformance: canonicalCheckPerformance,
+    });
+    assert.equal(canonicalFloor.comparable, true);
+    assert.equal(canonicalFloor.classification, 'comparable-nonqualifying-performance-gate');
 
     const heapProfile = completeProfile('baseline');
     heapProfile.sample = { ...heapProfile.sample, peakHeapBytes: 2 ** 30 };

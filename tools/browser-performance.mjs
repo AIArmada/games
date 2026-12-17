@@ -1,19 +1,17 @@
-import assert from 'node:assert/strict';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readSudokuRasterExperimentVariant } from './sudoku-raster-experiment.mjs';
+import {
+    MIN_FRAME_INTERVALS,
+    readSudokuRasterExperimentVariant,
+    sudokuRasterCheckPerformance,
+} from './sudoku-raster-experiment.mjs';
 
 let profileWriteSequence = 0;
 
-export const MIN_FRAME_INTERVALS = 24;
+export { MIN_FRAME_INTERVALS };
 
-export function checkPerformance({ playableMs, frames, medianFrameMs, p95FrameMs, peakHeapBytes }, renderer) {
-    assert.ok(Number.isInteger(frames) && frames >= MIN_FRAME_INTERVALS, 'Insufficient browser frame measurements');
-    for (const value of [playableMs, medianFrameMs, p95FrameMs, peakHeapBytes])
-        assert.ok(Number.isFinite(value) && value > 0, 'Missing browser measurement');
-    assert.ok(playableMs <= 30000, 'Time to playable exceeded 30 seconds');
-    assert.ok(medianFrameMs <= (renderer === 'webgl2' ? 200 : 1000 / 30 + 1), 'Frame rate below Chromium test floor');
-    assert.ok(peakHeapBytes <= 512 * 1024 ** 2, 'JavaScript heap exceeded 512 MiB');
+export function checkPerformance(report, renderer) {
+    return sudokuRasterCheckPerformance(report, renderer);
 }
 
 // Diagnostic-only #132 experiment marks. The token guard keeps a mark in the

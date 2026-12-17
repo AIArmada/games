@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -33,6 +34,22 @@ export const FLAT_PAINT_BOARD_SELECTOR =
 export const FLAT_PAINT_STYLE_ATTRIBUTE = 'data-sudoku-raster-experiment';
 export const RASTER_STYLE_SCREENSHOT_FILE = 'sudoku-raster-style-proof.png';
 export const FLAT_PAINT_MIN_CONTRAST_RATIO = 3;
+export const MIN_FRAME_INTERVALS = 24;
+
+// The canonical performance gate, extracted here so browser-performance.mjs
+// can re-export it without a circular import back into this module. The CLI
+// injects this exact function into the classifier below.
+export function sudokuRasterCheckPerformance(
+    { playableMs, frames, medianFrameMs, p95FrameMs, peakHeapBytes },
+    renderer,
+) {
+    assert.ok(Number.isInteger(frames) && frames >= MIN_FRAME_INTERVALS, 'Insufficient browser frame measurements');
+    for (const value of [playableMs, medianFrameMs, p95FrameMs, peakHeapBytes])
+        assert.ok(Number.isFinite(value) && value > 0, 'Missing browser measurement');
+    assert.ok(playableMs <= 30000, 'Time to playable exceeded 30 seconds');
+    assert.ok(medianFrameMs <= (renderer === 'webgl2' ? 200 : 1000 / 30 + 1), 'Frame rate below Chromium test floor');
+    assert.ok(peakHeapBytes <= 512 * 1024 ** 2, 'JavaScript heap exceeded 512 MiB');
+}
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 const REVISION_PATTERN = /^[0-9a-f]{40,64}$/i;
@@ -536,8 +553,8 @@ export function classifySudokuRasterExperimentRun({
 
     for (const reason of validateSudokuRasterStyleProof(metadata?.sudokuStyleProof, plan.variant)) reasons.push(reason);
 
-    // The canonical gate is injected by the CLI (dynamic import in main) so
-    // this module never imports browser-performance.mjs in a cycle. Exit 1
+    // The canonical gate is injected by the CLI (extracted above and
+    // re-exported by browser-performance.mjs, so no import cycle). Exit 1
     // counts only when the same checkPerformance(sample, 'dom') fails solely
     // on the median floor; exit 0 with a failing gate is inconsistent.
     const gateAvailable = typeof checkPerformance === 'function';
@@ -755,7 +772,6 @@ if (isMain) {
     }
     if (plans) {
         const revision = plans[0].env.BROWSER_PROFILE_SHA;
-        const { checkPerformance } = await import('./browser-performance.mjs');
         const runs = [];
         for (const plan of plans) {
             console.log(`Sudoku raster experiment ${plan.label} (${plan.variant}) starting`);
@@ -825,7 +841,7 @@ if (isMain) {
                 profile,
                 metadata,
                 revision,
-                checkPerformance,
+                checkPerformance: sudokuRasterCheckPerformance,
                 traceFileBytes,
                 traceFileValid,
                 traceMeasuredWindowEvents,
