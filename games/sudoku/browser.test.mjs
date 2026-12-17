@@ -870,10 +870,7 @@ export default async function verify({ page, browser, base, output, errors }) {
         assert.deepEqual(board, resumed, 'reload resumes the checkpoint with the placed digit');
         await stable.evaluate(() => document.fonts.ready);
         const blank = board.indexOf(0);
-        assert.ok(
-            blank >= 0 && blank !== persistedSelection,
-            'a remaining blank differs from the persisted selection',
-        );
+        assert.ok(blank >= 0 && blank !== persistedSelection, 'a remaining blank differs from the persisted selection');
         const number = solve(board)[blank];
         const pad = digit(stable, number);
         const saveChip = stable.getByTestId('sudoku-save-status');
