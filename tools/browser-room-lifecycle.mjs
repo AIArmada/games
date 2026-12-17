@@ -114,7 +114,10 @@ function parseAdmissionCookie(headers, channel, secure) {
         (entry) => entry.name.toLowerCase() === 'set-cookie' && entry.value.startsWith(name + '='),
     );
     if (!header) return null;
-    let value = header.value.split(';')[0].slice(name.length + 1).trim();
+    let value = header.value
+        .split(';')[0]
+        .slice(name.length + 1)
+        .trim();
     if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
     return { name, value };
 }
@@ -145,8 +148,7 @@ async function cleanupTrackedRooms(browser, base, rooms) {
                     const removed = await context.request.delete(path, { headers, timeout: 10000 });
                     if (removed.status() !== 200) failures.push(label + ': delete returned ' + removed.status());
                     const after = await context.request.get(path, { headers, timeout: 10000 });
-                    if (after.status() !== 404)
-                        failures.push(label + ': read after delete returned ' + after.status());
+                    if (after.status() !== 404) failures.push(label + ': read after delete returned ' + after.status());
                     continue;
                 }
                 failures.push(label + ': authenticated read returned ' + before.status());
@@ -281,9 +283,9 @@ export async function verifyRoomLifecycle({ browser, base }) {
                 );
                 return Boolean(
                     section &&
-                        [...section.querySelectorAll('p')].some((paragraph) =>
-                            /^\d+\.\d$/.test(paragraph.textContent.trim()),
-                        ),
+                    [...section.querySelectorAll('p')].some((paragraph) =>
+                        /^\d+\.\d$/.test(paragraph.textContent.trim()),
+                    ),
                 );
             },
             undefined,
@@ -358,8 +360,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
         await guest.getByRole('button', { name: 'Create a room' }).waitFor();
         const roomClose = host.waitForResponse(
             (response) =>
-                response.url() === base + '/api/rooms/' + trackedRoom.code &&
-                response.request().method() === 'DELETE',
+                response.url() === base + '/api/rooms/' + trackedRoom.code && response.request().method() === 'DELETE',
         );
         await host.getByRole('button', { name: 'Close room' }).click();
         const closeResponse = await roomClose;
@@ -432,11 +433,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
                         closed: false,
                     };
                     staleTrackedRooms.push(firstRoom);
-                    const captured = parseAdmissionCookie(
-                        await upstream.headersArray(),
-                        firstRoom.channel,
-                        secure,
-                    );
+                    const captured = parseAdmissionCookie(await upstream.headersArray(), firstRoom.channel, secure);
                     firstRoom.cookieName = captured?.name ?? null;
                     firstRoom.cookieValue = captured?.value ?? null;
                 } catch {
@@ -508,11 +505,7 @@ export async function verifyRoomLifecycle({ browser, base }) {
             closed: false,
         };
         staleTrackedRooms.push(secondRoom);
-        const secondCaptured = parseAdmissionCookie(
-            await secondResponse.headersArray(),
-            secondRoom.channel,
-            secure,
-        );
+        const secondCaptured = parseAdmissionCookie(await secondResponse.headersArray(), secondRoom.channel, secure);
         secondRoom.cookieName = secondCaptured?.name ?? null;
         secondRoom.cookieValue = secondCaptured?.value ?? null;
         assert.ok(secondRoom.cookieValue, 'Second admission response must carry its admission cookie');
