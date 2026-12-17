@@ -4,6 +4,10 @@ import type { GamepadView, LocalPlayer } from './gamepad-input';
 
 export type { LocalPlayer } from './gamepad-input';
 
+function inputAllowed() {
+    return !document.hidden && document.hasFocus() && !document.querySelector('[data-game-input-blocked]');
+}
+
 export function useLocalInput(active: boolean, onInput: (player: LocalPlayer) => void) {
     useEffect(() => {
         if (!active) return;
@@ -18,6 +22,7 @@ export function useLocalInput(active: boolean, onInput: (player: LocalPlayer) =>
             }
             const player = event.code === 'KeyA' ? 0 : event.code === 'KeyL' ? 1 : null;
             if (player === null) return;
+            if (!inputAllowed()) return;
             event.preventDefault();
             if (!event.repeat) onInput(player);
         }
@@ -49,7 +54,7 @@ export function useLocalGamepads(active: boolean, onInput: (player: LocalPlayer)
             } catch {
                 // Gamepad access can be blocked by browser permissions.
             }
-            for (const player of controller.poll(pads, active && !document.hidden && document.hasFocus())) {
+            for (const player of controller.poll(pads, active && inputAllowed())) {
                 onInput(player);
             }
             publish();
