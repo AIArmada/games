@@ -156,11 +156,11 @@ if [[ "${DRY_RUN:-0}" == "1" ]]; then
     echo "== starting staging programs =="
     start_both_programs
     echo "== waiting for upstream on port $port =="
-    print_cmd "curl --fail --silent http://127.0.0.1:$port/up (bounded retries; sleep 1 between attempts)"
-    print_cmd "curl --fail --silent http://127.0.0.1:$port/up"
+    print_cmd "curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:$port/up (bounded retries; sleep 1 between attempts)"
+    print_cmd "curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:$port/up"
     echo "== verifying $site_url assets =="
-    print_cmd "curl --fail --silent $site_url/"
-    print_cmd "curl -s -o /dev/null -w '%{http_code}' $site_url/build/<each asset referenced by the homepage>"
+    print_cmd "curl --fail --silent --connect-timeout 5 --max-time 15 $site_url/"
+    print_cmd "curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' $site_url/build/<each asset referenced by the homepage>"
     print_cmd "git rev-parse --short HEAD"
     echo "dry run complete; nothing was built, stopped, started or verified over the network"
     exit 0
@@ -201,15 +201,15 @@ start_both_programs
 
 echo "== waiting for upstream on port $port =="
 for _ in $(seq 1 30); do
-    if curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null; then
+    if curl --fail --silent --connect-timeout 2 --max-time 5 "http://127.0.0.1:$port/up" >/dev/null; then
         break
     fi
     sleep 1
 done
-curl --fail --silent "http://127.0.0.1:$port/up" >/dev/null
+curl --fail --silent --connect-timeout 2 --max-time 5 "http://127.0.0.1:$port/up" >/dev/null
 
 echo "== verifying $site_url assets =="
-html="$(curl --fail --silent "$site_url/")"
+html="$(curl --fail --silent --connect-timeout 5 --max-time 15 "$site_url/")"
 assets_status=0
 assets="$(printf '%s' "$html" | grep -oE '(src|href)="/build/[^"]+"' | sed -E 's/(src|href)="//; s/"$//' | sort -u)" || assets_status=$?
 if [[ "$assets_status" -gt 1 ]]; then
@@ -222,7 +222,13 @@ if [[ -z "$assets" ]]; then
 fi
 failed=0
 for asset in $assets; do
-    code="$(curl -s -o /dev/null -w '%{http_code}' "$site_url$asset")"
+    curl_status=0
+    code="$(curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$site_url$asset")" || curl_status=$?
+    if [[ "$curl_status" -ne 0 ]]; then
+        echo "curl transport failed for $asset (exit $curl_status)" >&2
+        failed=1
+        continue
+    fi
     echo "$code $asset"
     if [[ "$code" != "200" ]]; then
         failed=1
@@ -233,5 +239,15 @@ if [[ "$failed" != "0" ]]; then
     exit 1
 fi
 
+revision_status=0
+revision="$(git rev-parse --short HEAD)" || revision_status=$?
+if [[ "$revision_status" -ne 0 ]]; then
+    echo "failed to read deployed revision (git rev-parse --short HEAD exit $revision_status)" >&2
+    exit "$revision_status"
+fi
+if [[ -z "$revision" ]]; then
+    echo "failed to read deployed revision (git rev-parse --short HEAD returned empty)" >&2
+    exit 1
+fi
 maintenance_stopped=0
-echo "staging redeployed from $(git rev-parse --short HEAD) and verified against $site_url"
+echo "staging redeployed from $revision and verified against $site_url"

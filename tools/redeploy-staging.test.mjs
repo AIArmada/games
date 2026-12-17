@@ -19,6 +19,8 @@ const stubs = {
         'elif [[ "$*" == "status --short" ]]; then',
         '    printf " M fixture.txt\\n"',
         'elif [[ "$*" == "rev-parse --short HEAD" ]]; then',
+        '    if [[ "${GIT_REV_PARSE_FAIL:-0}" == "1" ]]; then exit 128; fi',
+        '    if [[ "${GIT_REV_PARSE_EMPTY:-0}" == "1" ]]; then exit 0; fi',
         '    printf "abc1234\\n"',
         'else',
         '    exit 9',
@@ -52,13 +54,15 @@ const stubs = {
         '    if [[ "$arg" == "%{http_code}" ]]; then asset=1; fi',
         'done',
         'if [[ "$asset" == "1" ]]; then',
+        '    if [[ "${CURL_ASSET_TRANSPORT_FAIL:-0}" == "1" && "$url" == *app-abc.js ]]; then exit 28; fi',
         '    printf "%s" "${CURL_ASSET_CODE:-200}"',
         '    exit 0',
         'fi',
         'if [[ "$url" == */up ]]; then',
-        '    if [[ "${HEALTH_FAIL:-0}" == "1" ]]; then exit 22; fi',
+        '    if [[ "${HEALTH_FAIL:-0}" == "1" ]]; then exit "${HEALTH_EXIT:-22}"; fi',
         '    exit 0',
         'fi',
+        'if [[ "${HOMEPAGE_FAIL:-0}" == "1" ]]; then exit 28; fi',
         'if [[ "${HOMEPAGE_MODE:-assets}" == "no-assets" ]]; then',
         '    printf "<html><body>no assets</body></html>"',
         'else',
@@ -170,11 +174,11 @@ await test('success stops both before builds, starts both after builds and verif
         startWeb,
         `sudo -n supervisorctl start ${reverbProgram}`,
         startReverb,
-        'curl --fail --silent http://127.0.0.1:8123/up',
-        'curl --fail --silent http://127.0.0.1:8123/up',
-        `curl --fail --silent ${siteUrl}/`,
-        `curl -s -o /dev/null -w %{http_code} ${siteUrl}/build/assets/app-abc.js`,
-        `curl -s -o /dev/null -w %{http_code} ${siteUrl}/build/assets/app-def.css`,
+        'curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8123/up',
+        'curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8123/up',
+        `curl --fail --silent --connect-timeout 5 --max-time 15 ${siteUrl}/`,
+        `curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w %{http_code} ${siteUrl}/build/assets/app-abc.js`,
+        `curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w %{http_code} ${siteUrl}/build/assets/app-def.css`,
         'git rev-parse --short HEAD',
     ]);
 });
@@ -185,7 +189,9 @@ await test('missing .env or SERVER_PORT defaults upstream health to port 8000', 
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stderr, '');
         assert.ok(result.stdout.includes('== waiting for upstream on port 8000 =='));
-        assert.ok(result.log.includes('curl --fail --silent http://127.0.0.1:8000/up'));
+        assert.ok(
+            result.log.includes('curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8000/up'),
+        );
     }
 });
 
@@ -208,7 +214,7 @@ await test('dangling .env symlink fails closed and symlink to a regular file res
     const linked = runRedeploy({ envFile: 'symlink' });
     assert.equal(linked.status, 0, linked.stderr);
     assert.equal(linked.stderr, '');
-    assert.ok(linked.log.includes('curl --fail --silent http://127.0.0.1:8124/up'));
+    assert.ok(linked.log.includes('curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8124/up'));
 });
 
 await test('dirty tree refuses before actions unless the explicit override is set', () => {
@@ -248,17 +254,15 @@ await test('dry-run prints the stop/build/start/verify plan without stubbed subp
             '+ cargo build --release --locked',
             `+ sudo -n supervisorctl start ${webProgram} || supervisorctl start ${webProgram}`,
             `+ sudo -n supervisorctl start ${reverbProgram} || supervisorctl start ${reverbProgram}`,
-            '+ curl --fail --silent http://127.0.0.1:8123/up (bounded retries; sleep 1 between attempts)',
-            '+ curl --fail --silent http://127.0.0.1:8123/up',
-            `+ curl --fail --silent ${siteUrl}/`,
-            `+ curl -s -o /dev/null -w '%{http_code}' ${siteUrl}/build/<each asset referenced by the homepage>`,
+            '+ curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8123/up (bounded retries; sleep 1 between attempts)',
+            '+ curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8123/up',
+            `+ curl --fail --silent --connect-timeout 5 --max-time 15 ${siteUrl}/`,
+            `+ curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' ${siteUrl}/build/<each asset referenced by the homepage>`,
             '+ git rev-parse --short HEAD',
         ],
     );
     assert.ok(
-        result.stdout.includes(
-            'dry run complete; nothing was built, stopped, started or verified over the network',
-        ),
+        result.stdout.includes('dry run complete; nothing was built, stopped, started or verified over the network'),
     );
 });
 
@@ -268,7 +272,10 @@ await test('failed initial stop of either program prevents builds and reports po
         assert.equal(result.status, 1);
         assert.ok(result.stderr.includes('refusing to build after a failed stop; possible partial maintenance'));
         assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb]);
-        assert.equal(result.log.some((line) => line.startsWith('npm ') || line.startsWith('cargo ')), false);
+        assert.equal(
+            result.log.some((line) => line.startsWith('npm ') || line.startsWith('cargo ')),
+            false,
+        );
         assert.equal(result.stdout.includes('staging redeployed'), false);
     }
 });
@@ -303,11 +310,50 @@ await test('failed upstream health exhausts bounded retries then stops both agai
     const result = runRedeploy({ env: { HEALTH_FAIL: '1' } });
     assert.equal(result.status, 22, result.stderr);
     assert.equal(
-        result.log.filter((line) => line === 'curl --fail --silent http://127.0.0.1:8123/up').length,
+        result.log.filter(
+            (line) => line === 'curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8123/up',
+        ).length,
         31,
     );
-    assert.equal(result.log.some((line) => line === `curl --fail --silent ${siteUrl}/`), false);
+    assert.equal(
+        result.log.some((line) => line === `curl --fail --silent --connect-timeout 5 --max-time 15 ${siteUrl}/`),
+        false,
+    );
     assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
+    assert.ok(result.stderr.includes('previous known-good commit'));
+    assert.equal(result.stdout.includes('staging redeployed'), false);
+});
+
+await test('health curl exit 28 uses timeouts, exhausts retries and stops both again', () => {
+    const result = runRedeploy({ env: { HEALTH_FAIL: '1', HEALTH_EXIT: '28' } });
+    assert.equal(result.status, 28, result.stderr);
+    assert.equal(
+        result.log.filter(
+            (line) => line === 'curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8123/up',
+        ).length,
+        31,
+    );
+    assert.equal(
+        result.log.some((line) => line === `curl --fail --silent --connect-timeout 5 --max-time 15 ${siteUrl}/`),
+        false,
+    );
+    assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
+    assert.ok(result.stderr.includes('stopping both staging programs again (best effort)'));
+    assert.ok(result.stderr.includes('previous known-good commit'));
+    assert.equal(result.stdout.includes('staging redeployed'), false);
+});
+
+await test('homepage curl exit 28 uses timeouts and stops both again without asset checks', () => {
+    const result = runRedeploy({ env: { HOMEPAGE_FAIL: '1' } });
+    assert.equal(result.status, 28, result.stderr);
+    assert.ok(result.log.includes(`curl --fail --silent --connect-timeout 5 --max-time 15 ${siteUrl}/`));
+    assert.equal(
+        result.log.some((line) => line.includes(`${siteUrl}/build/assets/`)),
+        false,
+    );
+    assert.equal(result.stdout.includes('/build/assets/'), false);
+    assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
+    assert.ok(result.stderr.includes('stopping both staging programs again (best effort)'));
     assert.ok(result.stderr.includes('previous known-good commit'));
     assert.equal(result.stdout.includes('staging redeployed'), false);
 });
@@ -322,11 +368,48 @@ await test('failed homepage asset status checks every asset then stops both agai
     assert.equal(result.stdout.includes('staging redeployed'), false);
 });
 
+await test('asset curl exit 28 fails overall but remaining assets are still inspected', () => {
+    const result = runRedeploy({ env: { CURL_ASSET_TRANSPORT_FAIL: '1' } });
+    assert.equal(result.status, 1);
+    assert.deepEqual(
+        result.log.filter((line) => line.includes('/build/assets/')),
+        [
+            `curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w %{http_code} ${siteUrl}/build/assets/app-abc.js`,
+            `curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w %{http_code} ${siteUrl}/build/assets/app-def.css`,
+        ],
+    );
+    assert.ok(result.stdout.includes('200 /build/assets/app-def.css'));
+    assert.equal(result.stdout.includes('app-abc'), false);
+    assert.ok(result.stderr.includes('curl transport failed for /build/assets/app-abc.js (exit 28)'));
+    assert.ok(result.stderr.includes('asset verification failed'));
+    assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
+    assert.equal(result.stdout.includes('staging redeployed'), false);
+});
+
+await test('failed deployed-revision read after verification stops both again and preserves nonzero exit', () => {
+    for (const scenario of [
+        { env: { GIT_REV_PARSE_FAIL: '1' }, status: 128 },
+        { env: { GIT_REV_PARSE_EMPTY: '1' }, status: 1 },
+    ]) {
+        const result = runRedeploy({ env: scenario.env });
+        assert.equal(result.status, scenario.status, result.stderr);
+        assert.ok(result.stderr.includes('failed to read deployed revision'));
+        assert.ok(result.stdout.includes('200 /build/assets/app-abc.js'));
+        assert.ok(result.stdout.includes('200 /build/assets/app-def.css'));
+        assert.ok(result.log.includes('git rev-parse --short HEAD'));
+        assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
+        assert.equal(result.stdout.includes('staging redeployed'), false);
+    }
+});
+
 await test('homepage without build assets reports the diagnostic and stops both again', () => {
     const result = runRedeploy({ env: { HOMEPAGE_MODE: 'no-assets' } });
     assert.equal(result.status, 1);
     assert.ok(result.stderr.includes(`no /build assets referenced by ${siteUrl}/`));
-    assert.equal(result.log.some((line) => line.includes(`${siteUrl}/build/assets/`)), false);
+    assert.equal(
+        result.log.some((line) => line.includes(`${siteUrl}/build/assets/`)),
+        false,
+    );
     assert.deepEqual(supervisorLines(result), [stopWeb, stopReverb, startWeb, startReverb, stopWeb, stopReverb]);
 });
 
