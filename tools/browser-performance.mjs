@@ -49,17 +49,17 @@ export function createTracedJourney({ sampleFrames, verify }) {
         }
     };
     const completeVerify = async () => verifyCompletion ?? { ok: true, value: undefined };
-    const firstError = () => {
+    const firstFailure = () => {
         const failures = [sampleOutcome, verifyOutcome]
             .filter((outcome) => outcome !== null && !outcome.ok)
             .sort((left, right) => left.order - right.order);
-        return failures[0]?.error ?? null;
+        return failures[0] ?? null;
     };
-    return { runTraced, completeVerify, firstError };
+    return { runTraced, completeVerify, firstFailure };
 }
 
 export function diagnosticTraceFile(stem, trace) {
-    if (trace.rawText === null || trace.rawText === undefined) return null;
+    if (trace.rawBytes === null || trace.rawBytes === undefined) return null;
     const partial = trace.status !== 'complete' && trace.status !== 'unparseable';
     return {
         fileName: stem + (partial ? '-profile-trace-partial.json' : '-profile-trace.json'),
@@ -79,6 +79,7 @@ async function writeDiagnosticProfile({
     visibilityEnd,
     outcome,
     journeyError,
+    journeyFailed = false,
 }) {
     const stem = manifest.id + '-' + mode;
     const trace = outcome.trace;
@@ -87,7 +88,7 @@ async function writeDiagnosticProfile({
     let rawTraceFile = null;
     if (traceArtifact !== null) {
         rawTraceFile = traceArtifact.fileName;
-        await writeFile(join(output, rawTraceFile), trace.rawText);
+        await writeFile(join(output, rawTraceFile), trace.rawBytes);
     }
     let chromium = report?.chromium ?? null;
     if (chromium === null) {
@@ -142,7 +143,7 @@ async function writeDiagnosticProfile({
         },
         errors: [
             ...outcome.errors,
-            ...(journeyError
+            ...(journeyFailed
                 ? [`Journey failed: ${journeyError instanceof Error ? journeyError.message : String(journeyError)}`]
                 : []),
         ],
@@ -239,6 +240,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
     };
     let sample = null;
     let journeyError = null;
+    let journeyFailed = false;
     let traceOutcome = null;
     let visibilityStart = null;
     let visibilityEnd = null;
@@ -260,12 +262,14 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
         traceOutcome = await profile.runWithBrowserTrace({ page, run: tracedJourney.runTraced });
         sample = traceOutcome.result;
         await tracedJourney.completeVerify();
-        journeyError = tracedJourney.firstError() ?? traceOutcome.error;
+        const firstFailure = tracedJourney.firstFailure();
+        journeyFailed = firstFailure !== null || traceOutcome.failed === true;
+        journeyError = firstFailure ? firstFailure.error : traceOutcome.error;
         visibilityEnd = await profile.samplePageVisibility(page);
     } else {
         sample = await runJourney();
     }
-    if (!sample || journeyError) {
+    if (!sample || journeyFailed) {
         if (profileSlug) {
             try {
                 await writeDiagnosticProfile({
@@ -280,6 +284,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                     visibilityEnd,
                     outcome: traceOutcome,
                     journeyError,
+                    journeyFailed,
                 });
             } catch (error) {
                 console.error('Browser profile diagnostics failed', error);
@@ -312,6 +317,7 @@ export async function verifyPerformance({ page, output, manifest, mode, started,
                 visibilityEnd,
                 outcome: traceOutcome,
                 journeyError,
+                journeyFailed,
             });
         } catch (error) {
             profileWriteError = error;

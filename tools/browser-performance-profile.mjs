@@ -303,6 +303,7 @@ export async function runWithBrowserTrace({
     let started = false;
     let result = null;
     let error = null;
+    let failed = false;
     let traceStreamHandle = null;
     let finished = false;
     let finalizeDeadline = null;
@@ -390,6 +391,7 @@ export async function runWithBrowserTrace({
     try {
         result = await run();
     } catch (runError) {
+        failed = true;
         error = runError;
     }
     const buffers = [];
@@ -502,12 +504,16 @@ export async function runWithBrowserTrace({
     let summary = null;
     let parseError = null;
     let rawText = null;
+    let rawBytes = null;
     // Truncated or incomplete bytes stay an explicitly partial prefix; they
-    // are never summarized as a complete trace.
+    // are never summarized as a complete trace. The retained Buffer is the
+    // artifact source (byte-exact even when the cap splits a multi-byte
+    // character); only a complete, valid UTF-8 stream is decoded and parsed.
     if (retainedBytes > 0) {
-        rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
+        rawBytes = Buffer.concat(buffers, retainedBytes);
         if (!truncated && !incomplete) {
             try {
+                rawText = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
                 summary = summarizeTrace(JSON.parse(rawText));
             } catch (parseTraceError) {
                 parseError = errorMessage(parseTraceError);
@@ -528,6 +534,7 @@ export async function runWithBrowserTrace({
     return {
         result,
         error,
+        failed,
         trace: {
             categories,
             transferMode: 'ReturnAsStream',
@@ -543,6 +550,7 @@ export async function runWithBrowserTrace({
             parseError,
             stopError,
             rawText,
+            rawBytes,
         },
         errors,
     };

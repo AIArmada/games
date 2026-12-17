@@ -38,6 +38,7 @@ try {
                     }),
             ),
     });
+    assert.equal(outcome.failed, false);
     assert.equal(outcome.error, null);
     assert.ok(outcome.result.frames >= 45, `Expected requestAnimationFrame activity, got ${outcome.result.frames}`);
     assert.equal(outcome.trace.started, true);
@@ -47,7 +48,8 @@ try {
     assert.equal(outcome.trace.complete.hasStream, true);
     assert.ok(outcome.trace.summary, 'Expected a trace summary');
     assert.ok(outcome.trace.summary.totalEvents > 0, 'Expected trace events in the real CDP trace');
-    const parsed = JSON.parse(outcome.trace.rawText);
+    assert.equal(outcome.trace.rawBytes.length, outcome.trace.retainedBytes);
+    const parsed = JSON.parse(outcome.trace.rawBytes.toString('utf8'));
     assert.ok(parsed && typeof parsed === 'object', 'Expected the retained raw trace to parse as JSON');
     console.log('Browser performance profile protocol smoke passed', {
         status: outcome.trace.status,
