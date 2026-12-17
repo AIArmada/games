@@ -1354,10 +1354,7 @@ try {
             for (const participant of allParticipants) {
                 const section = tournamentSection(participant);
                 await section.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
-                await section
-                    .getByRole('status')
-                    .filter({ hasText: 'Tournament stopped' })
-                    .waitFor({ timeout: 15000 });
+                await section.getByRole('status').filter({ hasText: 'Tournament stopped' }).waitFor({ timeout: 15000 });
                 assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
                 await section.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({
                     timeout: 15000,
