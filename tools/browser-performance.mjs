@@ -28,9 +28,10 @@ async function writeDiagnosticProfile({
 }) {
     const stem = manifest.id + '-' + mode;
     const trace = outcome.trace;
+    const partialTrace = trace.rawText != null && trace.status !== 'complete' && trace.status !== 'unparseable';
     let rawTraceFile = null;
     if (trace.rawText !== null && trace.rawText !== undefined) {
-        rawTraceFile = stem + '-profile-trace.json';
+        rawTraceFile = stem + (partialTrace ? '-profile-trace-partial.json' : '-profile-trace.json');
         await writeFile(join(output, rawTraceFile), trace.rawText);
     }
     let chromium = report?.chromium ?? null;
@@ -72,6 +73,7 @@ async function writeDiagnosticProfile({
             transferMode: trace.transferMode,
             started: trace.started,
             status: trace.status,
+            partial: partialTrace,
             streamCount: trace.streamCount,
             retainedBytes: trace.retainedBytes,
             streamedBytes: trace.streamedBytes,

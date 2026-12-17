@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -44,6 +44,7 @@ function fakeCdp({
     omitComplete = false,
     completeStream = 'handle-1',
     hangRead = false,
+    dataLossOccurred = false,
 } = {}) {
     const handlers = {};
     const calls = [];
@@ -53,6 +54,11 @@ function fakeCdp({
         on(event, callback) {
             (handlers[event] ??= []).push(callback);
             calls.push(['on', event]);
+        },
+        off(event, callback) {
+            const registered = handlers[event] ?? [];
+            handlers[event] = registered.filter((candidate) => candidate !== callback);
+            calls.push(['off', event]);
         },
         async send(method, params) {
             calls.push(['send', method, params]);
@@ -64,12 +70,9 @@ function fakeCdp({
                 for (const callback of handlers['Tracing.dataCollected'] ?? [])
                     callback({ value: [{ name: 'RunTask', pid: 9, tid: 9, dur: 999000 }] });
                 if (!omitComplete) {
-                    const streamSize = remaining.reduce(
-                        (sum, chunk) => sum + Buffer.byteLength(chunk.data ?? ''),
-                        0,
-                    );
-                    for (const callback of handlers['Tracing.tracingComplete'] ?? [])
-                        callback({ stream: completeStream, streamSize });
+                    const event = { dataLossOccurred, traceFormat: 'json', streamCompression: 'none' };
+                    if (completeStream !== null) event.stream = completeStream;
+                    for (const callback of handlers['Tracing.tracingComplete'] ?? []) callback(event);
                 }
                 return {};
             }
@@ -302,7 +305,12 @@ await test('trace runner drains a bounded stream and always closes handles and d
     assert.equal(outcome.trace.status, 'complete');
     assert.equal(outcome.trace.streamCount, 1);
     assert.equal(outcome.trace.retainedBytes, Buffer.byteLength(JSON.stringify(trace)));
-    assert.equal(outcome.trace.complete.hasStream, true);
+    assert.deepEqual(outcome.trace.complete, {
+        dataLossOccurred: false,
+        hasStream: true,
+        traceFormat: 'json',
+        streamCompression: 'none',
+    });
     assert.equal(outcome.trace.truncated, false);
     assert.deepEqual(outcome.trace.summary.watched.find((event) => event.name === 'RunTask'), {
         name: 'RunTask',
@@ -317,7 +325,9 @@ await test('trace runner drains a bounded stream and always closes handles and d
         (call) => call[0] === 'send' && call[1] === 'IO.close' && call[2].handle === 'handle-1',
     );
     const detachIndex = cdp.calls.findIndex((call) => call[0] === 'detach');
+    const offIndex = cdp.calls.findIndex((call) => call[0] === 'off' && call[1] === 'Tracing.tracingComplete');
     assert.ok(closeIndex >= 0 && detachIndex > closeIndex);
+    assert.ok(offIndex >= 0 && offIndex < detachIndex);
 });
 
 await test('trace runner preserves the journey error and detaches after a journey failure', async () => {
@@ -426,10 +436,122 @@ await test('trace runner distinguishes empty and incomplete traces and bounds hu
         page: {},
         run: async () => 'journey',
         createSession: async () => hungReadCdp,
-        timeoutMs: 20,
+        timeoutMs: 30000,
+        deadlineMs: 20,
     });
     assert.equal(hungRead.trace.status, 'incomplete');
     assert.match(hungRead.errors.join('\n'), /IO\.read timed out/);
     assert.equal(hungRead.trace.summary, null);
     assert.ok(hungReadCdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('data loss keeps partial raw labelled incomplete with no complete summary', async () => {
+    const trace = { traceEvents: [{ name: 'RunTask', pid: 1, tid: 2, dur: 1000 }] };
+    const cdp = fakeCdp({ chunks: traceChunks(trace), dataLossOccurred: true });
+    const outcome = await runWithBrowserTrace({ page: {}, run: async () => 'journey', createSession: async () => cdp });
+    assert.equal(outcome.trace.status, 'incomplete');
+    assert.equal(outcome.trace.complete.dataLossOccurred, true);
+    assert.equal(outcome.trace.summary, null);
+    assert.equal(outcome.trace.rawText, JSON.stringify(trace));
+    assert.match(outcome.errors.join('\n'), /data loss/);
+    assert.ok(cdp.calls.some((call) => call[0] === 'detach'));
+});
+
+await test('an abandoned late CDP session is detached when it eventually arrives', async () => {
+    let resolveSession;
+    const sessionPromise = new Promise((resolve) => {
+        resolveSession = resolve;
+    });
+    const lateSession = {
+        detachCalls: 0,
+        async detach() {
+            this.detachCalls++;
+        },
+    };
+    const outcome = await runWithBrowserTrace({
+        page: {},
+        run: async () => 'journey',
+        createSession: () => sessionPromise,
+        timeoutMs: 20,
+    });
+    assert.equal(outcome.result, 'journey');
+    assert.equal(outcome.trace.status, 'not-started');
+    assert.equal(lateSession.detachCalls, 0);
+    resolveSession(lateSession);
+    for (let attempt = 0; attempt < 5; attempt++) await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(lateSession.detachCalls, 1);
+});
+
+await test('run-preserved CLI preserves the original exit across diagnostic outcomes', async () => {
+    const script = join(process.cwd(), 'tools/browser-performance-profile.mjs');
+    const fakeSmoke = [
+        "import { mkdir, writeFile } from 'node:fs/promises';",
+        'if (process.env.BROWSER_PROFILE_GAME) {',
+        "    await writeFile('diagnostic-ran.txt', 'ran');",
+        '    process.exit(Number(process.env.FAKE_DIAGNOSTIC_EXIT || 0));',
+        '}',
+        "if (process.env.FAKE_REPORT !== 'missing') {",
+        "    await mkdir('browser-artifacts', { recursive: true });",
+        "    const medianFrameMs = process.env.FAKE_REPORT === 'floor' ? 50 : 17;",
+        "    const report = { id: 'sudoku', mode: 'solo', playableMs: 500, frames: 24, medianFrameMs,",
+        "        p95FrameMs: 34, peakHeapBytes: 67108864, chromium: 'fake', width: 1280, height: 900 };",
+        "    await writeFile('browser-artifacts/sudoku-solo-performance.json', JSON.stringify(report));",
+        '}',
+        'process.exit(Number(process.env.FAKE_ORIGINAL_EXIT || 0));',
+    ].join('\n');
+    async function workspace() {
+        const directory = await mkdtemp(join(tmpdir(), 'browser-profile-flow-'));
+        await mkdir(join(directory, 'tools'), { recursive: true });
+        await writeFile(join(directory, 'tools/browser-smoke.mjs'), fakeSmoke);
+        return directory;
+    }
+    async function runFlow(directory, env) {
+        try {
+            const { stdout } = await execFileAsync(process.execPath, [script, 'run-preserved'], {
+                cwd: directory,
+                env: { ...process.env, ...env },
+            });
+            return { code: 0, stdout };
+        } catch (error) {
+            return { code: error.code, stdout: error.stdout ?? '' };
+        }
+    }
+    async function diagnosticRan(directory) {
+        try {
+            await readFile(join(directory, 'diagnostic-ran.txt'), 'utf8');
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const floorDir = await workspace();
+    const floor = await runFlow(floorDir, { FAKE_ORIGINAL_EXIT: '7', FAKE_REPORT: 'floor', FAKE_DIAGNOSTIC_EXIT: '0' });
+    assert.equal(floor.code, 7);
+    assert.equal(await diagnosticRan(floorDir), true);
+    assert.match(floor.stdout, /preserving original status 7/);
+
+    const floorFailDir = await workspace();
+    const floorFail = await runFlow(floorFailDir, {
+        FAKE_ORIGINAL_EXIT: '7',
+        FAKE_REPORT: 'floor',
+        FAKE_DIAGNOSTIC_EXIT: '3',
+    });
+    assert.equal(floorFail.code, 7);
+    assert.equal(await diagnosticRan(floorFailDir), true);
+
+    const passingDir = await workspace();
+    const passing = await runFlow(passingDir, { FAKE_ORIGINAL_EXIT: '7', FAKE_REPORT: 'passing' });
+    assert.equal(passing.code, 7);
+    assert.equal(await diagnosticRan(passingDir), false);
+
+    const missingDir = await workspace();
+    const missing = await runFlow(missingDir, { FAKE_ORIGINAL_EXIT: '9', FAKE_REPORT: 'missing' });
+    assert.equal(missing.code, 9);
+    assert.equal(await diagnosticRan(missingDir), false);
+
+    const successDir = await workspace();
+    const success = await runFlow(successDir, { FAKE_ORIGINAL_EXIT: '0', FAKE_REPORT: 'floor' });
+    assert.equal(success.code, 0);
+    assert.equal(await diagnosticRan(successDir), false);
 });

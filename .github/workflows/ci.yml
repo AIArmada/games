@@ -671,15 +671,10 @@ jobs:
                           sleep 2
                       done
                       curl --fail --silent "$APP_URL/up" >/dev/null
-                      original_status=0
-                      BROWSER_TEST_SUITE=solo-local node tools/browser-smoke.mjs || original_status=$?
-                      if [[ "$original_status" -ne 0 ]]; then
-                          if node tools/browser-performance-profile.mjs check-sudoku-dom-floor browser-artifacts/sudoku-solo-performance.json; then
-                              diagnostic_status=0
-                              timeout 120 env BROWSER_TEST_SUITE=solo-local BROWSER_PROFILE_GAME=sudoku BROWSER_PROFILE_SHA="$GITHUB_SHA" BROWSER_ARTIFACTS=browser-artifacts/diagnostic-sudoku node tools/browser-smoke.mjs sudoku || diagnostic_status=$?
-                              echo "Diagnostic Sudoku profile exit status: $diagnostic_status (non-qualifying; preserving original status $original_status)"
-                          fi
-                          exit "$original_status"
+                      preserved_status=0
+                      node tools/browser-performance-profile.mjs run-preserved || preserved_status=$?
+                      if [[ "$preserved_status" -ne 0 ]]; then
+                          exit "$preserved_status"
                       fi
                       node tools/offline-smoke.mjs verification-typescript-fixture
                       exit 0

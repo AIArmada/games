@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -257,6 +257,27 @@ export function diagnosticDecision({ originalExitCode, reportText } = {}) {
     return { runDiagnostic: false, reason: 'not-sudoku-dom-floor' };
 }
 
+export async function executePreservedFlow({ runOriginal, runDiagnostic, readReportText }) {
+    const originalExitCode = await runOriginal();
+    if (originalExitCode === 0)
+        return { originalExitCode, diagnosticRun: false, reason: 'original-success', diagnosticExitCode: null };
+    let reportText = null;
+    try {
+        reportText = await readReportText();
+    } catch {
+        reportText = null;
+    }
+    const decision = diagnosticDecision({ originalExitCode, reportText });
+    if (!decision.runDiagnostic)
+        return { originalExitCode, diagnosticRun: false, reason: decision.reason, diagnosticExitCode: null };
+    const diagnosticExitCode = await runDiagnostic();
+    console.log(
+        `Diagnostic Sudoku profile exit status: ${diagnosticExitCode} ` +
+            `(non-qualifying; preserving original status ${originalExitCode})`,
+    );
+    return { originalExitCode, diagnosticRun: true, reason: decision.reason, diagnosticExitCode };
+}
+
 function withTimeout(promise, timeoutMs, label) {
     const guarded = Promise.resolve(promise);
     guarded.catch(() => {});
@@ -274,6 +295,7 @@ export async function runWithBrowserTrace({
     categories = TRACE_CATEGORIES,
     maxTraceBytes = MAX_TRACE_BYTES,
     timeoutMs = 30000,
+    deadlineMs = 60000,
 }) {
     const errors = [];
     let cdp = null;
@@ -281,32 +303,56 @@ export async function runWithBrowserTrace({
     let result = null;
     let error = null;
     let traceStreamHandle = null;
+    let finished = false;
+    let finalizeDeadline = null;
     const closedHandles = new Set();
     let tracingCompletePromise = Promise.resolve(null);
+    let onTracingComplete = null;
+    const withinDeadline = (label, promise) => {
+        if (finalizeDeadline === null) return withTimeout(promise, timeoutMs, label);
+        const remainingMs = finalizeDeadline - Date.now();
+        if (remainingMs <= 0) throw new Error(`${label} exceeded the global trace deadline`);
+        return withTimeout(promise, Math.min(timeoutMs, remainingMs), label);
+    };
     const closeHandle = async (handle) => {
         if (!cdp || closedHandles.has(handle)) return;
         closedHandles.add(handle);
         try {
-            await withTimeout(cdp.send('IO.close', { handle }), timeoutMs, 'IO.close');
+            await withinDeadline('IO.close', cdp.send('IO.close', { handle }));
         } catch (closeError) {
             errors.push(`IO.close failed: ${errorMessage(closeError)}`);
         }
     };
     try {
-        cdp = await withTimeout(
-            Promise.resolve().then(() =>
-                createSession ? createSession(page) : page.context().newCDPSession(page),
-            ),
-            timeoutMs,
-            'CDP session creation',
+        const sessionPromise = Promise.resolve().then(() =>
+            createSession ? createSession(page) : page.context().newCDPSession(page),
         );
+        let sessionAdopted = false;
+        sessionPromise.then(
+            (session) => {
+                if (sessionAdopted || !session) return;
+                Promise.resolve()
+                    .then(() => session.detach())
+                    .catch(() => {});
+            },
+            () => {},
+        );
+        cdp = await withTimeout(sessionPromise, timeoutMs, 'CDP session creation');
+        sessionAdopted = true;
         if (typeof cdp.on === 'function') {
             tracingCompletePromise = new Promise((resolveComplete) => {
-                cdp.on('Tracing.tracingComplete', (event) => {
-                    if (typeof event?.stream === 'string' || typeof event?.stream === 'number')
+                onTracingComplete = (event) => {
+                    if (typeof event?.stream === 'string' || typeof event?.stream === 'number') {
                         traceStreamHandle = event.stream;
+                        if (finished) {
+                            Promise.resolve()
+                                .then(() => cdp.send('IO.close', { handle: event.stream }))
+                                .catch(() => {});
+                        }
+                    }
                     resolveComplete(event ?? {});
-                });
+                };
+                cdp.on('Tracing.tracingComplete', onTracingComplete);
             });
         }
         await withTimeout(
@@ -331,19 +377,31 @@ export async function runWithBrowserTrace({
     let stopError = null;
     let drainError = null;
     let missingStream = false;
+    let dataLoss = false;
     let complete = null;
+    finalizeDeadline = Date.now() + deadlineMs;
     if (started && cdp) {
         try {
-            await withTimeout(cdp.send('Tracing.end'), timeoutMs, 'Tracing.end');
-            const completeEvent = await withTimeout(tracingCompletePromise, timeoutMs, 'Tracing completion');
+            await withinDeadline('Tracing.end', cdp.send('Tracing.end'));
+            const completeEvent = await withinDeadline('Tracing completion', tracingCompletePromise);
             complete =
                 completeEvent && typeof completeEvent === 'object'
                     ? {
-                          streamSize: Number.isFinite(completeEvent.streamSize) ? completeEvent.streamSize : null,
+                          dataLossOccurred: completeEvent.dataLossOccurred === true,
                           hasStream: traceStreamHandle !== null,
+                          traceFormat:
+                              typeof completeEvent.traceFormat === 'string' ? completeEvent.traceFormat : null,
+                          streamCompression:
+                              typeof completeEvent.streamCompression === 'string'
+                                  ? completeEvent.streamCompression
+                                  : null,
                       }
                     : null;
-            if (traceStreamHandle === null && complete?.streamSize > 0) {
+            if (complete?.dataLossOccurred) {
+                dataLoss = true;
+                errors.push('Tracing completion reported data loss');
+            }
+            if (traceStreamHandle === null) {
                 missingStream = true;
                 errors.push('Tracing completion did not provide a stream handle');
             }
@@ -362,11 +420,7 @@ export async function runWithBrowserTrace({
                         errors.push(`IO stream exceeded the bounded read count: ${String(handle)}`);
                         break;
                     }
-                    const chunk = await withTimeout(
-                        cdp.send('IO.read', { handle, size: IO_READ_SIZE }),
-                        timeoutMs,
-                        'IO.read',
-                    );
+                    const chunk = await withinDeadline('IO.read', cdp.send('IO.read', { handle, size: IO_READ_SIZE }));
                     const data = chunk?.data ?? '';
                     const bytes = chunk?.base64Encoded
                         ? Buffer.from(String(data), 'base64')
@@ -393,23 +447,35 @@ export async function runWithBrowserTrace({
     let summary = null;
     let parseError = null;
     let rawText = null;
-    if (!truncated && !stopError && !missingStream && !drainError && retainedBytes > 0) {
+    const incomplete = Boolean(stopError || missingStream || drainError || dataLoss);
+    if (!truncated && retainedBytes > 0) {
         rawText = Buffer.concat(buffers, retainedBytes).toString('utf8');
+        if (!incomplete) {
+            try {
+                summary = summarizeTrace(JSON.parse(rawText));
+            } catch (parseTraceError) {
+                parseError = errorMessage(parseTraceError);
+            }
+        }
+    }
+    finished = true;
+    if (cdp && onTracingComplete) {
         try {
-            summary = summarizeTrace(JSON.parse(rawText));
-        } catch (parseTraceError) {
-            parseError = errorMessage(parseTraceError);
+            if (typeof cdp.off === 'function') cdp.off('Tracing.tracingComplete', onTracingComplete);
+            else if (typeof cdp.removeListener === 'function')
+                cdp.removeListener('Tracing.tracingComplete', onTracingComplete);
+        } catch (removeError) {
+            errors.push(`Tracing listener removal failed: ${errorMessage(removeError)}`);
         }
     }
     if (traceStreamHandle !== null) await closeHandle(traceStreamHandle);
     if (cdp) {
         try {
-            await withTimeout(Promise.resolve().then(() => cdp.detach()), timeoutMs, 'CDP detach');
+            await withinDeadline('CDP detach', Promise.resolve().then(() => cdp.detach()));
         } catch (detachError) {
             errors.push(`CDP detach failed: ${errorMessage(detachError)}`);
         }
     }
-    const incomplete = Boolean(stopError || missingStream || drainError);
     const status = !started
         ? 'not-started'
         : incomplete
@@ -430,7 +496,7 @@ export async function runWithBrowserTrace({
             started,
             status,
             streamCount: traceStreamHandle !== null ? 1 : 0,
-            retainedBytes: truncated || incomplete ? 0 : retainedBytes,
+            retainedBytes: truncated ? 0 : retainedBytes,
             streamedBytes,
             maxBytes: maxTraceBytes,
             truncated,
@@ -453,19 +519,59 @@ async function checkSudokuDomFloorCli(path) {
         process.exitCode = 1;
         return;
     }
-    const diagnostic = sudokuDomFloorFailureFromText(text);
-    console.log(
-        JSON.stringify({ diagnostic, reason: diagnostic ? 'sudoku-dom-floor' : 'not-sudoku-dom-floor', path }),
-    );
-    process.exitCode = diagnostic ? 0 : 1;
+    const decision = diagnosticDecision({ originalExitCode: 1, reportText: text });
+    console.log(JSON.stringify({ diagnostic: decision.runDiagnostic, reason: decision.reason, path }));
+    process.exitCode = decision.runDiagnostic ? 0 : 1;
+}
+
+function spawnAndWait(command, args, { env = {} } = {}) {
+    return new Promise((resolveSpawn) => {
+        const mergedEnv = { ...process.env };
+        for (const [key, value] of Object.entries(env)) {
+            if (value === null) delete mergedEnv[key];
+            else mergedEnv[key] = value;
+        }
+        const child = spawn(command, args, { env: mergedEnv, stdio: 'inherit' });
+        child.on('error', () => resolveSpawn(1));
+        child.on('close', (code) => resolveSpawn(code ?? 1));
+    });
+}
+
+async function runPreservedCli() {
+    const outcome = await executePreservedFlow({
+        runOriginal: () =>
+            spawnAndWait(process.execPath, ['tools/browser-smoke.mjs'], { env: { BROWSER_TEST_SUITE: 'solo-local' } }),
+        readReportText: () => readFile('browser-artifacts/sudoku-solo-performance.json', 'utf8'),
+        runDiagnostic: () => {
+            const diagnosticEnv = {
+                BROWSER_TEST_SUITE: 'solo-local',
+                BROWSER_PROFILE_GAME: 'sudoku',
+                BROWSER_ARTIFACTS: 'browser-artifacts/diagnostic-sudoku',
+                BROWSER_PROFILE_SHA: null,
+            };
+            if (typeof process.env.GITHUB_SHA === 'string' && SHA_PATTERN.test(process.env.GITHUB_SHA))
+                diagnosticEnv.BROWSER_PROFILE_SHA = process.env.GITHUB_SHA;
+            const envArgs = Object.entries(diagnosticEnv)
+                .filter(([, value]) => value !== null)
+                .map(([key, value]) => `${key}=${value}`);
+            return spawnAndWait(
+                'timeout',
+                ['120', 'env', ...envArgs, process.execPath, 'tools/browser-smoke.mjs', 'sudoku'],
+                { env: diagnosticEnv },
+            );
+        },
+    });
+    process.exitCode = outcome.originalExitCode;
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
     const [command, path] = process.argv.slice(2);
     if (command === 'check-sudoku-dom-floor' && path) await checkSudokuDomFloorCli(path);
+    else if (command === 'run-preserved') await runPreservedCli();
     else {
         console.error('Usage: node tools/browser-performance-profile.mjs check-sudoku-dom-floor <performance.json>');
+        console.error('       node tools/browser-performance-profile.mjs run-preserved');
         process.exitCode = 2;
     }
 }
