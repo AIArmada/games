@@ -1640,7 +1640,10 @@ try {
             const circuitPlayers = await resumablePlayerDetails();
             assert.equal(await page.getByRole('button', { name: 'Stop resumable session', exact: true }).count(), 1);
             for (const { participant } of circuitPlayers.slice(1)) {
-                assert.equal(await participant.getByRole('button', { name: 'Stop resumable session', exact: true }).count(), 0);
+                assert.equal(
+                    await participant.getByRole('button', { name: 'Stop resumable session', exact: true }).count(),
+                    0,
+                );
             }
             assert.equal(await display.getByRole('button', { name: 'Stop resumable session', exact: true }).count(), 0);
             const circuitCurrent = circuitPlayers[0];
@@ -1679,10 +1682,11 @@ try {
                 }
             }, roomCode);
             assert.equal(offlineSnapshotStatus, null, 'Offline guest must not fetch a snapshot');
-            await circuitCurrent.participant.getByRole('status').filter({ hasText: 'Your turn' }).waitFor({ timeout: 15000 });
             await circuitCurrent.participant
-                .getByTestId('relay-signal-' + circuitReady.round.data.target)
-                .click();
+                .getByRole('status')
+                .filter({ hasText: 'Your turn' })
+                .waitFor({ timeout: 15000 });
+            await circuitCurrent.participant.getByTestId('relay-signal-' + circuitReady.round.data.target).click();
             for (const participant of [page, circuitCurrent.participant, display]) {
                 await snapshotUntil(participant, (snapshot) => snapshot.round?.data?.progress === 1);
             }
@@ -1711,7 +1715,10 @@ try {
                     acting.participant,
                     (snapshot) => snapshot.round?.data?.sequence === step && snapshot.round?.data?.can_act === true,
                 );
-                await acting.participant.getByRole('status').filter({ hasText: 'Your turn' }).waitFor({ timeout: 15000 });
+                await acting.participant
+                    .getByRole('status')
+                    .filter({ hasText: 'Your turn' })
+                    .waitFor({ timeout: 15000 });
                 await acting.participant.getByTestId('relay-signal-' + before.round.data.target).click();
                 if (step < 6) {
                     for (const participant of circuitParticipants) {
@@ -1800,7 +1807,8 @@ try {
             }
             const signalTeamOneReady = await snapshotUntil(
                 signalTeamOneFirst.participant,
-                (snapshot) => snapshot.round?.data?.can_act === true && snapshot.round?.data?.teams?.[1]?.progress === 0,
+                (snapshot) =>
+                    snapshot.round?.data?.can_act === true && snapshot.round?.data?.teams?.[1]?.progress === 0,
             );
             await signalTeamOneFirst.participant
                 .getByRole('status')
@@ -1818,7 +1826,9 @@ try {
                 );
                 assert.equal(progressed.resumable.id, signalId);
             }
-            const hostChannel = await page.evaluate(() => JSON.parse(sessionStorage.getItem('party.credentials')).channel);
+            const hostChannel = await page.evaluate(
+                () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+            );
             const signalCancelledResponse = page.waitForResponse(
                 (response) =>
                     response.request().method() === 'DELETE' &&

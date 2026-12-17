@@ -154,10 +154,7 @@ impl HostAction {
     fn starts_session(&self) -> bool {
         matches!(
             self,
-            Self::StartRound(_)
-            | Self::StartPlaylist(_)
-            | Self::StartTournament(_)
-            | Self::StartResumable(_)
+            Self::StartRound(_) | Self::StartPlaylist(_) | Self::StartTournament(_) | Self::StartResumable(_)
         )
     }
 }

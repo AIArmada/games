@@ -225,7 +225,11 @@ mod contract_tests {
                             "{id} resumable duration"
                         );
                         assert_eq!(resumable.resumable_progress(now), Some(false), "{id} fresh resumable");
-                        assert_eq!(resumable.resumable_progress(now + 1), None, "{id} invalid resumable start");
+                        assert_eq!(
+                            resumable.resumable_progress(now + 1),
+                            None,
+                            "{id} invalid resumable start"
+                        );
                     }
                 } else {
                     assert!(resumable.is_none(), "{id}/{count} resumable requires turn-based timing");

@@ -155,12 +155,8 @@ impl Resumable {
         };
         match self.closure {
             None => !done,
-            Some(Closure::Completed { at }) => {
-                done && at >= self.round.starts_at() && at < self.deadline()
-            }
-            Some(Closure::Cancelled { at }) => {
-                !done && at >= self.opened_at && at < self.deadline()
-            }
+            Some(Closure::Completed { at }) => done && at >= self.round.starts_at() && at < self.deadline(),
+            Some(Closure::Cancelled { at }) => !done && at >= self.opened_at && at < self.deadline(),
         }
     }
 
@@ -329,8 +325,15 @@ mod tests {
             .is_some()
         );
         assert!(
-            Resumable::new("circuit-relay", "round".into(), i64::MAX - 1_000, i64::MAX, circuit_roster(), 1)
-                .is_none()
+            Resumable::new(
+                "circuit-relay",
+                "round".into(),
+                i64::MAX - 1_000,
+                i64::MAX,
+                circuit_roster(),
+                1
+            )
+            .is_none()
         );
         assert!(
             Resumable::new(
@@ -379,7 +382,9 @@ mod tests {
             .is_none()
         );
         for count in [1usize, 5] {
-            let players: Vec<_> = (1..=count).map(|number| (format!("p{number}"), number as u32)).collect();
+            let players: Vec<_> = (1..=count)
+                .map(|number| (format!("p{number}"), number as u32))
+                .collect();
             assert!(
                 Resumable::new(
                     "circuit-relay",
@@ -469,7 +474,13 @@ mod tests {
             .then_some(())
             .unwrap();
         let before = serde_json::to_value(&resumable).unwrap();
-        assert!(!resumable.input("round", "b", 2, target(&resumable, OPENED + RESUMABLE_DURATION_MS), resumable.deadline()));
+        assert!(!resumable.input(
+            "round",
+            "b",
+            2,
+            target(&resumable, OPENED + RESUMABLE_DURATION_MS),
+            resumable.deadline()
+        ));
         assert_eq!(serde_json::to_value(&resumable).unwrap(), before);
         let view = resumable.resumable_view(resumable.deadline());
         assert_eq!(view.status, "expired");
@@ -523,8 +534,7 @@ mod tests {
         let closed_at = at - 1_000;
         assert_eq!(resumable.resumable_view(closed_at).status, "completed");
         assert_eq!(resumable.completed_view(closed_at).unwrap().ends_at, closed_at);
-        let CompletedOutcome::Cooperative { progress, .. } =
-            resumable.completed_view(closed_at).unwrap().outcome
+        let CompletedOutcome::Cooperative { progress, .. } = resumable.completed_view(closed_at).unwrap().outcome
         else {
             panic!("expected cooperative outcome");
         };
@@ -613,7 +623,10 @@ mod tests {
         assert!(resumable.round_view(cancelled_at + 100_000, None).is_none());
         assert!(resumable.completed_view(cancelled_at + 100_000).is_none());
         assert!(resumable.completed_results(cancelled_at + 100_000).is_empty());
-        assert_eq!(serde_json::to_value(restore(&resumable)).unwrap(), serde_json::to_value(&resumable).unwrap());
+        assert_eq!(
+            serde_json::to_value(restore(&resumable)).unwrap(),
+            serde_json::to_value(&resumable).unwrap()
+        );
     }
 
     #[test]
@@ -650,7 +663,10 @@ mod tests {
 
         for (pointer, value) in [
             ("/opened_at", serde_json::json!(OPENED + 1)),
-            ("/round/state/ends_at", serde_json::json!(OPENED + RESUMABLE_DURATION_MS + 1)),
+            (
+                "/round/state/ends_at",
+                serde_json::json!(OPENED + RESUMABLE_DURATION_MS + 1),
+            ),
             ("/round/state/starts_at", serde_json::json!(OPENED + 3_001)),
             ("/round/state/progress", serde_json::json!(3)),
             ("/round/state/progress", serde_json::json!(7)),

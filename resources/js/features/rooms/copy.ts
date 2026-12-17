@@ -42,7 +42,8 @@ export const partyCopy = {
         resumableExpired: 'Resumable session expired',
         resumableStop: 'Stop resumable session',
         resumableTimeRemaining: 'Time remaining: {time}',
-        resumableReturn: 'Reload or return to this tab before the deadline to resume with your approved place in this room.',
+        resumableReturn:
+            'Reload or return to this tab before the deadline to resume with your approved place in this room.',
         resumableDeadline: 'Play ends at the deadline. Unfinished play after the deadline earns no result.',
         resumableAdmission: 'New players can join after this resumable session ends.',
         tournament: 'Private tournament',
@@ -154,8 +155,10 @@ export const partyCopy = {
         resumableExpired: 'Sesi boleh disambung semula tamat',
         resumableStop: 'Hentikan sesi boleh disambung semula',
         resumableTimeRemaining: 'Masa berbaki: {time}',
-        resumableReturn: 'Muat semula atau kembali ke tab ini sebelum tarikh akhir untuk menyambung dengan tempat diluluskan anda dalam bilik ini.',
-        resumableDeadline: 'Permainan tamat pada tarikh akhir. Permainan yang belum selesai selepas tarikh akhir tidak memperoleh keputusan.',
+        resumableReturn:
+            'Muat semula atau kembali ke tab ini sebelum tarikh akhir untuk menyambung dengan tempat diluluskan anda dalam bilik ini.',
+        resumableDeadline:
+            'Permainan tamat pada tarikh akhir. Permainan yang belum selesai selepas tarikh akhir tidak memperoleh keputusan.',
         resumableAdmission: 'Pemain baharu boleh menyertai selepas sesi boleh disambung semula ini tamat.',
         tournament: 'Kejohanan peribadi',
         tournamentIntro:

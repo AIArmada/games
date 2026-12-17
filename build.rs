@@ -195,7 +195,11 @@ fn party_source(party: &[PartyCartridge]) -> String {
     source.push_str("pub fn resumable_progress(&self, opened_at: i64) -> Option<bool> { match self {\n");
     for (index, cartridge) in party.iter().enumerate() {
         if cartridge.timing == Timing::TurnBased {
-            writeln!(source, "Self::Game{index}(round) => round.resumable_progress(opened_at),").unwrap();
+            writeln!(
+                source,
+                "Self::Game{index}(round) => round.resumable_progress(opened_at),"
+            )
+            .unwrap();
         } else {
             writeln!(source, "Self::Game{index}(_) => None,").unwrap();
         }

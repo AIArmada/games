@@ -127,8 +127,7 @@ export default function PartyStage({
     const resumable = room.resumable;
     const resumableActive = resumable?.status === 'active';
     const resumableSeconds = resumable ? Math.ceil(Math.max(0, resumable.deadline - now) / 1000) : 0;
-    const resumableTime =
-        Math.floor(resumableSeconds / 60) + ':' + String(resumableSeconds % 60).padStart(2, '0');
+    const resumableTime = Math.floor(resumableSeconds / 60) + ':' + String(resumableSeconds % 60).padStart(2, '0');
     const resumableLabel = !resumable
         ? ''
         : resumable.status === 'active'

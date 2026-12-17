@@ -1838,13 +1838,16 @@ async fn resumable_circuit_recovers_past_normal_deadline_and_completes_once(app:
         .assert_status(409);
 
     let input = format!("{path}/rounds/{round}/inputs/1/{target}");
-    let (first, second) = tokio::join!(
-        async { app.post(&input).party(&players[0]).await },
-        async { app.post(&input).party(&players[0]).await },
-    );
+    let (first, second) = tokio::join!(async { app.post(&input).party(&players[0]).await }, async {
+        app.post(&input).party(&players[0]).await
+    },);
     let mut statuses = vec![first.status().as_u16(), second.status().as_u16()];
     statuses.sort_unstable();
-    assert_eq!(statuses, [200, 409], "exactly one same-sequence concurrent input may be accepted");
+    assert_eq!(
+        statuses,
+        [200, 409],
+        "exactly one same-sequence concurrent input may be accepted"
+    );
 
     app.travel(40.seconds());
     let current = app.get(&path).party(&players[1]).await;
@@ -1882,7 +1885,10 @@ async fn resumable_circuit_recovers_past_normal_deadline_and_completes_once(app:
     assert_eq!(terminal["resumable"]["closed_at"], terminal["server_now_ms"]);
     assert_eq!(terminal["round"]["ends_at"], terminal["resumable"]["closed_at"]);
     assert!(terminal["round"]["next_refresh_at"].is_null());
-    assert_eq!(terminal["completed_round"]["ends_at"], terminal["resumable"]["closed_at"]);
+    assert_eq!(
+        terminal["completed_round"]["ends_at"],
+        terminal["resumable"]["closed_at"]
+    );
     assert_eq!(terminal["completed_round"]["game_version"], "0.4.0");
     assert_eq!(terminal["completed_round"]["outcome"]["relationship"], "cooperative");
     assert_eq!(terminal["completed_round"]["outcome"]["progress"], 6);
@@ -1903,7 +1909,10 @@ async fn resumable_circuit_recovers_past_normal_deadline_and_completes_once(app:
         .party(&players[0])
         .await
         .assert_status(409);
-    app.post(format!("{path}/rounds/brain-battle")).party(&host).await.assert_ok();
+    app.post(format!("{path}/rounds/brain-battle"))
+        .party(&host)
+        .await
+        .assert_ok();
     let replacement = app.get(&path).party(&host).await;
     replacement.assert_ok();
     assert!(replacement.json()["resumable"].is_null());
@@ -1965,7 +1974,10 @@ async fn resumable_cancellation_is_exact_stale_cancel_is_ignored_and_expiry_awar
         .assert_json_path("resumable.status", "cancelled")
         .assert_json_path("resumable.id", first.as_str());
     let cancelled_body = cancelled.json();
-    assert_eq!(cancelled_body["resumable"]["closed_at"], cancelled_body["server_now_ms"]);
+    assert_eq!(
+        cancelled_body["resumable"]["closed_at"],
+        cancelled_body["server_now_ms"]
+    );
     assert!(cancelled_body["round"].is_null());
     assert!(cancelled_body["completed_round"].is_null());
     assert_eq!(cancelled_body["expires_at"], expires_at);
@@ -2001,7 +2013,9 @@ async fn resumable_cancellation_is_exact_stale_cancel_is_ignored_and_expiry_awar
         .assert_json_path("resumable.status", "active")
         .assert_json_path("round.id", second.as_str());
     let second_cancelled = app.delete(format!("{path}/resumable/{second}")).party(&host).await;
-    second_cancelled.assert_ok().assert_json_path("resumable.status", "cancelled");
+    second_cancelled
+        .assert_ok()
+        .assert_json_path("resumable.status", "cancelled");
 
     app.travel(5.seconds());
     let expiring = app.post(format!("{path}/resumable/circuit-relay")).party(&host).await;
@@ -2032,6 +2046,9 @@ async fn resumable_cancellation_is_exact_stale_cancel_is_ignored_and_expiry_awar
         .party(&players[1])
         .await
         .assert_status(409);
-    app.post(format!("{path}/rounds/brain-battle")).party(&host).await.assert_ok();
+    app.post(format!("{path}/rounds/brain-battle"))
+        .party(&host)
+        .await
+        .assert_ok();
     app.delete(&path).party(&host).await.assert_ok();
 }

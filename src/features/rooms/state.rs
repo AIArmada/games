@@ -363,9 +363,7 @@ impl Room {
     }
 
     fn roster_frozen(&self, now: i64) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|session| session.roster_frozen(now))
+        self.session.as_ref().is_some_and(|session| session.roster_frozen(now))
     }
 
     pub fn start_round(&mut self, game: &str, id: String, now: i64, seed: u32) -> Result<(), ()> {
@@ -423,15 +421,8 @@ impl Room {
         if self.session_active(now) {
             return Err(());
         }
-        let resumable = Resumable::new(
-            game,
-            id,
-            now,
-            self.expires_at * 1_000,
-            self.approved_players(),
-            seed,
-        )
-        .ok_or(())?;
+        let resumable =
+            Resumable::new(game, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
         self.session = Some(Session::Resumable(resumable));
         self.revision += 1;
         Ok(())
@@ -1048,10 +1039,22 @@ mod tests {
             .unwrap();
         room.approve("two", 0).unwrap();
         let waiting = room
-            .join("waiting".into(), "PAIR03".into(), &token('w'), AdmissionKind::Player, 90_000)
+            .join(
+                "waiting".into(),
+                "PAIR03".into(),
+                &token('w'),
+                AdmissionKind::Player,
+                90_000,
+            )
             .unwrap();
         let screen = room
-            .join("screen".into(), "PAIR04".into(), &token('d'), AdmissionKind::Display, 90_000)
+            .join(
+                "screen".into(),
+                "PAIR04".into(),
+                &token('d'),
+                AdmissionKind::Display,
+                90_000,
+            )
             .unwrap();
         room.approve("screen", 90_000).unwrap();
 
@@ -1071,16 +1074,34 @@ mod tests {
         assert_eq!(host.deadline, opened + 900_000);
         assert_eq!(host.status, "active");
         assert_eq!(host.closed_at, None);
-        assert_eq!(room.snapshot(screen, opened).resumable.as_ref().unwrap().id, "resumable");
-        assert_eq!(room.snapshot(first, opened).resumable.as_ref().unwrap().status, "active");
+        assert_eq!(
+            room.snapshot(screen, opened).resumable.as_ref().unwrap().id,
+            "resumable"
+        );
+        assert_eq!(
+            room.snapshot(first, opened).resumable.as_ref().unwrap().status,
+            "active"
+        );
 
         assert!(
-            room.join("late".into(), "PAIR05".into(), &token('l'), AdmissionKind::Player, opened)
-                .is_err()
+            room.join(
+                "late".into(),
+                "PAIR05".into(),
+                &token('l'),
+                AdmissionKind::Player,
+                opened
+            )
+            .is_err()
         );
         assert!(room.approve("waiting", opened).is_err());
         let late_screen = room
-            .join("late-screen".into(), "PAIR06".into(), &token('s'), AdmissionKind::Display, opened)
+            .join(
+                "late-screen".into(),
+                "PAIR06".into(),
+                &token('s'),
+                AdmissionKind::Display,
+                opened,
+            )
             .unwrap();
         room.approve("late-screen", opened).unwrap();
         assert_eq!(room.snapshot(late_screen, opened).role, "display");
@@ -1088,11 +1109,7 @@ mod tests {
         room.remove("one").unwrap();
         assert_eq!(room.role(&token('a'), opened), None);
         let second_role = room.role(&token('b'), opened).unwrap();
-        let target = room
-            .snapshot(second_role, opened + 3_000)
-            .round
-            .unwrap()
-            .data["target"]
+        let target = room.snapshot(second_role, opened + 3_000).round.unwrap().data["target"]
             .as_u64()
             .unwrap() as u32;
         assert!(!room.input(second_role, "resumable", 1, target, opened + 3_000));
@@ -1111,7 +1128,13 @@ mod tests {
         assert!(room.snapshot(Role::Host, opened + 10_000).completed_round.is_none());
 
         let replacement = room
-            .join("three".into(), "PAIR07".into(), &token('t'), AdmissionKind::Player, opened + 10_000)
+            .join(
+                "three".into(),
+                "PAIR07".into(),
+                &token('t'),
+                AdmissionKind::Player,
+                opened + 10_000,
+            )
             .unwrap();
         room.approve("three", opened + 10_000).unwrap();
         assert_eq!(
@@ -1147,7 +1170,11 @@ mod tests {
             .join("two".into(), "PAIR02".into(), &token('b'), AdmissionKind::Player, 0)
             .unwrap();
         exact.approve("two", 0).unwrap();
-        assert!(exact.start_resumable("circuit-relay", "round".into(), opened, 1).is_err());
+        assert!(
+            exact
+                .start_resumable("circuit-relay", "round".into(), opened, 1)
+                .is_err()
+        );
 
         let mut room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 1_001);
         room.join("one".into(), "PAIR01".into(), &token('a'), AdmissionKind::Player, 0)
@@ -1156,9 +1183,13 @@ mod tests {
         room.join("two".into(), "PAIR02".into(), &token('b'), AdmissionKind::Player, 0)
             .unwrap();
         room.approve("two", 0).unwrap();
-        room.start_resumable("circuit-relay", "round".into(), opened, 1).unwrap();
+        room.start_resumable("circuit-relay", "round".into(), opened, 1)
+            .unwrap();
         let deadline = opened + 900_000;
-        assert!(room.start_round("circuit-relay", "ordinary".into(), deadline - 1, 1).is_err());
+        assert!(
+            room.start_round("circuit-relay", "ordinary".into(), deadline - 1, 1)
+                .is_err()
+        );
         let expired = room.snapshot(Role::Host, deadline);
         assert_eq!(expired.resumable.as_ref().unwrap().status, "expired");
         assert_eq!(expired.resumable.as_ref().unwrap().closed_at, Some(deadline));
@@ -1166,7 +1197,10 @@ mod tests {
         assert!(expired.completed_round.is_none());
         // Only one second remains in this room, so even a terminal session cannot be
         // replaced by a 33-second ordinary round here.
-        assert!(room.start_round("circuit-relay", "ordinary".into(), deadline, 1).is_err());
+        assert!(
+            room.start_round("circuit-relay", "ordinary".into(), deadline, 1)
+                .is_err()
+        );
         assert!(room.stop_resumable("round", deadline + 1).is_err());
 
         let mut replacement_room = Room::new("PLAY".into(), "room-instance".into(), &token('h'), 2_000);
@@ -1182,14 +1216,21 @@ mod tests {
             .start_resumable("circuit-relay", "round".into(), opened, 1)
             .unwrap();
         assert!(
-            replacement_room.start_round("circuit-relay", "ordinary".into(), deadline - 1, 1).is_err()
+            replacement_room
+                .start_round("circuit-relay", "ordinary".into(), deadline - 1, 1)
+                .is_err()
         );
         replacement_room
             .start_round("circuit-relay", "ordinary".into(), deadline, 1)
             .unwrap();
         assert!(replacement_room.stop_resumable("round", deadline + 1).is_err());
         assert_eq!(
-            replacement_room.snapshot(Role::Host, deadline).round.as_ref().unwrap().id,
+            replacement_room
+                .snapshot(Role::Host, deadline)
+                .round
+                .as_ref()
+                .unwrap()
+                .id,
             "ordinary"
         );
     }
