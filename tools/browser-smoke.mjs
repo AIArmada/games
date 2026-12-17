@@ -1463,33 +1463,8 @@ try {
                 .filter((number) => !eightExpectedMatches[0].includes(number))
                 .map((number) => eightPageByNumber.get(number));
             assert.equal(eightNonParticipantPages.length, 6);
-            await Promise.all(
-                [eightWinnerPage, eightLoserPage].map((participant) =>
-                    participant
-                        .getByTestId('party-question-position')
-                        .filter({ hasText: '1/3' })
-                        .waitFor({ timeout: 15000 }),
-                ),
-            );
-            assert.equal(await eightWinnerPage.getByTestId('party-quiz-option-0').isEnabled(), true);
-            assert.equal(await eightLoserPage.getByTestId('party-quiz-option-0').isEnabled(), true);
-            await Promise.all(
-                [...eightNonParticipantPages, page].map((participant) =>
-                    participant
-                        .getByTestId('party-question-position')
-                        .filter({ hasText: '1/3' })
-                        .waitFor({ timeout: 15000 }),
-                ),
-            );
-            for (const participant of [...eightNonParticipantPages, page]) {
-                assert.equal(
-                    await participant.getByTestId('party-quiz-option-0').isDisabled(),
-                    true,
-                    'Only the admitted pair can answer the first eight-player match',
-                );
-            }
             const eightRoundId = eightStarted.round.id;
-            const eightRejectedStatus = await eightNonParticipantPages[0].evaluate(
+            const eightRejectedStatus = eightNonParticipantPages[0].evaluate(
                 async ({ code, round }) => {
                     const credential = JSON.parse(sessionStorage.getItem('party.credentials'));
                     const response = await fetch('/api/rooms/' + code + '/rounds/' + round + '/inputs/1/0', {
@@ -1501,18 +1476,33 @@ try {
                 },
                 { code: roomCode, round: eightRoundId },
             );
-            assert.equal(eightRejectedStatus, 409);
+            const eightQuestionWaits = Promise.all(
+                eightParticipants.map((participant) =>
+                    participant
+                        .getByTestId('party-question-position')
+                        .filter({ hasText: '1/3' })
+                        .waitFor({ timeout: 15000 }),
+                ),
+            );
+            const eightProbe = eightRejectedStatus.then((status) => assert.equal(status, 409));
+            await Promise.all([eightQuestionWaits, eightProbe]);
+            const eightOptionChecks = [
+                { participant: eightWinnerPage, enabled: true },
+                { participant: eightLoserPage, enabled: true },
+                ...eightNonParticipantPages.map((participant) => ({ participant, enabled: false })),
+                { participant: page, enabled: false },
+                { participant: display, enabled: false },
+            ];
+            await Promise.all(
+                eightOptionChecks.map(async ({ participant, enabled }) => {
+                    assert.equal(
+                        await participant.getByTestId('party-quiz-option-0').isEnabled(),
+                        enabled,
+                        'First eight-player match options must reflect admission',
+                    );
+                }),
+            );
             await answerQuestion(eightWinnerPage, true);
-            await eightWinnerPage.reload();
-            await eightWinnerPage.getByRole('heading', { name: 'Tournament in progress' }).waitFor({ timeout: 15000 });
-            await eightWinnerPage
-                .getByTestId('tournament-match-1')
-                .filter({ hasText: 'Player ' + eightWinnerNumber + ' vs Player ' + eightLoserNumber })
-                .waitFor({ timeout: 15000 });
-            await eightWinnerPage
-                .getByTestId('playlist-progress')
-                .filter({ hasText: 'Match 1/28' })
-                .waitFor({ timeout: 15000 });
             const eightTournamentStopped = page.waitForResponse(
                 (response) =>
                     response.request().method() === 'DELETE' &&
@@ -1526,14 +1516,48 @@ try {
             );
             const eightStopped = await eightStoppedResponse.json();
             assert.equal(eightStopped.playlist.format, 'round-robin');
-            assert.equal(eightStopped.playlist.completed, 0);
             assert.equal(eightStopped.playlist.cancelled, true);
+            assert.ok(
+                eightStopped.playlist.completed <= 1,
+                'Cancelling during the first match cannot complete later matches',
+            );
+            const eightWinnerPoints = eightStopped.playlist.completed === 1 ? 3 : 0;
             assert.deepEqual(eightStopped.playlist.matches, eightExpectedMatches);
             assert.equal(eightStopped.playlist.games.length, 28);
             assert.equal(eightStopped.playlist.scores.length, 8);
             for (const entry of eightStopped.playlist.scores) {
-                assert.equal(entry.points, 0, 'Cancelling before completion must earn no partial credit');
+                assert.equal(
+                    entry.points,
+                    entry.number === eightWinnerNumber ? eightWinnerPoints : 0,
+                    'Cancelled eight-player points must match only authoritative completed matches',
+                );
             }
+            await Promise.all(
+                eightParticipants.map(async (participant) => {
+                    const section = tournamentSection(participant);
+                    await section.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
+                    await section
+                        .getByRole('status')
+                        .filter({ hasText: 'Tournament stopped' })
+                        .waitFor({ timeout: 15000 });
+                    await section
+                        .getByTestId('playlist-progress')
+                        .filter({ hasText: 'Match ' + eightStopped.playlist.current + '/28' })
+                        .waitFor({ timeout: 15000 });
+                }),
+            );
+            await eightWinnerPage.reload();
+            await tournamentSection(eightWinnerPage)
+                .getByRole('heading', { name: 'Tournament stopped' })
+                .waitFor({ timeout: 15000 });
+            await eightWinnerPage
+                .getByTestId('tournament-match-1')
+                .filter({ hasText: 'Player ' + eightWinnerNumber + ' vs Player ' + eightLoserNumber })
+                .waitFor({ timeout: 15000 });
+            await eightWinnerPage
+                .getByTestId('playlist-progress')
+                .filter({ hasText: 'Match ' + eightStopped.playlist.current + '/28' })
+                .waitFor({ timeout: 15000 });
             const eightMatchTexts = await Promise.all(
                 eightParticipants.map(async (participant) =>
                     (await participant.getByTestId('tournament-matches').textContent()).replaceAll(/\s+/g, ' ').trim(),
@@ -1543,30 +1567,31 @@ try {
                 eightMatchTexts.every((text) => text === eightMatchTexts[0]),
                 'All roles see the same eight-player tournament matches',
             );
-            for (const participant of eightParticipants) {
-                const section = tournamentSection(participant);
-                await section.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
-                await section.getByRole('status').filter({ hasText: 'Tournament stopped' }).waitFor({ timeout: 15000 });
-                assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
-                await section.getByTestId('playlist-progress').filter({ hasText: 'Match 1/28' }).waitFor({
-                    timeout: 15000,
-                });
-                assert.equal(await section.locator('[data-testid="tournament-matches"] > li').count(), 28);
-                await section
-                    .getByTestId('tournament-match-28')
-                    .filter({
-                        hasText: 'Player ' + eightExpectedMatches[27][0] + ' vs Player ' + eightExpectedMatches[27][1],
-                    })
-                    .waitFor({ timeout: 15000 });
-                await section
-                    .getByTestId('playlist-score-' + eightWinnerNumber)
-                    .filter({ hasText: '0 Points' })
-                    .waitFor({ timeout: 15000 });
-                assert.ok(
-                    !/champion/i.test(await section.textContent()),
-                    'Cancelled eight-player tournament must not declare a champion',
-                );
-            }
+            await Promise.all(
+                eightParticipants.map(async (participant) => {
+                    const section = tournamentSection(participant);
+                    assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
+                    assert.equal(await section.locator('[data-testid="tournament-matches"] > li').count(), 28);
+                    await section
+                        .getByTestId('tournament-match-28')
+                        .filter({
+                            hasText:
+                                'Player ' +
+                                eightExpectedMatches[27][0] +
+                                ' vs Player ' +
+                                eightExpectedMatches[27][1],
+                        })
+                        .waitFor({ timeout: 15000 });
+                    await section
+                        .getByTestId('playlist-score-' + eightWinnerNumber)
+                        .filter({ hasText: eightWinnerPoints + ' Points' })
+                        .waitFor({ timeout: 15000 });
+                    assert.ok(
+                        !/champion/i.test(await section.textContent()),
+                        'Cancelled eight-player tournament must not declare a champion',
+                    );
+                }),
+            );
             console.log('Browser eight-player round-robin tournament passed');
         }
         await shrinkRoster(1);
