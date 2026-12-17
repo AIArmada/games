@@ -482,8 +482,20 @@ try {
         await verifyDeviceCapabilities(chromium, browser, base);
     }
     if ((browserModes && !process.argv[2]) || suite === 'application') {
+        async function assertLocaleOptions(select) {
+            assert.deepEqual(
+                await select
+                    .locator('option')
+                    .evaluateAll((options) => options.map((option) => [option.value, option.textContent, option.lang])),
+                [
+                    ['en', 'English', 'en'],
+                    ['ms', 'Bahasa Melayu', 'ms'],
+                ],
+            );
+        }
         for (const [locale, heading, expected] of [
             ['ms-MY', 'Keceriaan untuk semua.', 'ms'],
+            ['en-GB', 'Good times. For everyone.', 'en'],
             ['fr-FR', 'Good times. For everyone.', 'en'],
         ]) {
             const localizedContext = await browser.newContext({ locale });
@@ -495,15 +507,111 @@ try {
                 assert.equal(await localized.locator('html').getAttribute('lang'), expected);
                 if (expected === 'ms') {
                     await verifySkipToContent(localized, 'Langkau ke kandungan');
-                    await localized.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+                    const language = localized.getByRole('combobox', { name: 'Bahasa' });
+                    await assertLocaleOptions(language);
+                    await language.selectOption('en');
                     await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
+                    assert.equal(await localized.locator('html').getAttribute('lang'), 'en');
                     await localized.reload();
                     await localized.getByRole('heading', { name: 'Good times. For everyone.' }).waitFor();
                     assert.equal(await localized.locator('html').getAttribute('lang'), 'en');
+                    assert.equal(await localized.getByRole('combobox', { name: 'Language' }).inputValue(), 'en');
                 }
             } finally {
                 await localizedContext.close();
             }
+        }
+        const orderedContext = await browser.newContext({ locale: 'en-US' });
+        try {
+            await orderedContext.addInitScript(() => {
+                Object.defineProperty(navigator, 'languages', {
+                    configurable: true,
+                    get: () => ['fr-FR', 'en--US', 'ms-MY'],
+                });
+            });
+            const ordered = await orderedContext.newPage();
+            ordered.on('pageerror', (error) => errors.push(error.message));
+            await ordered.goto(base);
+            await ordered.getByRole('heading', { name: 'Keceriaan untuk semua.' }).waitFor();
+            assert.equal(await ordered.locator('html').getAttribute('lang'), 'ms');
+            const language = ordered.getByRole('combobox', { name: 'Bahasa' });
+            await assertLocaleOptions(language);
+            assert.equal(await language.inputValue(), 'ms');
+        } finally {
+            await orderedContext.close();
+        }
+        const invalidContext = await browser.newContext({ locale: 'ms-MY' });
+        try {
+            await invalidContext.addInitScript(() => {
+                try {
+                    window.localStorage.setItem('portal.locale', 'zh-Hans');
+                } catch {
+                    return;
+                }
+            });
+            const invalid = await invalidContext.newPage();
+            invalid.on('pageerror', (error) => errors.push(error.message));
+            await invalid.goto(base);
+            await invalid.getByRole('heading', { name: 'Keceriaan untuk semua.' }).waitFor();
+            assert.equal(await invalid.locator('html').getAttribute('lang'), 'ms');
+            await invalid.waitForFunction(() => window.localStorage.getItem('portal.locale') === 'ms');
+        } finally {
+            await invalidContext.close();
+        }
+        const hostedGame = selected.find(({ manifest }) =>
+            Object.keys(manifest.modes).some((mode) => mode !== 'party'),
+        );
+        assert.ok(hostedGame, 'A browser cartridge is required for the hosted locale selectors');
+        const desktopContext = await browser.newContext({
+            viewport: { width: 1280, height: 900 },
+            locale: 'en-US',
+        });
+        try {
+            const desktop = await desktopContext.newPage();
+            desktop.on('pageerror', (error) => errors.push(error.message));
+            await desktop.goto(base + '/play/' + hostedGame.manifest.id);
+            await desktop.getByTestId('appbar-account').waitFor();
+            const desktopLanguage = desktop.getByRole('combobox', { name: 'Language' });
+            await assertLocaleOptions(desktopLanguage);
+            await desktopLanguage.selectOption('ms');
+            await desktop.getByRole('combobox', { name: 'Bahasa' }).waitFor();
+            assert.equal(await desktop.locator('html').getAttribute('lang'), 'ms');
+            await desktop.waitForFunction(() => window.localStorage.getItem('portal.locale') === 'ms');
+            await desktop.reload();
+            await desktop.getByTestId('appbar-account').waitFor();
+            assert.equal(await desktop.getByRole('combobox', { name: 'Bahasa' }).inputValue(), 'ms');
+            assert.equal(await desktop.locator('html').getAttribute('lang'), 'ms');
+            await desktop.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+            await desktop.getByRole('combobox', { name: 'Language' }).waitFor();
+            assert.equal(await desktop.locator('html').getAttribute('lang'), 'en');
+        } finally {
+            await desktopContext.close();
+        }
+        const mobileContext = await browser.newContext({
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+            locale: 'en-US',
+        });
+        try {
+            const mobile = await mobileContext.newPage();
+            mobile.on('pageerror', (error) => errors.push(error.message));
+            await mobile.goto(base + '/play/' + hostedGame.manifest.id);
+            await mobile.getByTestId('appbar-account').click();
+            const mobileLanguage = mobile.getByRole('combobox', { name: 'Language' });
+            await assertLocaleOptions(mobileLanguage);
+            await mobileLanguage.selectOption('ms');
+            await mobile.getByRole('combobox', { name: 'Bahasa' }).waitFor();
+            assert.equal(await mobile.locator('html').getAttribute('lang'), 'ms');
+            await mobile.reload();
+            await mobile.getByTestId('appbar-account').click();
+            const persisted = mobile.getByRole('combobox', { name: 'Bahasa' });
+            assert.equal(await persisted.inputValue(), 'ms');
+            await persisted.selectOption('en');
+            await mobile.getByRole('combobox', { name: 'Language' }).waitFor();
+            assert.equal(await mobile.locator('html').getAttribute('lang'), 'en');
+        } finally {
+            await mobileContext.close();
         }
         console.log('Browser locale negotiation and explicit preference persistence passed');
     }
@@ -1065,6 +1173,202 @@ try {
                 await page.getByRole('combobox', { name: 'Break between rounds' }).selectOption('5');
                 console.log('Browser group playlist passed: ' + relationship);
             }
+        }
+        if (!process.argv[2]) {
+            assert.equal(guests.length, 4);
+            const quizBank = JSON.parse(readFileSync('games/brain-battle/party-questions.json', 'utf8')).questions;
+            async function snapshotFor(participant) {
+                return participant.evaluate(async (code) => {
+                    const credential = JSON.parse(sessionStorage.getItem('party.credentials'));
+                    const response = await fetch('/api/rooms/' + code, {
+                        headers: { 'X-Party-Admission': credential.channel },
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                    });
+                    return response.json();
+                }, roomCode);
+            }
+            function tournamentSection(participant) {
+                return participant.getByRole('region', { name: 'Four-player tournament' });
+            }
+            const guestDetails = await Promise.all(
+                guests.map(async (participant) => {
+                    const snapshot = await snapshotFor(participant);
+                    const own = snapshot.players.find((player) => player.id === snapshot.own_id);
+                    assert.ok(own, 'Guest snapshot has no player number');
+                    return { participant, number: own.number };
+                }),
+            );
+            const pageByNumber = new Map(guestDetails.map(({ participant, number }) => [number, participant]));
+            const sortedNumbers = [...pageByNumber.keys()].sort((a, b) => a - b);
+            assert.equal(sortedNumbers.length, 4);
+            const expectedMatches = [
+                [0, 1],
+                [2, 3],
+                [0, 2],
+                [1, 3],
+                [0, 3],
+                [1, 2],
+            ].map(([first, second]) => [sortedNumbers[first], sortedNumbers[second]]);
+            const allParticipants = [page, ...guests, display];
+            const tournamentStarted = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/tournament/brain-battle'),
+            );
+            await page.getByRole('button', { name: 'Start tournament: Brain Battle', exact: true }).click();
+            const tournamentResponse = await tournamentStarted;
+            assert.ok(tournamentResponse.ok(), 'Start tournament returned ' + tournamentResponse.status());
+            const started = await tournamentResponse.json();
+            assert.equal(started.playlist.format, 'round-robin');
+            assert.deepEqual(started.playlist.matches, expectedMatches);
+            assert.deepEqual(started.playlist.games, Array(6).fill('brain-battle'));
+            assert.equal(started.playlist.completed, 0);
+            const [winnerNumber, loserNumber] = expectedMatches[0];
+            const winnerPage = pageByNumber.get(winnerNumber);
+            const loserPage = pageByNumber.get(loserNumber);
+            const nonParticipantPages = expectedMatches[0]
+                .concat(expectedMatches[1])
+                .filter((number, index, all) => all.indexOf(number) === index && !expectedMatches[0].includes(number))
+                .map((number) => pageByNumber.get(number));
+            for (const participant of allParticipants) {
+                const section = tournamentSection(participant);
+                await section.getByRole('heading', { name: 'Tournament in progress' }).waitFor({ timeout: 15000 });
+                await section
+                    .getByRole('status')
+                    .filter({ hasText: 'Match 1/6: Brain Battle' })
+                    .waitFor({ timeout: 15000 });
+                assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
+                await section
+                    .getByTestId('tournament-match-1')
+                    .filter({ hasText: 'Player ' + winnerNumber + ' vs Player ' + loserNumber })
+                    .waitFor({ timeout: 15000 });
+                await section.getByTestId('playlist-progress').filter({ hasText: 'Match 1/6' }).waitFor({
+                    timeout: 15000,
+                });
+            }
+            const matchTexts = await Promise.all(
+                allParticipants.map(async (participant) =>
+                    (await participant.getByTestId('tournament-matches').textContent()).replaceAll(/\s+/g, ' ').trim(),
+                ),
+            );
+            assert.ok(
+                matchTexts.every((text) => text === matchTexts[0]),
+                'All roles see the same tournament matches',
+            );
+            for (const participant of [winnerPage, loserPage, ...nonParticipantPages, page]) {
+                await participant
+                    .getByTestId('party-question-position')
+                    .filter({ hasText: '1/3' })
+                    .waitFor({ timeout: 15000 });
+            }
+            for (const participant of [...nonParticipantPages, page]) {
+                assert.equal(await participant.getByTestId('party-quiz-option-0').isDisabled(), true);
+            }
+            const roundId = started.round.id;
+            const rejectedStatus = await nonParticipantPages[0].evaluate(
+                async ({ code, round }) => {
+                    const credential = JSON.parse(sessionStorage.getItem('party.credentials'));
+                    const response = await fetch('/api/rooms/' + code + '/rounds/' + round + '/inputs/1/0', {
+                        method: 'POST',
+                        headers: { 'X-Party-Admission': credential.channel, Accept: 'application/json' },
+                        credentials: 'same-origin',
+                    });
+                    return response.status;
+                },
+                { code: roomCode, round: roundId },
+            );
+            assert.equal(rejectedStatus, 409);
+            async function answerQuestion(participant, correct) {
+                const questionId = await participant.getByTestId('party-question').getAttribute('data-question-id');
+                const item = quizBank.find((entry) => entry.id === questionId);
+                assert.ok(item, 'Displayed tournament question is not in the server bank');
+                const correctText = item.en.options[item.correct];
+                const chosen = correct ? correctText : item.en.options.find((option) => option !== correctText);
+                await participant.getByRole('button', { name: chosen, exact: true }).click();
+                await participant.getByText('Answer recorded', { exact: true }).waitFor({ timeout: 15000 });
+            }
+            await Promise.all([answerQuestion(winnerPage, true), answerQuestion(loserPage, false)]);
+            for (const participant of allParticipants) {
+                await participant.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({
+                    timeout: 45000,
+                });
+            }
+            for (const number of sortedNumbers) {
+                const points = number === winnerNumber ? 3 : 0;
+                await page
+                    .getByTestId('playlist-score-' + number)
+                    .filter({ hasText: points + ' Points' })
+                    .waitFor({ timeout: 15000 });
+            }
+            await winnerPage.reload();
+            await winnerPage.getByRole('heading', { name: 'Tournament in progress' }).waitFor({ timeout: 15000 });
+            await winnerPage
+                .getByTestId('tournament-match-1')
+                .filter({ hasText: 'Player ' + winnerNumber + ' vs Player ' + loserNumber })
+                .waitFor({ timeout: 15000 });
+            await winnerPage
+                .getByTestId('playlist-score-' + winnerNumber)
+                .filter({ hasText: '3 Points' })
+                .waitFor({ timeout: 15000 });
+            assert.equal(
+                (await winnerPage.getByTestId('tournament-matches').textContent()).replaceAll(/\s+/g, ' ').trim(),
+                matchTexts[0],
+            );
+            const [nextFirst, nextSecond] = expectedMatches[1];
+            for (const number of [nextFirst, nextSecond]) {
+                const nextPage = pageByNumber.get(number);
+                await nextPage
+                    .getByTestId('party-question-position')
+                    .filter({ hasText: '1/3' })
+                    .waitFor({ timeout: 15000 });
+                assert.equal(await nextPage.getByTestId('party-quiz-option-0').isEnabled(), true);
+            }
+            await winnerPage
+                .getByTestId('party-question-position')
+                .filter({ hasText: '1/3' })
+                .waitFor({ timeout: 15000 });
+            assert.equal(await winnerPage.getByTestId('party-quiz-option-0').isDisabled(), true);
+            await answerQuestion(pageByNumber.get(nextFirst), true);
+            await page.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({ timeout: 15000 });
+            const tournamentStopped = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'DELETE' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/playlist'),
+            );
+            await page.getByRole('button', { name: 'Stop tournament', exact: true }).click();
+            const stoppedResponse = await tournamentStopped;
+            assert.ok(stoppedResponse.ok());
+            const stopped = await stoppedResponse.json();
+            assert.equal(stopped.playlist.format, 'round-robin');
+            assert.equal(stopped.playlist.completed, 1);
+            assert.equal(stopped.playlist.cancelled, true);
+            assert.deepEqual(stopped.playlist.matches, expectedMatches);
+            for (const entry of stopped.playlist.scores) {
+                assert.equal(entry.points, entry.number === winnerNumber ? 3 : 0);
+            }
+            for (const number of [nextFirst, nextSecond]) {
+                assert.equal(stopped.playlist.scores.find((entry) => entry.number === number)?.points, 0);
+            }
+            assert.equal(stopped.playlist.scores.find((entry) => entry.number === winnerNumber)?.points, 3);
+            for (const participant of allParticipants) {
+                const section = tournamentSection(participant);
+                await section.getByRole('heading', { name: 'Tournament stopped' }).waitFor({ timeout: 15000 });
+                await section.getByRole('status').filter({ hasText: 'Tournament stopped' }).waitFor({ timeout: 15000 });
+                assert.equal(await section.locator('progress').getAttribute('aria-label'), 'Match');
+                await section.getByTestId('playlist-progress').filter({ hasText: 'Match 2/6' }).waitFor({
+                    timeout: 15000,
+                });
+                await section
+                    .getByTestId('playlist-score-' + winnerNumber)
+                    .filter({ hasText: '3 Points' })
+                    .waitFor({ timeout: 15000 });
+                assert.ok(
+                    !/champion/i.test(await section.textContent()),
+                    'Cancelled tournament must not declare a champion',
+                );
+            }
+            console.log('Browser four-player round-robin tournament passed');
         }
         await shrinkRoster(1);
         if (!process.argv[2]) {

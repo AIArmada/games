@@ -27,6 +27,7 @@ fn main() {
     println!("cargo::rerun-if-changed=database/schema");
     println!("cargo::rerun-if-changed=games");
     println!("cargo::rerun-if-changed=src/features/catalog/manifest.rs");
+    println!("cargo::rerun-if-changed=resources/js/features/games/supported-locales.json");
 
     let mut entries: Vec<_> = fs::read_dir("games")
         .expect("read game directories")

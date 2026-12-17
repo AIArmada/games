@@ -183,6 +183,19 @@
     },
     {
         "domain": null,
+        "handler": "app::features::rooms::http::start_tournament",
+        "methods": ["POST"],
+        "middleware": [
+            "app::features::rooms::http::private_response",
+            "app::features::rooms::http::room_boundary",
+            "laravel::http::middleware::limits::LimitBody",
+            "laravel::http::middleware::limits::LimitUploads",
+            "laravel::http::middleware::throttle::Throttle"
+        ],
+        "uri": "/api/rooms/{code}/tournament/{game}"
+    },
+    {
+        "domain": null,
         "handler": "app::features::rooms::http::stop_playlist",
         "methods": ["DELETE"],
         "middleware": [

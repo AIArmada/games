@@ -9,6 +9,7 @@ pub struct Manifest {
     version: String,
     #[serde(deserialize_with = "unique_modes")]
     modes: BTreeMap<Mode, Capability>,
+    #[serde(deserialize_with = "unique_translations")]
     translations: BTreeMap<String, Translation>,
 }
 
@@ -141,6 +142,39 @@ fn unique_modes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<M
     deserializer.deserialize_map(ModesVisitor)
 }
 
+fn unique_translations<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, Translation>, D::Error> {
+    struct TranslationsVisitor;
+
+    impl<'de> Visitor<'de> for TranslationsVisitor {
+        type Value = BTreeMap<String, Translation>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a map of unique translations")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut translations = BTreeMap::new();
+            while let Some((locale, translation)) = entries.next_entry()? {
+                if translations.insert(locale, translation).is_some() {
+                    return Err(de::Error::custom("duplicate translation locale"));
+                }
+            }
+            Ok(translations)
+        }
+    }
+
+    deserializer.deserialize_map(TranslationsVisitor)
+}
+
+const SUPPORTED_LOCALES: &str = include_str!("../../../resources/js/features/games/supported-locales.json");
+
+fn supported_locale_keys() -> Vec<String> {
+    serde_json::from_str::<BTreeMap<String, String>>(SUPPORTED_LOCALES)
+        .expect("supported locale registry is valid JSON")
+        .into_keys()
+        .collect()
+}
+
 fn unique<T: PartialEq>(values: &[T]) -> bool {
     values
         .iter()
@@ -182,11 +216,8 @@ impl Manifest {
         for (mode, capability) in &manifest.modes {
             capability.validate(*mode)?;
         }
-        if !["en", "ms"]
-            .iter()
-            .all(|locale| manifest.translations.contains_key(*locale))
-        {
-            return Err("English and Malay translations are required".into());
+        if manifest.translations.keys().cloned().collect::<Vec<_>>() != supported_locale_keys() {
+            return Err("translations must exactly match the supported locales".into());
         }
         for (locale, text) in &manifest.translations {
             if locale.trim().is_empty()
