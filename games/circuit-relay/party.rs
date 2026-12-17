@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::turns::TurnOrder;
-use super::{CompletedOutcome, RoundView};
+use super::{CompletedOutcome, RoundView, valid_roster};
 
 const COUNTDOWN_MS: i64 = 3_000;
 const GOAL: u32 = 6;
@@ -43,14 +43,45 @@ impl PartyRound {
     }
 
     pub fn new(id: String, now: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
+        Self::build(id, now, now + TOTAL_DURATION_MS, players, seed)
+    }
+
+    pub fn new_resumable(id: String, opened_at: i64, deadline: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
+        Self::build(id, opened_at, deadline, players, seed)
+    }
+
+    fn build(id: String, opened_at: i64, ends_at: i64, players: Vec<(String, u32)>, seed: u32) -> Self {
         Self {
             id,
-            starts_at: now + COUNTDOWN_MS,
-            ends_at: now + TOTAL_DURATION_MS,
+            starts_at: opened_at + COUNTDOWN_MS,
+            ends_at,
             seed,
             progress: 0,
             turns: TurnOrder::new(players),
         }
+    }
+
+    pub fn resumable_progress(&self, opened_at: i64) -> Option<bool> {
+        if opened_at <= 0 || self.id.is_empty() || self.starts_at != opened_at.checked_add(COUNTDOWN_MS)? {
+            return None;
+        }
+        if self.starts_at <= opened_at || self.ends_at <= self.starts_at {
+            return None;
+        }
+        let roster: Vec<_> = self
+            .turns
+            .scores(0)
+            .into_iter()
+            .map(|score| (score.id, score.number))
+            .collect();
+        if !(2..=4).contains(&roster.len()) || !valid_roster(&roster) {
+            return None;
+        }
+        let attempts = self.turns.sequence();
+        if attempts > MAX_ATTEMPTS || self.progress > GOAL || self.progress > attempts {
+            return None;
+        }
+        Some(self.progress == GOAL || attempts == MAX_ATTEMPTS)
     }
 
     pub fn active(&self, now: i64) -> bool {
