@@ -34,6 +34,18 @@ export const partyCopy = {
         playlistWins: 'Wins',
         playlistDraws: 'Draws',
         playlistStop: 'Stop playlist',
+        resumable: 'Resumable session',
+        startResumable: 'Start resumable: {game}',
+        resumableActive: 'Resumable session in progress',
+        resumableCompleted: 'Resumable session completed',
+        resumableCancelled: 'Resumable session cancelled',
+        resumableExpired: 'Resumable session expired',
+        resumableStop: 'Stop resumable session',
+        resumableTimeRemaining: 'Time remaining: {time}',
+        resumableReturn:
+            'Reload or return to this tab before the deadline to resume with your approved place in this room.',
+        resumableDeadline: 'Play ends at the deadline. Unfinished play after the deadline earns no result.',
+        resumableAdmission: 'New players can join after this resumable session ends.',
         tournament: 'Private tournament',
         tournamentIntro:
             'Every player plays every other player once in head-to-head matches. A win earns 3 points, an equal positive score earns 1 point each, and 0-0 earns none. A player who does not answer scores 0 for that match; the host can stop the tournament at any time and unfinished matches earn no points.',
@@ -135,6 +147,19 @@ export const partyCopy = {
         playlistWins: 'Kemenangan',
         playlistDraws: 'Seri',
         playlistStop: 'Hentikan senarai main',
+        resumable: 'Sesi boleh disambung semula',
+        startResumable: 'Mula boleh disambung semula: {game}',
+        resumableActive: 'Sesi boleh disambung semula sedang berlangsung',
+        resumableCompleted: 'Sesi boleh disambung semula selesai',
+        resumableCancelled: 'Sesi boleh disambung semula dibatalkan',
+        resumableExpired: 'Sesi boleh disambung semula tamat',
+        resumableStop: 'Hentikan sesi boleh disambung semula',
+        resumableTimeRemaining: 'Masa berbaki: {time}',
+        resumableReturn:
+            'Muat semula atau kembali ke tab ini sebelum tarikh akhir untuk menyambung dengan tempat diluluskan anda dalam bilik ini.',
+        resumableDeadline:
+            'Permainan tamat pada tarikh akhir. Permainan yang belum selesai selepas tarikh akhir tidak memperoleh keputusan.',
+        resumableAdmission: 'Pemain baharu boleh menyertai selepas sesi boleh disambung semula ini tamat.',
         tournament: 'Kejohanan peribadi',
         tournamentIntro:
             'Setiap pemain bermain sekali dengan setiap pemain lain dalam perlawanan satu lawan satu. Kemenangan memperoleh 3 mata, skor positif yang seri memperoleh 1 mata setiap satu, dan 0-0 tidak memperoleh mata. Pemain yang tidak menjawab memperoleh 0 untuk perlawanan itu; hos boleh menghentikan kejohanan pada bila-bila masa dan perlawanan yang belum selesai tidak memperoleh mata.',

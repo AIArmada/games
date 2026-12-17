@@ -1590,6 +1590,329 @@ try {
                 }),
             );
             console.log('Browser eight-player round-robin tournament passed');
+            async function snapshotUntil(participant, predicate) {
+                const deadlineAt = Date.now() + 15000;
+                let snapshot;
+                do {
+                    snapshot = await snapshotFor(participant);
+                    if (predicate(snapshot)) return snapshot;
+                    await new Promise((resolve) => setTimeout(resolve, 250));
+                } while (Date.now() < deadlineAt);
+                assert.fail('Timed out waiting for resumable snapshot: ' + JSON.stringify(snapshot?.resumable ?? null));
+            }
+            async function resumablePlayerDetails() {
+                const details = await Promise.all(
+                    guests.map(async (participant) => {
+                        const snapshot = await snapshotFor(participant);
+                        const own = snapshot.players.find((player) => player.id === snapshot.own_id);
+                        assert.ok(own, 'Resumable guest snapshot has no player number');
+                        return { participant, number: own.number, snapshot };
+                    }),
+                );
+                return details.sort((a, b) => a.number - b.number);
+            }
+            await shrinkRoster(2);
+            assert.equal(guests.length, 2);
+            const circuitStartedResponse = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/resumable/circuit-relay'),
+            );
+            await page.getByRole('button', { name: 'Start resumable: Circuit Relay', exact: true }).click();
+            const circuitStarted = await circuitStartedResponse;
+            assert.ok(circuitStarted.ok(), 'Start resumable Circuit Relay returned ' + circuitStarted.status());
+            const circuitStart = await circuitStarted.json();
+            assert.equal(circuitStart.resumable.status, 'active');
+            assert.equal(circuitStart.resumable.game, 'circuit-relay');
+            assert.equal(circuitStart.resumable.deadline - circuitStart.server_now_ms, 900000);
+            assert.equal(circuitStart.round.ends_at, circuitStart.resumable.deadline);
+            assert.equal(circuitStart.round.starts_at, circuitStart.server_now_ms + 3000);
+            const circuitId = circuitStart.resumable.id;
+            assert.equal(circuitStart.round.id, circuitId);
+            const circuitParticipants = [page, ...guests, display];
+            for (const participant of circuitParticipants) {
+                await participant
+                    .getByTestId('resumable-status')
+                    .filter({ hasText: 'Resumable session in progress' })
+                    .waitFor({ timeout: 15000 });
+                await participant.getByTestId('resumable-time-remaining').waitFor({ timeout: 15000 });
+            }
+            const circuitPlayers = await resumablePlayerDetails();
+            assert.equal(await page.getByRole('button', { name: 'Stop resumable session', exact: true }).count(), 1);
+            for (const { participant } of circuitPlayers.slice(1)) {
+                assert.equal(
+                    await participant.getByRole('button', { name: 'Stop resumable session', exact: true }).count(),
+                    0,
+                );
+            }
+            assert.equal(await display.getByRole('button', { name: 'Stop resumable session', exact: true }).count(), 0);
+            const circuitCurrent = circuitPlayers[0];
+            const circuitReady = await snapshotUntil(
+                circuitCurrent.participant,
+                (snapshot) => snapshot.round?.data?.can_act === true,
+            );
+            assert.equal(circuitReady.round.id, circuitId);
+            assert.equal(circuitReady.resumable.id, circuitId);
+            for (const { participant } of circuitPlayers.slice(1)) {
+                const waiting = await snapshotUntil(
+                    participant,
+                    (snapshot) => snapshot.round?.data?.can_act === false && snapshot.round?.data?.sequence === 1,
+                );
+                assert.equal(waiting.round.id, circuitId);
+                assert.equal(await participant.getByTestId('relay-signal-0').count(), 0);
+            }
+            assert.equal(await page.getByTestId('relay-signal-0').count(), 0);
+            const circuitNext = circuitPlayers[1];
+            const circuitChannel = await circuitNext.participant.evaluate(
+                () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+            );
+            await circuitNext.participant.context().setOffline(true);
+            const offlineSnapshotStatus = await circuitNext.participant.evaluate(async (code) => {
+                try {
+                    const credential = JSON.parse(sessionStorage.getItem('party.credentials'));
+                    const response = await fetch('/api/rooms/' + code, {
+                        headers: { 'X-Party-Admission': credential.channel, Accept: 'application/json' },
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        signal: AbortSignal.timeout(5000),
+                    });
+                    return response.status;
+                } catch {
+                    return null;
+                }
+            }, roomCode);
+            assert.equal(offlineSnapshotStatus, null, 'Offline guest must not fetch a snapshot');
+            await circuitCurrent.participant
+                .getByRole('status')
+                .filter({ hasText: 'Your turn' })
+                .waitFor({ timeout: 15000 });
+            await circuitCurrent.participant.getByTestId('relay-signal-' + circuitReady.round.data.target).click();
+            for (const participant of [page, circuitCurrent.participant, display]) {
+                await snapshotUntil(participant, (snapshot) => snapshot.round?.data?.progress === 1);
+            }
+            await circuitNext.participant.context().setOffline(false);
+            await circuitNext.participant.reload();
+            await circuitNext.participant.getByRole('heading', { name: 'You are in!' }).waitFor({ timeout: 15000 });
+            assert.equal(
+                await circuitNext.participant.evaluate(
+                    () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+                ),
+                circuitChannel,
+            );
+            const circuitReturned = await snapshotUntil(
+                circuitNext.participant,
+                (snapshot) =>
+                    snapshot.resumable?.id === circuitId &&
+                    snapshot.round?.id === circuitId &&
+                    snapshot.round?.data?.progress === 1 &&
+                    snapshot.round?.data?.sequence === 2 &&
+                    snapshot.round?.data?.turn === circuitNext.number,
+            );
+            assert.equal(circuitReturned.round.data.can_act, true);
+            for (let step = 2; step <= 6; step++) {
+                const acting = circuitPlayers[(step - 1) % circuitPlayers.length];
+                const before = await snapshotUntil(
+                    acting.participant,
+                    (snapshot) => snapshot.round?.data?.sequence === step && snapshot.round?.data?.can_act === true,
+                );
+                await acting.participant
+                    .getByRole('status')
+                    .filter({ hasText: 'Your turn' })
+                    .waitFor({ timeout: 15000 });
+                await acting.participant.getByTestId('relay-signal-' + before.round.data.target).click();
+                if (step < 6) {
+                    for (const participant of circuitParticipants) {
+                        await snapshotUntil(participant, (snapshot) => snapshot.round?.data?.progress === step);
+                    }
+                }
+            }
+            const circuitTerminal = [];
+            for (const participant of circuitParticipants) {
+                await participant
+                    .getByTestId('resumable-status')
+                    .filter({ hasText: 'Resumable session completed' })
+                    .waitFor({ timeout: 15000 });
+                await participant.getByTestId('round-scoreboard').waitFor({ timeout: 15000 });
+                circuitTerminal.push(
+                    await snapshotUntil(participant, (snapshot) => snapshot.resumable?.status === 'completed'),
+                );
+            }
+            for (const snapshot of circuitTerminal) {
+                assert.equal(snapshot.resumable.id, circuitId);
+                assert.equal(snapshot.resumable.closed_at, snapshot.completed_round.ends_at);
+                assert.equal(snapshot.round.ends_at, snapshot.resumable.closed_at);
+                assert.equal(snapshot.round.next_refresh_at, null);
+                assert.deepEqual(snapshot.completed_round, circuitTerminal[0].completed_round);
+            }
+            assert.equal(circuitTerminal[0].completed_round.outcome.progress, 6);
+            assert.equal(circuitTerminal[0].completed_round.outcome.goal, 6);
+            console.log('Browser resumable Circuit Relay passed');
+            await expandRoster(4);
+            assert.equal(guests.length, 4);
+            const signalStartedResponse = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/resumable/signal-sprint'),
+            );
+            await page.getByRole('button', { name: 'Start resumable: Signal Sprint', exact: true }).click();
+            const signalStarted = await signalStartedResponse;
+            assert.ok(signalStarted.ok(), 'Start resumable Signal Sprint returned ' + signalStarted.status());
+            const signalStart = await signalStarted.json();
+            assert.equal(signalStart.resumable.status, 'active');
+            assert.equal(signalStart.resumable.game, 'signal-sprint');
+            assert.equal(signalStart.resumable.deadline - signalStart.server_now_ms, 900000);
+            assert.equal(signalStart.round.ends_at, signalStart.resumable.deadline);
+            assert.equal(signalStart.round.starts_at, signalStart.server_now_ms + 3000);
+            const signalId = signalStart.resumable.id;
+            assert.equal(signalStart.round.id, signalId);
+            const signalParticipants = [page, ...guests, display];
+            for (const participant of signalParticipants) {
+                await participant
+                    .getByTestId('resumable-status')
+                    .filter({ hasText: 'Resumable session in progress' })
+                    .waitFor({ timeout: 15000 });
+            }
+            const signalPlayers = await resumablePlayerDetails();
+            const signalTeamZeroFirst = signalPlayers[0];
+            const signalTeamOneFirst = signalPlayers[1];
+            const signalTeamZeroSecond = signalPlayers[2];
+            const signalBothReady = await Promise.all([
+                snapshotUntil(
+                    signalTeamZeroFirst.participant,
+                    (snapshot) => snapshot.round?.data?.own_team === 1 && snapshot.round?.data?.can_act === true,
+                ),
+                snapshotUntil(
+                    signalTeamOneFirst.participant,
+                    (snapshot) => snapshot.round?.data?.own_team === 2 && snapshot.round?.data?.can_act === true,
+                ),
+            ]);
+            assert.equal(
+                await signalTeamZeroSecond.participant.getByTestId('signal-answer-0').count(),
+                0,
+                'Second team player must wait for the independent team turn',
+            );
+            await signalTeamZeroFirst.participant
+                .getByRole('status')
+                .filter({ hasText: 'Your turn' })
+                .waitFor({ timeout: 15000 });
+            await signalTeamZeroFirst.participant
+                .getByTestId('signal-answer-' + signalBothReady[0].round.data.teams[0].target)
+                .click();
+            for (const participant of signalParticipants) {
+                const progressed = await snapshotUntil(
+                    participant,
+                    (snapshot) => snapshot.round?.data?.teams?.[0]?.progress === 1,
+                );
+                assert.equal(progressed.round.data.teams[1].progress, 0);
+            }
+            const signalTeamOneReady = await snapshotUntil(
+                signalTeamOneFirst.participant,
+                (snapshot) =>
+                    snapshot.round?.data?.can_act === true && snapshot.round?.data?.teams?.[1]?.progress === 0,
+            );
+            await signalTeamOneFirst.participant
+                .getByRole('status')
+                .filter({ hasText: 'Your turn' })
+                .waitFor({ timeout: 15000 });
+            await signalTeamOneFirst.participant
+                .getByTestId('signal-answer-' + signalTeamOneReady.round.data.teams[1].target)
+                .click();
+            for (const participant of signalParticipants) {
+                const progressed = await snapshotUntil(
+                    participant,
+                    (snapshot) =>
+                        snapshot.round?.data?.teams?.[0]?.progress === 1 &&
+                        snapshot.round?.data?.teams?.[1]?.progress === 1,
+                );
+                assert.equal(progressed.resumable.id, signalId);
+            }
+            const hostChannel = await page.evaluate(
+                () => JSON.parse(sessionStorage.getItem('party.credentials')).channel,
+            );
+            const signalCancelledResponse = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'DELETE' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/resumable/' + signalId),
+            );
+            await page.getByRole('button', { name: 'Stop resumable session', exact: true }).click();
+            const signalCancelled = await signalCancelledResponse;
+            assert.ok(signalCancelled.ok(), 'Stop resumable Signal Sprint returned ' + signalCancelled.status());
+            const signalCancelledBody = await signalCancelled.json();
+            assert.equal(signalCancelledBody.resumable.status, 'cancelled');
+            assert.equal(signalCancelledBody.resumable.id, signalId);
+            assert.equal(signalCancelledBody.resumable.closed_at, signalCancelledBody.server_now_ms);
+            assert.equal(signalCancelledBody.round, null);
+            assert.equal(signalCancelledBody.completed_round, null);
+            for (const participant of signalParticipants) {
+                await participant
+                    .getByTestId('resumable-status')
+                    .filter({ hasText: 'Resumable session cancelled' })
+                    .waitFor({ timeout: 15000 });
+                const cancelled = await snapshotUntil(
+                    participant,
+                    (snapshot) => snapshot.resumable?.status === 'cancelled',
+                );
+                assert.equal(cancelled.resumable.id, signalId);
+                assert.equal(cancelled.round, null);
+                assert.equal(cancelled.completed_round, null);
+            }
+            await signalTeamZeroFirst.participant.reload();
+            await signalTeamZeroFirst.participant
+                .getByRole('heading', { name: 'You are in!' })
+                .waitFor({ timeout: 15000 });
+            const signalReloaded = await snapshotUntil(
+                signalTeamZeroFirst.participant,
+                (snapshot) => snapshot.resumable?.id === signalId && snapshot.resumable?.status === 'cancelled',
+            );
+            assert.equal(signalReloaded.round, null);
+            assert.equal(signalReloaded.completed_round, null);
+            const staleCancel = await page.request.delete(base + '/api/rooms/' + roomCode + '/resumable/' + signalId, {
+                headers: { 'X-Party-Admission': hostChannel, Accept: 'application/json' },
+            });
+            assert.equal(staleCancel.status(), 409);
+            const signalReplacementResponse = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'POST' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/resumable/signal-sprint'),
+            );
+            await page.getByRole('button', { name: 'Start resumable: Signal Sprint', exact: true }).click();
+            const signalReplacementStarted = await signalReplacementResponse;
+            assert.ok(signalReplacementStarted.ok());
+            const signalReplacement = await signalReplacementStarted.json();
+            const signalReplacementId = signalReplacement.resumable.id;
+            assert.notEqual(signalReplacementId, signalId);
+            assert.equal(signalReplacement.resumable.status, 'active');
+            const staleAfterReplacement = await page.request.delete(
+                base + '/api/rooms/' + roomCode + '/resumable/' + signalId,
+                { headers: { 'X-Party-Admission': hostChannel, Accept: 'application/json' } },
+            );
+            assert.equal(staleAfterReplacement.status(), 409);
+            const replacementActive = await snapshotUntil(
+                page,
+                (snapshot) => snapshot.resumable?.id === signalReplacementId && snapshot.resumable?.status === 'active',
+            );
+            assert.equal(replacementActive.round.id, signalReplacementId);
+            const signalReplacementCancelledResponse = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'DELETE' &&
+                    response.url().endsWith('/api/rooms/' + roomCode + '/resumable/' + signalReplacementId),
+            );
+            await page.getByRole('button', { name: 'Stop resumable session', exact: true }).click();
+            assert.ok((await signalReplacementCancelledResponse).ok());
+            for (const participant of signalParticipants) {
+                await participant
+                    .getByTestId('resumable-status')
+                    .filter({ hasText: 'Resumable session cancelled' })
+                    .waitFor({ timeout: 15000 });
+                const cancelled = await snapshotUntil(
+                    participant,
+                    (snapshot) =>
+                        snapshot.resumable?.id === signalReplacementId && snapshot.resumable?.status === 'cancelled',
+                );
+                assert.equal(cancelled.round, null);
+                assert.equal(cancelled.completed_round, null);
+            }
+            console.log('Browser resumable Signal Sprint passed');
         }
         await shrinkRoster(1);
         if (!process.argv[2]) {

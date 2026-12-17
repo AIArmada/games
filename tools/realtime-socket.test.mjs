@@ -145,6 +145,7 @@ function frame({
                 : null,
         completed_round: completed,
         playlist: null,
+        resumable: null,
         server_now_ms: server,
         next_admission_expiry_at: null,
     };
@@ -237,11 +238,19 @@ await test('rejections clear held intent, honour the minimum cooldown and need a
 });
 
 await test('wrong channel, wrong round and malformed frames fail closed without reconnect', () => {
+    const missingResumable = frame();
+    delete missingResumable.resumable;
+    const nonNullResumable = {
+        ...frame(),
+        resumable: { id: 'round-1', game: 'circuit-relay', deadline: 901_000, status: 'active', closed_at: null },
+    };
     for (const bad of [
         message('welcome', frame({ channel: 'rooms.ABCD.other.host' })),
         message('welcome', frame({ code: 'WXYZ' })),
         message('welcome', frame({ round: 'old-round' })),
         message('welcome', frame({ role: 'pending' })),
+        message('welcome', missingResumable),
+        message('welcome', nonNullResumable),
         { t: 'welcome' },
         { t: 'unknown', snapshot: frame() },
         'not-json',

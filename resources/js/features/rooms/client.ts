@@ -51,6 +51,14 @@ export type Playlist = PlaylistSchedule &
           }
     );
 
+export interface ResumableView {
+    id: string;
+    game: string;
+    deadline: number;
+    status: 'active' | 'completed' | 'cancelled' | 'expired';
+    closed_at: number | null;
+}
+
 export interface Snapshot {
     code: string;
     revision: number;
@@ -66,6 +74,7 @@ export interface Snapshot {
     round: PartyRound | null;
     completed_round: CompletedRound | null;
     playlist: Playlist | null;
+    resumable: ResumableView | null;
     server_now_ms: number;
     next_admission_expiry_at: number | null;
 }

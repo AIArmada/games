@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
     canInclude,
+    canStartResumable,
     canStartTournament,
     plannedRounds,
     playlistSelection,
@@ -23,6 +24,7 @@ export function verifyPlaylistSelection() {
                 { playerCount: 8, matchCount: 28, games: [{ id: 'brain-battle', durationMs: 891000 }] },
             ],
         },
+        resumable: { durationMs: 900000, games: ['circuit-relay', 'signal-sprint'] },
     };
     const games = Array.from({ length: 12 }, (_, index) => 'game-' + index);
     const initial = playlistSelection(games, null, limits);
@@ -68,5 +70,10 @@ export function verifyPlaylistSelection() {
     };
     assert.equal(canStartTournament(unsupported, 6, 1000000, 'brain-battle'), false);
     assert.equal(canStartTournament(unsupported, 5, 315001, 'brain-battle'), true);
+    assert.equal(canStartResumable(limits, 900001, 'circuit-relay'), true);
+    assert.equal(canStartResumable(limits, 900000, 'circuit-relay'), false);
+    assert.equal(canStartResumable(limits, 899999, 'signal-sprint'), false);
+    assert.equal(canStartResumable(limits, 900001, 'brain-battle'), false);
+    assert.equal(canStartResumable(limits, 0, 'circuit-relay'), false);
     console.log('Playlist selection and time budget verified with a larger catalog');
 }

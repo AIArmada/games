@@ -1715,3 +1715,340 @@ async fn round_robin_tournament_is_host_only_and_uses_frozen_pairs(app: Applicat
     app.delete(format!("{path}/playlist")).party(&host).await.assert_ok();
     app.delete(&path).party(&host).await.assert_ok();
 }
+
+#[laravel::test(app = app::testing::create_without_database)]
+async fn resumable_circuit_recovers_past_normal_deadline_and_completes_once(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let expires_at = created.json()["room"]["expires_at"].clone();
+    let code = created.json()["code"].as_str().unwrap().to_owned();
+    let path = format!("/api/rooms/{code}");
+    let members = format!("{path}/members");
+    let mut players = Vec::new();
+    for _ in 0..2 {
+        let joined = app.post(&members).await;
+        joined.assert_ok();
+        let auth = AdmissionAuth::from(&joined);
+        let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+        app.post(format!("{members}/{id}/approval"))
+            .party(&host)
+            .await
+            .assert_ok();
+        players.push(auth);
+    }
+    let pending_joined = app.post(&members).await;
+    pending_joined.assert_ok();
+    let pending = AdmissionAuth::from(&pending_joined);
+    let pending_id = pending_joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    let display_joined = app.post(format!("{path}/displays")).await;
+    display_joined.assert_ok();
+    let display = AdmissionAuth::from(&display_joined);
+    let display_id = display_joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{display_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+
+    app.post(format!("{path}/resumable/circuit-relay"))
+        .party(&players[0])
+        .await
+        .assert_not_found();
+    app.post(format!("{path}/resumable/circuit-relay"))
+        .party(&display)
+        .await
+        .assert_not_found();
+    app.post(format!("{path}/resumable/fast-tap"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/resumable/brain-battle"))
+        .party(&host)
+        .await
+        .assert_status(409);
+
+    let started = app.post(format!("{path}/resumable/circuit-relay")).party(&host).await;
+    started.assert_ok();
+    let body = started.json();
+    let opened = body["server_now_ms"].as_i64().unwrap();
+    let deadline = opened + 900_000;
+    let round = body["round"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(body["expires_at"], expires_at);
+    assert_eq!(body["resumable"]["id"], round.as_str());
+    assert_eq!(body["resumable"]["game"], "circuit-relay");
+    assert_eq!(body["resumable"]["status"], "active");
+    assert_eq!(body["resumable"]["deadline"], deadline);
+    assert!(body["resumable"]["closed_at"].is_null());
+    assert_eq!(body["round"]["starts_at"], opened + 3_000);
+    assert_eq!(body["round"]["ends_at"], deadline);
+    assert!(body["playlist"].is_null());
+    assert!(body["completed_round"].is_null());
+
+    let pending_view = app.get(&path).party(&pending).await;
+    pending_view.assert_ok();
+    assert!(pending_view.json()["resumable"].is_null());
+    assert!(pending_view.json()["round"].is_null());
+    assert!(pending_view.json()["completed_round"].is_null());
+
+    for auth in [&players[0], &players[1], &display] {
+        app.get(&path)
+            .party(auth)
+            .await
+            .assert_ok()
+            .assert_json_path("resumable.id", round.as_str())
+            .assert_json_path("resumable.status", "active")
+            .assert_json_path("resumable.deadline", deadline);
+    }
+
+    app.post(&members).await.assert_status(409);
+    app.post(format!("{members}/{pending_id}/approval"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/resumable/circuit-relay"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/rounds/circuit-relay"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.delete(format!("{path}/resumable/{round}"))
+        .party(&players[0])
+        .await
+        .assert_not_found();
+    app.delete(format!("{path}/resumable/stale-round"))
+        .party(&host)
+        .await
+        .assert_status(409);
+
+    app.travel(40.seconds());
+    let recovered = app.get(&path).party(&players[0]).await;
+    recovered
+        .assert_ok()
+        .assert_json_path("resumable.id", round.as_str())
+        .assert_json_path("round.id", round.as_str())
+        .assert_json_path("round.data.sequence", 1)
+        .assert_json_path("round.data.progress", 0);
+    let target = recovered.json()["round"]["data"]["target"].as_u64().unwrap();
+    app.post(format!("{path}/rounds/{round}/inputs/1/{target}"))
+        .party(&players[1])
+        .await
+        .assert_status(409);
+
+    let input = format!("{path}/rounds/{round}/inputs/1/{target}");
+    let (first, second) = tokio::join!(async { app.post(&input).party(&players[0]).await }, async {
+        app.post(&input).party(&players[0]).await
+    },);
+    let mut statuses = vec![first.status().as_u16(), second.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(
+        statuses,
+        [200, 409],
+        "exactly one same-sequence concurrent input may be accepted"
+    );
+
+    app.travel(40.seconds());
+    let current = app.get(&path).party(&players[1]).await;
+    current
+        .assert_ok()
+        .assert_json_path("round.data.progress", 1)
+        .assert_json_path("round.data.sequence", 2);
+    let target = current.json()["round"]["data"]["target"].as_u64().unwrap();
+    let second_turn = app
+        .post(format!("{path}/rounds/{round}/inputs/2/{target}"))
+        .party(&players[1])
+        .await;
+    second_turn
+        .assert_ok()
+        .assert_json_path("round.data.progress", 2)
+        .assert_json_path("resumable.status", "active");
+
+    for sequence in 3..=6u32 {
+        let actor = if sequence % 2 == 1 { &players[0] } else { &players[1] };
+        let view = app.get(&path).party(actor).await;
+        view.assert_ok();
+        assert_eq!(view.json()["round"]["id"], round.as_str());
+        let target = view.json()["round"]["data"]["target"].as_u64().unwrap();
+        app.post(format!("{path}/rounds/{round}/inputs/{sequence}/{target}"))
+            .party(actor)
+            .await
+            .assert_ok();
+    }
+
+    let host_view = app.get(&path).party(&host).await;
+    host_view.assert_ok();
+    let terminal = host_view.json();
+    assert_eq!(terminal["expires_at"], expires_at);
+    assert_eq!(terminal["resumable"]["status"], "completed");
+    assert_eq!(terminal["resumable"]["closed_at"], terminal["server_now_ms"]);
+    assert_eq!(terminal["round"]["ends_at"], terminal["resumable"]["closed_at"]);
+    assert!(terminal["round"]["next_refresh_at"].is_null());
+    assert_eq!(
+        terminal["completed_round"]["ends_at"],
+        terminal["resumable"]["closed_at"]
+    );
+    assert_eq!(terminal["completed_round"]["game_version"], "0.4.0");
+    assert_eq!(terminal["completed_round"]["outcome"]["relationship"], "cooperative");
+    assert_eq!(terminal["completed_round"]["outcome"]["progress"], 6);
+    assert_eq!(terminal["completed_round"]["outcome"]["goal"], 6);
+    for auth in [&players[0], &players[1], &display] {
+        let view = app.get(&path).party(auth).await;
+        view.assert_ok();
+        assert_eq!(view.json()["resumable"], terminal["resumable"]);
+        assert_eq!(view.json()["completed_round"], terminal["completed_round"]);
+        assert_eq!(view.json()["round"]["ends_at"], terminal["round"]["ends_at"]);
+    }
+    let results = app.get(format!("{path}/results")).party(&host).await;
+    results.assert_ok();
+    assert_eq!(results.json().as_array().unwrap().len(), 1);
+    assert_eq!(results.json()[0], terminal["completed_round"]);
+
+    app.post(format!("{path}/rounds/{round}/inputs/7/0"))
+        .party(&players[0])
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/rounds/brain-battle"))
+        .party(&host)
+        .await
+        .assert_ok();
+    let replacement = app.get(&path).party(&host).await;
+    replacement.assert_ok();
+    assert!(replacement.json()["resumable"].is_null());
+    assert_eq!(replacement.json()["expires_at"], expires_at);
+    app.delete(&path).party(&host).await.assert_ok();
+}
+
+#[laravel::test(app = app::testing::create_without_database)]
+async fn resumable_cancellation_is_exact_stale_cancel_is_ignored_and_expiry_awards_nothing(app: Application) {
+    app.freeze_time();
+    let created = app.post("/api/rooms").await;
+    created.assert_ok();
+    let host = AdmissionAuth::from(&created);
+    let expires_at = created.json()["room"]["expires_at"].clone();
+    let code = created.json()["code"].as_str().unwrap().to_owned();
+    let path = format!("/api/rooms/{code}");
+    let members = format!("{path}/members");
+    let mut players = Vec::new();
+    for _ in 0..2 {
+        let joined = app.post(&members).await;
+        joined.assert_ok();
+        let auth = AdmissionAuth::from(&joined);
+        let id = joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+        app.post(format!("{members}/{id}/approval"))
+            .party(&host)
+            .await
+            .assert_ok();
+        players.push(auth);
+    }
+    let display_joined = app.post(format!("{path}/displays")).await;
+    display_joined.assert_ok();
+    let display = AdmissionAuth::from(&display_joined);
+    let display_id = display_joined.json()["room"]["own_id"].as_str().unwrap().to_owned();
+    app.post(format!("{path}/members/{display_id}/approval"))
+        .party(&host)
+        .await
+        .assert_ok();
+
+    let started = app.post(format!("{path}/resumable/circuit-relay")).party(&host).await;
+    started.assert_ok();
+    let first = started.json()["resumable"]["id"].as_str().unwrap().to_owned();
+    app.travel(40.seconds());
+    let view = app.get(&path).party(&players[0]).await;
+    view.assert_ok();
+    let target = view.json()["round"]["data"]["target"].as_u64().unwrap();
+    app.post(format!("{path}/rounds/{first}/inputs/1/{target}"))
+        .party(&players[0])
+        .await
+        .assert_ok()
+        .assert_json_path("round.data.progress", 1);
+
+    app.delete(format!("{path}/resumable/stale-round"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    let cancelled = app.delete(format!("{path}/resumable/{first}")).party(&host).await;
+    cancelled
+        .assert_ok()
+        .assert_json_path("resumable.status", "cancelled")
+        .assert_json_path("resumable.id", first.as_str());
+    let cancelled_body = cancelled.json();
+    assert_eq!(
+        cancelled_body["resumable"]["closed_at"],
+        cancelled_body["server_now_ms"]
+    );
+    assert!(cancelled_body["round"].is_null());
+    assert!(cancelled_body["completed_round"].is_null());
+    assert_eq!(cancelled_body["expires_at"], expires_at);
+    for auth in [&players[0], &players[1], &display] {
+        let view = app.get(&path).party(auth).await;
+        view.assert_ok();
+        assert_eq!(view.json()["resumable"], cancelled_body["resumable"]);
+        assert!(view.json()["round"].is_null());
+        assert!(view.json()["completed_round"].is_null());
+    }
+    let results = app.get(format!("{path}/results")).party(&host).await;
+    results.assert_ok();
+    assert_eq!(results.json(), serde_json::json!([]));
+    app.delete(format!("{path}/resumable/{first}"))
+        .party(&host)
+        .await
+        .assert_status(409);
+
+    app.travel(5.seconds());
+    let replacement = app.post(format!("{path}/resumable/circuit-relay")).party(&host).await;
+    replacement.assert_ok();
+    let second = replacement.json()["resumable"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(first, second);
+    app.delete(format!("{path}/resumable/{first}"))
+        .party(&host)
+        .await
+        .assert_status(409);
+    app.get(&path)
+        .party(&host)
+        .await
+        .assert_ok()
+        .assert_json_path("resumable.id", second.as_str())
+        .assert_json_path("resumable.status", "active")
+        .assert_json_path("round.id", second.as_str());
+    let second_cancelled = app.delete(format!("{path}/resumable/{second}")).party(&host).await;
+    second_cancelled
+        .assert_ok()
+        .assert_json_path("resumable.status", "cancelled");
+
+    app.travel(5.seconds());
+    let expiring = app.post(format!("{path}/resumable/circuit-relay")).party(&host).await;
+    expiring.assert_ok();
+    let expiring_body = expiring.json();
+    let third = expiring_body["resumable"]["id"].as_str().unwrap().to_owned();
+    let deadline = expiring_body["resumable"]["deadline"].as_i64().unwrap();
+    app.travel(899.seconds());
+    let late = app.get(&path).party(&players[0]).await;
+    late.assert_ok().assert_json_path("resumable.status", "active");
+    let target = late.json()["round"]["data"]["target"].as_u64().unwrap();
+    app.post(format!("{path}/rounds/{third}/inputs/1/{target}"))
+        .party(&players[0])
+        .await
+        .assert_ok();
+    app.travel(1.seconds());
+    let expired = app.get(&path).party(&host).await;
+    expired.assert_ok();
+    assert_eq!(expired.json()["resumable"]["status"], "expired");
+    assert_eq!(expired.json()["resumable"]["closed_at"], deadline);
+    assert!(expired.json()["round"].is_null());
+    assert!(expired.json()["completed_round"].is_null());
+    assert_eq!(expired.json()["expires_at"], expires_at);
+    let results = app.get(format!("{path}/results")).party(&host).await;
+    results.assert_ok();
+    assert_eq!(results.json(), serde_json::json!([]));
+    app.post(format!("{path}/rounds/{third}/inputs/2/0"))
+        .party(&players[1])
+        .await
+        .assert_status(409);
+    app.post(format!("{path}/rounds/brain-battle"))
+        .party(&host)
+        .await
+        .assert_ok();
+    app.delete(&path).party(&host).await.assert_ok();
+}

@@ -87,6 +87,11 @@ pub async fn page() -> Page {
             })
         })
         .collect();
+    let resumable_games: Vec<_> = crate::features::catalog::games()
+        .iter()
+        .filter(|game| game.party_timing() == Some(crate::features::catalog::Timing::TurnBased))
+        .map(|game| game.id.as_str())
+        .collect();
     let playlist_limits = json!({
         "maxGames": super::director::MAX_SELECTED_GAMES,
         "maxSelectionBytes": super::director::MAX_SELECTION_BYTES,
@@ -96,6 +101,10 @@ pub async fn page() -> Page {
         "tournament": {
             "breakMs": super::director::TOURNAMENT_BREAK_MS,
             "configurations": tournament_configurations,
+        },
+        "resumable": {
+            "durationMs": super::resumable::RESUMABLE_DURATION_MS,
+            "games": resumable_games,
         },
     });
     let config = laravel::config();
@@ -208,6 +217,20 @@ pub async fn start_tournament(
 
 pub async fn stop_playlist(Params(code): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
     manage(&code, &request, HostAction::StopPlaylist).await
+}
+
+pub async fn start_resumable(
+    Params((code, game)): Params<(String, String)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StartResumable(game)).await
+}
+
+pub async fn stop_resumable(
+    Params((code, id)): Params<(String, String)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    manage(&code, &request, HostAction::StopResumable(id)).await
 }
 
 pub async fn ws(

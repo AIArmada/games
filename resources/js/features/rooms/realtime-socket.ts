@@ -160,6 +160,7 @@ function validSnapshot(value: unknown, credentials: Credentials, round: string, 
         !Array.isArray(value.pending) ||
         !Array.isArray(value.displays) ||
         (value.own_id !== null && typeof value.own_id !== 'string') ||
+        value.resumable !== null ||
         (value.next_admission_expiry_at !== null && !safeInteger(value.next_admission_expiry_at))
     ) {
         return false;
