@@ -35,9 +35,9 @@ try {
     await page.getByRole('heading', { name: manifest.translations.en.title, exact: true }).waitFor();
     const language = page.getByRole('combobox', { name: 'Language' });
     assert.deepEqual(
-        await language.locator('option').evaluateAll((options) =>
-            options.map((option) => [option.value, option.textContent, option.lang]),
-        ),
+        await language
+            .locator('option')
+            .evaluateAll((options) => options.map((option) => [option.value, option.textContent, option.lang])),
         [
             ['en', 'English', 'en'],
             ['ms', 'Bahasa Melayu', 'ms'],

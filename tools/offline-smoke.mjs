@@ -27,9 +27,9 @@ try {
     await page.getByText('Library ready', { exact: true }).waitFor({ timeout: 120_000 });
     const language = page.getByRole('combobox', { name: 'Language' });
     assert.deepEqual(
-        await language.locator('option').evaluateAll((options) =>
-            options.map((option) => [option.value, option.textContent, option.lang]),
-        ),
+        await language
+            .locator('option')
+            .evaluateAll((options) => options.map((option) => [option.value, option.textContent, option.lang])),
         [
             ['en', 'English', 'en'],
             ['ms', 'Bahasa Melayu', 'ms'],

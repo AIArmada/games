@@ -45,8 +45,7 @@ const en = {
     googleIntro:
         'Use your Google account to sign in or create an account. Your game history stays private on this device.',
     googleCancelled: 'Sign-in cancelled. You can try again.',
-    googleIdentityRejected:
-        'We could not confirm your Google identity. Try another account or continue as a guest.',
+    googleIdentityRejected: 'We could not confirm your Google identity. Try another account or continue as a guest.',
     continueGuest: 'Continue as a guest',
     appLeaderboardBody: 'Public rankings are not live yet. Solo scores are practice only and stay on this device.',
     appClose: 'Close',
@@ -77,8 +76,7 @@ const ms = {
     requiresWasm: 'Permainan ini memerlukan WebAssembly, yang tidak tersedia dalam pelayar ini.',
     requiresWebgl2: 'Permainan 3D ini memerlukan WebGL 2, yang tidak tersedia dalam pelayar ini.',
     chooseCompatibleGame: 'Pilih permainan lain atau cuba pelayar dan peranti yang menyokong permainan ini.',
-    partyDeviceUnsupported:
-        'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
+    partyDeviceUnsupported: 'Bilik kekal terbuka. Cuba peranti yang disokong atau minta hos memilih permainan lain.',
     offlineDownloadAllModes:
         'Muat turun ini mengandungi setiap mod pelayar untuk permainan ini. Mod yang disokong kekal tersedia dalam talian.',
     appAbout: 'Tentang',
@@ -98,8 +96,7 @@ const ms = {
     googleCancelled: 'Log masuk dibatalkan. Anda boleh cuba lagi.',
     googleIdentityRejected: 'Identiti Google tidak dapat disahkan. Cuba akaun lain atau teruskan sebagai tetamu.',
     continueGuest: 'Teruskan sebagai tetamu',
-    appLeaderboardBody:
-        'Kedudukan awam belum tersedia lagi. Skor solo hanya untuk latihan dan kekal pada peranti ini.',
+    appLeaderboardBody: 'Kedudukan awam belum tersedia lagi. Skor solo hanya untuk latihan dan kekal pada peranti ini.',
     appClose: 'Tutup',
     gameMenu: 'Menu permainan',
 } satisfies typeof en;

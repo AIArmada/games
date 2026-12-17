@@ -484,9 +484,9 @@ try {
     if ((browserModes && !process.argv[2]) || suite === 'application') {
         async function assertLocaleOptions(select) {
             assert.deepEqual(
-                await select.locator('option').evaluateAll((options) =>
-                    options.map((option) => [option.value, option.textContent, option.lang]),
-                ),
+                await select
+                    .locator('option')
+                    .evaluateAll((options) => options.map((option) => [option.value, option.textContent, option.lang])),
                 [
                     ['en', 'English', 'en'],
                     ['ms', 'Bahasa Melayu', 'ms'],
