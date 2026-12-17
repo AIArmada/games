@@ -95,6 +95,9 @@ ${FLAT_PAINT_STAGE_SELECTOR} [data-testid^="sudoku-cell-"][data-highlighted="tru
 ${FLAT_PAINT_STAGE_SELECTOR} [data-testid^="sudoku-cell-"][data-conflict="true"] {
     background-color: #f87186 !important;
 }
+${FLAT_PAINT_STAGE_SELECTOR} [data-testid^="sudoku-cell-"][data-given="true"][data-conflict="true"] {
+    background-color: #be123c !important;
+}
 ${gardenFlatRules}
 `;
 
@@ -178,6 +181,9 @@ export function collectSudokuFlatPaintProof() {
     const probeContext = probeCanvas.getContext('2d', { willReadFrequently: true });
     const parseColor = (value) => {
         if (!probeContext || typeof value !== 'string' || value === '') return null;
+        // Clear first: filling with a transparent color composites over the
+        // previous pixel instead of replacing it.
+        probeContext.clearRect(0, 0, 1, 1);
         probeContext.fillStyle = value;
         probeContext.fillRect(0, 0, 1, 1);
         const data = probeContext.getImageData(0, 0, 1, 1).data;
@@ -406,10 +412,14 @@ export function sudokuRasterBackendSignature({ backendEvidence, traceCommandLine
     };
 }
 
+// Same/different is determined only by the actual compositor/rasterization
+// featureStatus. Renderer identity and the trace command-line angle are
+// supplementary recorded evidence: neither alone counts as a backend
+// contrast (the angle is validated against the variant as configuration).
 export function sudokuRasterBackendRelation(left, right) {
     let different = false;
     let same = false;
-    for (const field of ['gpu_compositing', 'rasterization', 'glRenderer', 'traceCommandLineAngle']) {
+    for (const field of ['gpu_compositing', 'rasterization']) {
         const leftValue = left?.[field];
         const rightValue = right?.[field];
         if (typeof leftValue === 'string' && leftValue !== '' && typeof rightValue === 'string' && rightValue !== '') {
@@ -513,6 +523,16 @@ export function classifySudokuRasterExperimentRun({
     const backendEvidence = metadata?.backendEvidence ?? null;
     if (backendEvidence?.available !== true) reasons.push('missing-runtime-backend-evidence');
 
+    // The trace command-line angle is configuration evidence only: it must
+    // match the variant if present, but never counts as backend contrast.
+    const expectedTraceAngle =
+        plan.variant === 'webgl-only' ? '--use-angle=swiftshader-webgl' : '--use-angle=swiftshader';
+    const observedTraceAngle = backendSignatureValue(
+        traceCommandLineAngle ?? backendEvidence?.traceCommandLineAngle,
+    );
+    if (observedTraceAngle !== null && observedTraceAngle !== expectedTraceAngle)
+        reasons.push('trace-command-line-angle-mismatch');
+
     for (const reason of validateSudokuRasterStyleProof(metadata?.sudokuStyleProof, plan.variant)) reasons.push(reason);
 
     // The canonical gate is injected by the CLI (dynamic import in main) so
@@ -545,6 +565,14 @@ export function classifySudokuRasterExperimentRun({
     }
 
     const comparable = reasons.length === 0;
+    const marksApplied =
+        profile?.rasterExperiment?.measuredStartMark?.applied === true &&
+        profile?.rasterExperiment?.measuredEndMark?.applied === true;
+    const tracePresentForAttribution =
+        trace?.status === 'complete' &&
+        trace?.rawTraceFile === 'sudoku-solo-profile-trace.json' &&
+        traceFileValid === true &&
+        traceFileBytes === trace?.retainedBytes;
     return {
         label: plan.label,
         variant: plan.variant,
@@ -562,6 +590,8 @@ export function classifySudokuRasterExperimentRun({
         chromium: metadata?.chromium ?? null,
         backendEvidence: metadata?.backendEvidence ?? null,
         backendSignature: sudokuRasterBackendSignature({ backendEvidence, traceCommandLineAngle }),
+        measuredWindowAttribution:
+            marksApplied && tracePresentForAttribution ? 'measured-window' : 'whole-trace-only',
         metrics: sample
             ? {
                   playableMs: sample.playableMs ?? null,
@@ -616,6 +646,12 @@ export function summarizeSudokuRasterExperimentRuns(runs) {
     return {
         comparableLabels: runs.filter((run) => run.comparable).map((run) => run.label),
         excludedLabels: runs.filter((run) => !run.comparable).map((run) => run.label),
+        measuredWindowRuns: runs
+            .filter((run) => run.measuredWindowAttribution === 'measured-window')
+            .map((run) => run.label),
+        wholeTraceOnlyRuns: runs
+            .filter((run) => run.measuredWindowAttribution !== 'measured-window')
+            .map((run) => run.label),
         baselinesComparable,
         baselinesSameBackend,
         backendContrastValid,
@@ -639,6 +675,8 @@ function runExperimentChild(plan) {
         let timedOut = false;
         let settled = false;
         let forceTimer = null;
+        let parentCancelled = false;
+        let parentSignal = null;
         const child = spawn(process.execPath, plan.commandArgs, {
             env: { ...process.env, ...plan.env },
             stdio: 'inherit',
@@ -652,21 +690,48 @@ function runExperimentChild(plan) {
                 try {
                     child.kill(signal);
                 } catch {
-                    // The child already exited.
+                    // The whole process group is already gone.
                 }
             }
+        };
+        // Escalation is intentionally not cleared when the direct child
+        // closes and stays referenced: descendants that survived SIGTERM
+        // must still receive SIGKILL within the bounded grace window.
+        const scheduleForceKill = () => {
+            if (forceTimer) return;
+            forceTimer = setTimeout(() => {
+                killGroup('SIGKILL');
+                if (parentCancelled) process.exit(parentSignal === 'SIGINT' ? 130 : 143);
+            }, 5000);
+        };
+        const onParentSignal = (signal) => {
+            parentCancelled = true;
+            parentSignal = signal;
+            timedOut = true;
+            killGroup('SIGTERM');
+            scheduleForceKill();
+        };
+        const onSigint = () => onParentSignal('SIGINT');
+        const onSigterm = () => onParentSignal('SIGTERM');
+        process.once('SIGINT', onSigint);
+        process.once('SIGTERM', onSigterm);
+        const removeSignalHandlers = () => {
+            process.off('SIGINT', onSigint);
+            process.off('SIGTERM', onSigterm);
         };
         const timer = setTimeout(() => {
             timedOut = true;
             killGroup('SIGTERM');
-            forceTimer = setTimeout(() => killGroup('SIGKILL'), 5000);
-            forceTimer.unref?.();
+            scheduleForceKill();
         }, plan.timeoutMs);
         const finish = (exitCode) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            if (forceTimer) clearTimeout(forceTimer);
+            // Parent cancelled: never resolve into the next run; the pending
+            // escalation above SIGKILLs the group, then exits this process.
+            if (parentCancelled) return;
+            removeSignalHandlers();
             resolveRun({ exitCode, timedOut, durationMs: Date.now() - startedAt });
         };
         child.on('error', () => finish(null));
@@ -754,6 +819,8 @@ if (isMain) {
             runs,
             comparableLabels: summary.comparableLabels,
             excludedLabels: summary.excludedLabels,
+            measuredWindowRuns: summary.measuredWindowRuns,
+            wholeTraceOnlyRuns: summary.wholeTraceOnlyRuns,
             baselinesComparable: summary.baselinesComparable,
             baselinesSameBackend: summary.baselinesSameBackend,
             backendContrastValid: summary.backendContrastValid,
@@ -762,7 +829,8 @@ if (isMain) {
             limitation:
                 'Raw traces are retained per variant for independent review. Measured-window marks are ' +
                 'attempted only in the document-token-guarded sampling document; after a journey reload ' +
-                'they record applied=false in each profile rasterExperiment field instead of being faked. ' +
+                'they record applied=false in each profile rasterExperiment field instead of being faked, and ' +
+                'such runs are labelled whole-trace-only, never measured-window evidence. ' +
                 'A comparable performance-gate exit is non-qualifying evidence, never a pass. ' +
                 'A contrast is valid only when both baselines and the variant run are themselves comparable.',
         };

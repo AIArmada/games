@@ -116,7 +116,20 @@ await test('flat-paint CSS removes only the blurred board shadow and cell gradie
             ? [...FLAT_PAINT_CSS.matchAll(/background-color: (#[0-9a-f]{6}) !important;/g)].map((match) => match[1])
             : [],
     );
-    assert.equal(gardenColors.size, 9 + 4);
+    assert.equal(gardenColors.size, 9 + 5);
+    const genericConflictIndex = FLAT_PAINT_CSS.indexOf('[data-conflict="true"] {');
+    const givenConflictIndex = FLAT_PAINT_CSS.indexOf('[data-given="true"][data-conflict="true"]');
+    assert.ok(givenConflictIndex > genericConflictIndex);
+    assert.ok(FLAT_PAINT_CSS.includes('background-color: #be123c !important;'));
+    const luminanceHex = (hex) => {
+        const linear = [1, 3, 5]
+            .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+            .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+    };
+    const givenConflictContrast =
+        (luminanceHex('#fffbeb') + 0.05) / (luminanceHex('#be123c') + 0.05);
+    assert.ok(givenConflictContrast >= 3, `given+conflict contrast ${givenConflictContrast}`);
 });
 
 await test('style proof validation is per-variant and fails closed without fabricated fields', () => {
@@ -181,9 +194,15 @@ await test('style proof compares browser-normalized shadows and canvas-converted
     ]);
     const context = {
         fillStyle: '',
-        fillRect() {},
+        pixel: [0, 0, 0, 0],
+        clearRect() {
+            this.pixel = [0, 0, 0, 0];
+        },
+        fillRect() {
+            this.pixel = colorBytes.get(this.fillStyle) ?? [0, 0, 0, 255];
+        },
         getImageData() {
-            return { data: colorBytes.get(this.fillStyle) ?? [0, 0, 0, 255] };
+            return { data: this.pixel };
         },
     };
     const collectWith = (flat) => {
@@ -410,7 +429,11 @@ function completeProfile(variant) {
             summary: { totalEvents: 42, watched: [] },
         },
         sample: { playableMs: 900, frames: 30, medianFrameMs: 20, p95FrameMs: 40, peakHeapBytes: 2 ** 26 },
-        rasterExperiment: { variant },
+        rasterExperiment: {
+            variant,
+            measuredStartMark: { applied: true },
+            measuredEndMark: { applied: true },
+        },
     };
 }
 
@@ -462,6 +485,30 @@ await test('classification only compares complete proven runs', () => {
     assert.equal(passing.comparable, true);
     assert.equal(passing.classification, 'comparable');
     assert.equal(passing.metrics.frames, 30);
+    assert.equal(passing.measuredWindowAttribution, 'measured-window');
+
+    const unmarkedProfile = completeProfile('baseline');
+    unmarkedProfile.rasterExperiment = {
+        variant: 'baseline',
+        measuredStartMark: { applied: false },
+        measuredEndMark: { applied: true },
+    };
+    const unmarked = classifyRun({
+        plan: baseline,
+        profile: unmarkedProfile,
+        metadata: completeMetadata('baseline'),
+    });
+    assert.equal(unmarked.comparable, true);
+    assert.equal(unmarked.measuredWindowAttribution, 'whole-trace-only');
+
+    const angleMismatch = classifyRun({
+        plan: baseline,
+        profile: completeProfile('baseline'),
+        metadata: completeMetadata('baseline'),
+        traceCommandLineAngle: '--use-angle=swiftshader-webgl',
+    });
+    assert.equal(angleMismatch.comparable, false);
+    assert.ok(angleMismatch.reasons.includes('trace-command-line-angle-mismatch'));
 
     const floorProfile = completeProfile('baseline');
     floorProfile.sample = { ...floorProfile.sample, medianFrameMs: 50 };
@@ -505,13 +552,14 @@ await test('classification only compares complete proven runs', () => {
         plan: webglPlan,
         profile: completeProfile('webgl-only'),
         metadata: completeMetadata('webgl-only'),
+        traceCommandLineAngle: '--use-angle=swiftshader-webgl',
     });
     assert.equal(webglWithSoftwareCompositing.comparable, true);
     assert.deepEqual(webglWithSoftwareCompositing.backendSignature, {
         gpu_compositing: 'disabled',
         rasterization: 'disabled',
         glRenderer: null,
-        traceCommandLineAngle: null,
+        traceCommandLineAngle: '--use-angle=swiftshader-webgl',
     });
 
     const flatPlan = plans[2];
@@ -618,9 +666,14 @@ await test('contrasts require both baselines comparable and proven-equal backend
         glRenderer: null,
         traceCommandLineAngle: null,
     };
-    const run = (label, comparable, backendSignature) => ({ label, comparable, backendSignature });
+    const run = (label, comparable, backendSignature, measuredWindowAttribution = 'whole-trace-only') => ({
+        label,
+        comparable,
+        backendSignature,
+        measuredWindowAttribution,
+    });
     const proven = (webglSignatureValue, flatSignatureValue) => [
-        run('baseline-before', true, baselineSignature),
+        run('baseline-before', true, baselineSignature, 'measured-window'),
         run('webgl-only', true, webglSignatureValue),
         run('flat-paint', true, flatSignatureValue),
         run('baseline-after', true, baselineSignature),
@@ -632,6 +685,25 @@ await test('contrasts require both baselines comparable and proven-equal backend
     assert.equal(both.backendContrastValid, true);
     assert.equal(both.flatContrastValid, true);
     assert.deepEqual(both.validContrasts, ['webgl-only', 'flat-paint']);
+    assert.deepEqual(both.measuredWindowRuns, ['baseline-before']);
+    assert.deepEqual(both.wholeTraceOnlyRuns, ['webgl-only', 'flat-paint', 'baseline-after']);
+
+    const supplementaryOnly = summarizeSudokuRasterExperimentRuns([
+        run('baseline-before', true, baselineSignature),
+        run(
+            'webgl-only',
+            true,
+            {
+                ...baselineSignature,
+                glRenderer: 'Some Other Renderer',
+                traceCommandLineAngle: '--use-angle=swiftshader-webgl',
+            },
+        ),
+        run('flat-paint', true, baselineSignature),
+        run('baseline-after', true, baselineSignature),
+    ]);
+    assert.equal(supplementaryOnly.backendContrastValid, false);
+    assert.deepEqual(supplementaryOnly.validContrasts, ['flat-paint']);
 
     const equalWebgl = summarizeSudokuRasterExperimentRuns(proven(baselineSignature, baselineSignature));
     assert.equal(equalWebgl.backendContrastValid, false);

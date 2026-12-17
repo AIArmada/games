@@ -407,9 +407,7 @@ try {
                 JSON.stringify(
                     {
                         ...sudokuRasterMetadata,
-                        backendEvidence: refreshedBackendEvidence.available
-                            ? refreshedBackendEvidence
-                            : sudokuRasterMetadata.backendEvidence,
+                        backendEvidence: refreshedBackendEvidence,
                         sudokuStyleProof: {
                             ...sudokuStyleProof,
                             passed: sudokuStyleReasons.length === 0,
