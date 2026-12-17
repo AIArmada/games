@@ -14,8 +14,9 @@ const encoder = new TextEncoder();
 const common = '/offline/assets/shared.js';
 const first = '/offline/assets/a.js';
 const second = '/offline/assets/b.js';
+const extraA = '/offline/assets/a-more.js';
 
-function observedResponse(source, state) {
+function observedResponse(source, state, init) {
     class ObservedResponse extends Response {
         clone() {
             const cloned = super.clone();
@@ -36,16 +37,23 @@ function observedResponse(source, state) {
                 },
                 cancel(reason) {
                     state.readerCancelled = true;
+                    if (state.rejectCancel) {
+                        state.cancelError = new Error('cancel rejected');
+                        return Promise.reject(state.cancelError);
+                    }
                     return reader.cancel(reason);
                 },
             });
             return new Response(observed);
         }
     }
-    return new ObservedResponse(source);
+    return new ObservedResponse(source, init);
 }
 
-function chunkedResponse(chunks, { signal = null, state = null, observedState = null, stall = false } = {}) {
+function chunkedResponse(
+    chunks,
+    { signal = null, state = null, observedState = null, stall = false, status = 200, headers } = {},
+) {
     let sourceController;
     const source = new ReadableStream({
         start(controller) {
@@ -67,10 +75,12 @@ function chunkedResponse(chunks, { signal = null, state = null, observedState = 
             }
         }, { once: true });
     }
-    return observedState ? observedResponse(source, observedState) : new Response(source);
+    return observedState
+        ? observedResponse(source, observedState, { headers, status })
+        : new Response(source, { headers, status });
 }
 
-function harness({ contents = body, manifest = {}, fetch: fetchImpl = null } = {}) {
+function harness({ contents = body, manifest = {}, extra = [], fetch: fetchImpl = null } = {}) {
     const requests = [];
     const fetchCalls = [];
     const fetchWaiters = [];
@@ -114,6 +124,7 @@ function harness({ contents = body, manifest = {}, fetch: fetchImpl = null } = {
         [common, ['a', 'b']],
         [first, ['a']],
         [second, ['b']],
+        ...extra,
     ].map(([url, games]) => {
         const override = manifest[url] ?? {};
         return [url, { games, digest: override.digest ?? digest, bytes: override.bytes ?? body.length }];
@@ -417,4 +428,91 @@ await test('throwing failure reply does not skip queued operations', async () =>
     assert.equal((await app.message('install', 'a')).a.installed, true);
     assert.deepEqual(app.requests, [path, common, first]);
     assert.deepEqual(app.timers.delays(), []);
+});
+
+await test('timeout after a new asset rolls back only that asset, preserving peer B', async () => {
+    let stallExtra = false;
+    let extraSignal;
+    const app = harness({
+        extra: [[extraA, ['a']]],
+        fetch: (url, options) => {
+            if (url !== extraA || !stallExtra) return new Response(body);
+            extraSignal = options.signal;
+            return new Promise((_resolve, reject) => {
+                options.signal.addEventListener(
+                    'abort',
+                    () => reject(new Error('extra headers aborted')),
+                    { once: true },
+                );
+            });
+        },
+    });
+    await app.dispatch('install');
+    assert.equal((await app.message('install', 'b')).b.installed, true);
+    const cachedCommon = app.store.get('playroom-offline-test').get(common);
+    const cachedSecond = app.store.get('playroom-offline-test').get(second);
+    stallExtra = true;
+    const pending = app.message('install', 'a');
+    await app.waitForFetch(extraA);
+    assert.deepEqual(app.timers.delays(), [90000]);
+    app.timers.fireNext();
+    assert.equal(extraSignal.aborted, true);
+    assert.equal(await pending, null);
+    assert.deepEqual([...app.store.get('playroom-offline-test').keys()], [path, common, second]);
+    assert.equal(app.store.get('playroom-offline-test').get(common), cachedCommon);
+    assert.equal(app.store.get('playroom-offline-test').get(second), cachedSecond);
+    assert.deepEqual(app.timers.delays(), []);
+    const status = await app.message('status');
+    assert.notEqual(status, null);
+    assert.equal(status.b.installed, true);
+    assert.equal(status.b.bytes, 0);
+    assert.equal(status.a.installed, false);
+    assert.equal(status.a.bytes, 2 * body.length);
+    stallExtra = false;
+    assert.equal((await app.message('install', 'a')).a.installed, true);
+    assert.deepEqual([...app.store.get('playroom-offline-test').keys()], [path, common, second, first, extraA]);
+    assert.deepEqual(app.timers.delays(), []);
+});
+
+await test('streamed asset stores the exact fetched response with its status and headers', async () => {
+    let streamedResponse;
+    const app = harness({
+        fetch: (url) => {
+            if (url !== common) return new Response(body);
+            streamedResponse = chunkedResponse(['public ', '', 'library'], {
+                status: 201,
+                headers: { 'content-type': 'text/javascript; charset=utf-8' },
+            });
+            return streamedResponse;
+        },
+    });
+    await app.dispatch('install');
+    assert.equal((await app.message('install', 'a')).a.installed, true);
+    const stored = app.store.get('playroom-offline-test').get(common);
+    assert.equal(stored, streamedResponse);
+    assert.equal(stored.status, 201);
+    assert.equal(stored.headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.equal(await stored.text(), body);
+    assert.deepEqual(app.timers.delays(), []);
+});
+
+await test('rejected reader cancellation is handled and the next operation succeeds', async () => {
+    let oversize = true;
+    const state = { readerCancelled: false, signalAborted: false, rejectCancel: true, cancelError: null };
+    const app = harness({
+        fetch: (url, options) => {
+            if (url !== common || !oversize) return new Response(body);
+            return chunkedResponse(['public ', 'library!'], { signal: options.signal, state, observedState: state });
+        },
+    });
+    await app.dispatch('install');
+    assert.equal(await app.message('install', 'a'), null);
+    assert.equal(state.readerCancelled, true);
+    assert.ok(state.cancelError instanceof Error);
+    assert.equal(state.cancelError.message, 'cancel rejected');
+    assert.deepEqual([...app.store.get('playroom-offline-test').keys()], [path]);
+    assert.deepEqual(app.timers.delays(), []);
+    assert.equal((await app.message('status')).a.installed, false);
+    oversize = false;
+    assert.equal((await app.message('install', 'a')).a.installed, true);
 });
