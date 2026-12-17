@@ -2,6 +2,7 @@ export function offlineWorker(entries, revision) {
     return `const assets = new Map(${JSON.stringify(entries)});
 const cacheName = 'playroom-offline-${revision}';
 const prefix = 'playroom-offline-';
+const networkDeadlineMs = 90000;
 
 const games = new Map();
 for (const [path, asset] of assets) {
@@ -15,14 +16,49 @@ async function download(cache, paths) {
     const added = [];
     try {
         for (const path of paths) {
-            const response = await fetch(path, { credentials: 'omit', cache: 'reload', redirect: 'error' });
-            if (!response.ok || response.type === 'opaque') throw new Error('Offline asset request failed: ' + path);
-            const bytes = await response.clone().arrayBuffer();
-            const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
-                byte.toString(16).padStart(2, '0')).join('');
-            if (hash !== assets.get(path).digest) throw new Error('Offline asset integrity failed: ' + path);
-            await cache.put(path, response);
-            added.push(path);
+            const asset = assets.get(path);
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), networkDeadlineMs);
+            let reader;
+            try {
+                const response = await fetch(path, { credentials: 'omit', cache: 'reload', redirect: 'error', signal: controller.signal });
+                if (!response.ok || response.type === 'opaque') throw new Error('Offline asset request failed: ' + path);
+                const bytes = new Uint8Array(asset.bytes);
+                let offset = 0;
+                const streamed = response.clone();
+                if (streamed.body) {
+                    reader = streamed.body.getReader();
+                    for (;;) {
+                        const chunk = await reader.read();
+                        if (chunk.done) break;
+                        if (chunk.value.byteLength > asset.bytes - offset) throw new Error('Offline asset integrity failed: ' + path);
+                        bytes.set(chunk.value, offset);
+                        offset += chunk.value.byteLength;
+                    }
+                    try { reader.releaseLock(); } catch {}
+                    reader = undefined;
+                }
+                if (offset !== asset.bytes) throw new Error('Offline asset integrity failed: ' + path);
+                clearTimeout(timer);
+                const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+                    byte.toString(16).padStart(2, '0')).join('');
+                if (hash !== asset.digest) throw new Error('Offline asset integrity failed: ' + path);
+                if (controller.signal.aborted) throw new Error('Offline asset request failed: ' + path);
+                await cache.put(path, response);
+                added.push(path);
+            } catch (error) {
+                controller.abort();
+                if (reader) {
+                    try {
+                        const cancelled = reader.cancel();
+                        if (cancelled && cancelled.catch) cancelled.catch(() => {});
+                    } catch {}
+                    try { reader.releaseLock(); } catch {}
+                }
+                throw error;
+            } finally {
+                clearTimeout(timer);
+            }
         }
     } catch (error) {
         for (const path of added) await cache.delete(path);
@@ -66,10 +102,17 @@ let queue = Promise.resolve();
 self.addEventListener('message', (event) => {
     const port = event.ports[0];
     if (!port || !event.source?.url.startsWith(self.location.origin + '/offline/')) return;
-    queue = queue.then(() => library(event.data)).then(
-        result => port.postMessage(result),
-        () => port.postMessage(null)
-    );
+    queue = queue.then(async () => {
+        let result = null;
+        try {
+            result = await library(event.data);
+        } catch {
+            result = null;
+        }
+        try {
+            port.postMessage(result);
+        } catch {}
+    }).catch(() => {});
     event.waitUntil(queue);
 });
 
