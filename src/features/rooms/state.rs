@@ -395,6 +395,17 @@ impl Room {
         Ok(())
     }
 
+    pub fn start_tournament(&mut self, game: &str, id: String, now: i64, seed: u32) -> Result<(), ()> {
+        if self.session_active(now) {
+            return Err(());
+        }
+        let playlist =
+            Playlist::new_tournament(game, id, now, self.expires_at * 1_000, self.approved_players(), seed).ok_or(())?;
+        self.session = Some(Session::Playlist(playlist));
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn stop_playlist(&mut self, now: i64) -> Result<(), ()> {
         let Some(Session::Playlist(playlist)) = self.session.as_mut() else {
             return Err(());
